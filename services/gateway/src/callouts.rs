@@ -347,7 +347,12 @@ pub async fn run(c: CallCtx) {
             }
         }
         for (id, body) in save {
-            let _ = c.acct.rest(reqwest::Method::PATCH, &format!("callouts?id=eq.{id}"), Some(body)).await;
+            // No row back: the call is gone (its account was deleted), so stop following it.
+            if let Ok(Value::Array(rows)) = c.acct.rest(reqwest::Method::PATCH, &format!("callouts?id=eq.{id}"), Some(body)).await {
+                if rows.is_empty() {
+                    open().lock().expect("callouts lock").remove(&id);
+                }
+            }
         }
     }
 }
