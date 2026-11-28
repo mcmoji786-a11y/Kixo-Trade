@@ -27,6 +27,7 @@ export type Callout = {
   avatar_url: string | null;
   mint: string;
   symbol: string;
+  image: string | null;
   note: string;
   target_x: number | null;
   stop_pct: number | null;
@@ -75,7 +76,21 @@ export function callError(m: string) {
   return m;
 }
 
-export const getFeed = (scope: "everyone" | "following", before?: number) => call<{ items: Callout[] }>(`/callouts?scope=${scope}${before ? `&before=${before}` : ""}`, {}, scope === "following");
+export type FeedSort = "new" | "top";
+export const getFeed = (scope: "everyone" | "following", before?: number, sort: FeedSort = "new") =>
+  call<{ items: Callout[] }>(`/callouts?scope=${scope}${before ? `&before=${before}` : ""}${sort === "top" ? "&sort=top" : ""}`, {}, scope === "following");
+
+/** A coin several traders called in the last 24 hours, against its first call. */
+export type HotCoin = { mint: string; symbol: string; image: string | null; callers: number; first_at: number; first_mc: number; now_mc: number; x_since_first: number | null };
+export type Summary = {
+  calls_24h: number;
+  callers_24h: number;
+  doubled_24h: number;
+  best_24h: { id: number; mint: string; symbol: string; peak_x: number; handle: string | null } | null;
+  hot: HotCoin[];
+  top_callers: Leader[];
+};
+export const getSummary = () => call<Summary>("/callouts/summary");
 export const getCoinCalls = (mint: string) => call<{ items: Callout[] }>(`/callouts/coin/${mint}`);
 export const getLeaders = (period: "24h" | "7d" | "30d") => call<{ period: string; min_calls: number; items: Leader[] }>(`/callouts/leaders?period=${period}`);
 export const getMine = () => call<CallerPage>("/callouts/me", {}, true);

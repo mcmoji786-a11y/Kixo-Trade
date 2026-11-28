@@ -277,6 +277,12 @@ fn open() -> &'static Mutex<HashMap<i64, Track>> {
     M.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// The coin's picture: from its metadata on Kixo's engine, else the market board.
+fn image_of(c: &CallCtx, mint: &str) -> Option<String> {
+    let b = c.app.board.lock().expect("board lock");
+    b.tokens.get(mint).and_then(|t| t.meta.as_ref()).and_then(|m| m.image.clone()).or_else(|| b.markets.get(mint).and_then(|m| m.image))
+}
+
 /// The live market cap of a coin: Kixo's own engine first, then the market board.
 fn live_mc(c: &CallCtx, mint: &str) -> Option<f64> {
     crate::alerts::mc_of(&c.app, mint).filter(|m| *m > 0.0 && m.is_finite())
@@ -436,6 +442,7 @@ fn view(c: &CallCtx, r: &Value, who: Option<&Caller>) -> Value {
         "avatar_url": who.map(|w| w.avatar_url.clone()),
         "mint": mint,
         "symbol": r["symbol"],
+        "image": image_of(c, mint),
         "note": r["note"],
         "target_x": num(&r["target_x"]),
         "stop_pct": num(&r["stop_pct"]),
@@ -612,13 +619,20 @@ fn tell_followers(c: &CallCtx, user: &str, handle: &str, symbol: &str, mint: &st
 pub struct FeedQuery {
     scope: Option<String>,
     before: Option<i64>,
+    /// "top": the last 7 days' calls by how high they went since; otherwise newest first.
+    sort: Option<String>,
 }
 
 /// `GET /callouts?scope=everyone|following&before=<id>`: calls, newest first.
 pub async fn feed(State(c): State<CallCtx>, headers: HeaderMap, Query(q): Query<FeedQuery>) -> Result<Json<Value>, ApiErr> {
     on(&c)?;
-    let mut path = "callouts?hidden=eq.false&select=*&order=id.desc&limit=40".to_string();
-    if let Some(b) = q.before {
+    let top = q.sort.as_deref() == Some("top");
+    let mut path = if top {
+        format!("callouts?hidden=eq.false&select=*&order=id.desc&limit=400&created_at=gte.{}", crate::account::chrono_iso(now() - OPEN_FOR))
+    } else {
+        "callouts?hidden=eq.false&select=*&order=id.desc&limit=40".to_string()
+    };
+    if let (Some(b), false) = (q.before, top) {
         path.push_str(&format!("&id=lt.{b}"));
     }
     if q.scope.as_deref() == Some("following") {
@@ -630,7 +644,13 @@ pub async fn feed(State(c): State<CallCtx>, headers: HeaderMap, Query(q): Query<
         }
         path.push_str(&format!("&user_id=in.({})", leaders.join(",")));
     }
-    let rows = c.acct.rest(reqwest::Method::GET, &path, None).await?.as_array().cloned().unwrap_or_default();
+    let mut rows = c.acct.rest(reqwest::Method::GET, &path, None).await?.as_array().cloned().unwrap_or_default();
+    if top {
+        // Ranked by the stored highest since the call, then only the best 40 are viewed.
+        let x = |r: &Value| num(&r["peak_mc"]).unwrap_or(0.0) / num(&r["entry_mc"]).unwrap_or(1.0);
+        rows.sort_by(|a, b| x(b).total_cmp(&x(a)));
+        rows.truncate(40);
+    }
     Ok(Json(json!({ "items": views(&c, &rows).await })))
 }
 
@@ -658,6 +678,12 @@ pub async fn leaders(State(c): State<CallCtx>, Query(q): Query<LeadersQuery>) ->
         Some("30d") => (30 * 86_400, 3),
         _ => (7 * 86_400, 3),
     };
+    let list = leader_list(&c, secs, min).await?;
+    Ok(Json(json!({ "period": q.period.unwrap_or_else(|| "7d".into()), "min_calls": min, "items": list })))
+}
+
+/// Callers with at least `min` calls in the last `secs`, best Caller Score first.
+async fn leader_list(c: &CallCtx, secs: i64, min: usize) -> Result<Vec<Value>, ApiErr> {
     let from = crate::account::chrono_iso(now() - secs);
     let v = c
         .acct
@@ -671,7 +697,7 @@ pub async fn leaders(State(c): State<CallCtx>, Query(q): Query<LeadersQuery>) ->
         }
     }
     let users: HashSet<String> = by.iter().filter(|(_, v)| v.len() >= min).map(|(u, _)| u.clone()).collect();
-    let who = callers(&c, &users).await;
+    let who = callers(c, &users).await;
     let mut list: Vec<Value> = by
         .iter()
         .filter_map(|(u, calls)| {
@@ -691,7 +717,61 @@ pub async fn leaders(State(c): State<CallCtx>, Query(q): Query<LeadersQuery>) ->
         .collect();
     list.sort_by(|a, b| num(&b["score"]).unwrap_or(0.0).total_cmp(&num(&a["score"]).unwrap_or(0.0)).then(b["calls"].as_u64().cmp(&a["calls"].as_u64())));
     list.truncate(100);
-    Ok(Json(json!({ "period": q.period.unwrap_or_else(|| "7d".into()), "min_calls": min, "items": list })))
+    Ok(list)
+}
+
+/// `GET /callouts/summary`: the last 24 hours at a glance (calls, callers, how many
+/// doubled, the best call), the coins most traders called, and the week's top callers.
+pub async fn summary(State(c): State<CallCtx>) -> Result<Json<Value>, ApiErr> {
+    on(&c)?;
+    let from = crate::account::chrono_iso(now() - 86_400);
+    let v = c.acct.rest(reqwest::Method::GET, &format!("callouts?created_at=gte.{from}&hidden=eq.false&select=*&order=id.asc&limit=5000"), None).await?;
+    let all = v.as_array().cloned().unwrap_or_default();
+    let users: HashSet<String> = all.iter().filter_map(|r| r["user_id"].as_str().map(String::from)).collect();
+    let (who, top) = tokio::join!(callers(&c, &users), leader_list(&c, 7 * 86_400, 3));
+    // Calls of private profiles are left out, as everywhere.
+    let rows: Vec<&Value> = all.iter().filter(|r| r["user_id"].as_str().is_some_and(|u| who.contains_key(u))).collect();
+    let peak_x = |r: &Value| num(&r["peak_mc"]).unwrap_or(0.0) / num(&r["entry_mc"]).unwrap_or(1.0);
+    let doubled = rows.iter().filter(|r| !r["x2_at"].is_null()).count();
+    let best = rows.iter().max_by(|a, b| peak_x(a).total_cmp(&peak_x(b))).map(|r| {
+        let w = r["user_id"].as_str().and_then(|u| who.get(u));
+        json!({ "id": r["id"], "mint": r["mint"], "symbol": r["symbol"], "peak_x": peak_x(r), "handle": w.map(|w| w.handle.clone()) })
+    });
+    // Coins by how many different traders called them; the first call is the reference.
+    let mut coins: Vec<(String, Vec<&Value>)> = Vec::new();
+    for r in &rows {
+        let m = r["mint"].as_str().unwrap_or("").to_string();
+        match coins.iter_mut().find(|(k, _)| *k == m) {
+            Some((_, list)) => list.push(r),
+            None => coins.push((m, vec![r])),
+        }
+    }
+    let mut hot: Vec<Value> = coins
+        .iter()
+        .map(|(mint, calls)| {
+            let first = calls[0];
+            let entry = num(&first["entry_mc"]).unwrap_or(0.0);
+            let now_mc = live_mc(&c, mint).or(num(&first["last_mc"])).unwrap_or(entry);
+            let n: HashSet<&str> = calls.iter().filter_map(|r| r["user_id"].as_str()).collect();
+            json!({
+                "mint": mint, "symbol": first["symbol"], "image": image_of(&c, mint),
+                "callers": n.len(), "first_at": ts(&first["created_at"]),
+                "first_mc": entry, "now_mc": now_mc, "x_since_first": if entry > 0.0 { Some(now_mc / entry) } else { None },
+            })
+        })
+        .collect();
+    hot.sort_by(|a, b| b["callers"].as_u64().cmp(&a["callers"].as_u64()).then(b["first_at"].as_i64().cmp(&a["first_at"].as_i64())));
+    hot.truncate(6);
+    let mut top = top.unwrap_or_default();
+    top.truncate(5);
+    Ok(Json(json!({
+        "calls_24h": rows.len(),
+        "callers_24h": rows.iter().filter_map(|r| r["user_id"].as_str()).collect::<HashSet<_>>().len(),
+        "doubled_24h": doubled,
+        "best_24h": best,
+        "hot": hot,
+        "top_callers": top,
+    })))
 }
 
 /// A caller's page: their record (30 days and all time) and their calls.

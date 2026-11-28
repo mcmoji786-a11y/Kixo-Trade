@@ -536,6 +536,7 @@ async fn main() -> Result<()> {
         .route("/callouts", get(callouts::feed).post(callouts::create))
         .route("/callouts/coin/{mint}", get(callouts::coin))
         .route("/callouts/leaders", get(callouts::leaders))
+        .route("/callouts/summary", get(callouts::summary))
         .route("/callouts/me", get(callouts::me))
         .route("/callouts/u/{handle}", get(callouts::trader))
         .route("/admin/callouts/{id}/hide", axum::routing::post(callouts::admin_hide))

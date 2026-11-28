@@ -4,6 +4,7 @@
    how each call is doing and each caller's record. */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Loader2, Megaphone } from "lucide-react";
 import { useFeatures } from "@/lib/features";
 import { useAccount, openLogin } from "@/lib/account";
@@ -75,14 +76,17 @@ export function CoinCallsBadge({ mint }: { mint: string }) {
 export function CallButton({ mint, symbol, mcUsd }: { mint: string; symbol: string; mcUsd: number | null }) {
   const on = useFeatures().callouts;
   const auth = useAccount();
-  const [open, setOpen] = useState(false);
+  // Opened from Callouts' "Call a coin" (?call=1): the form starts open once signed in.
+  const wanted = useSearchParams().get("call") === "1";
+  const [choice, setOpen] = useState<boolean | null>(null);
+  const open = choice ?? (wanted && auth.status === "signed-in");
   const ref = useDismiss(open, () => setOpen(false));
   if (!on) return null;
   return (
     <div ref={ref} className="relative">
       <button
         type="button"
-        onClick={() => (auth.status === "signed-in" ? setOpen((o) => !o) : openLogin(`/token/${mint}`))}
+        onClick={() => (auth.status === "signed-in" ? setOpen(!open) : openLogin(`/token/${mint}`))}
         aria-expanded={open}
         title="Call this coin to your followers"
         aria-label="Call this coin"
