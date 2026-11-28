@@ -278,7 +278,7 @@ fn open() -> &'static Mutex<HashMap<i64, Track>> {
 }
 
 /// The coin's picture: from its metadata on Kixo's engine, else the market board.
-fn image_of(c: &CallCtx, mint: &str) -> Option<String> {
+pub(crate) fn image_of(c: &CallCtx, mint: &str) -> Option<String> {
     let b = c.app.board.lock().expect("board lock");
     b.tokens.get(mint).and_then(|t| t.meta.as_ref()).and_then(|m| m.image.clone()).or_else(|| b.markets.get(mint).and_then(|m| m.image))
 }
@@ -483,7 +483,7 @@ async fn views(c: &CallCtx, rows: &[Value]) -> Vec<Value> {
 }
 
 /// Each of these users' record over the last `secs`.
-async fn records(c: &CallCtx, users: &HashSet<String>, secs: i64) -> HashMap<String, Value> {
+pub(crate) async fn records(c: &CallCtx, users: &HashSet<String>, secs: i64) -> HashMap<String, Value> {
     if users.is_empty() {
         return HashMap::new();
     }
@@ -501,6 +501,37 @@ async fn records(c: &CallCtx, users: &HashSet<String>, secs: i64) -> HashMap<Str
         }
     }
     users.iter().map(|u| (u.clone(), record(by.get(u).map(Vec::as_slice).unwrap_or(&[])))).collect()
+}
+
+/// Calls by id for posts that carry one (posts.rs), each with its caller's record.
+pub(crate) async fn views_by_id(c: &CallCtx, ids: &[i64]) -> HashMap<i64, Value> {
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    let rows = c.acct.rest(reqwest::Method::GET, &format!("callouts?id=in.({list})&hidden=eq.false&select=*"), None).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    views(c, &rows).await.into_iter().filter_map(|v| Some((v["id"].as_i64()?, v))).collect()
+}
+
+/// A caller's rank, earned from their whole record and never bought: none before the
+/// first call, then New caller, Caller (3 calls), Pro Caller (10 calls, score 60) and
+/// Top Caller (25 calls, score 75).
+pub(crate) fn rank(rec: &Value) -> Value {
+    let calls = rec["calls"].as_u64().unwrap_or(0);
+    let score = rec["score"].as_f64().unwrap_or(0.0);
+    let (key, label) = match calls {
+        0 => return Value::Null,
+        25.. if score >= 75.0 => ("top", "Top Caller"),
+        10.. if score >= 60.0 => ("pro", "Pro Caller"),
+        3.. => ("caller", "Caller"),
+        _ => ("new", "New caller"),
+    };
+    json!({ "key": key, "label": label, "score": score.round(), "calls": calls })
+}
+
+/// Each of these users' rank from all their calls.
+pub(crate) async fn ranks(c: &CallCtx, users: &HashSet<String>) -> HashMap<String, Value> {
+    records(c, users, 20 * 365 * 86_400).await.into_iter().map(|(u, r)| (u, rank(&r))).filter(|(_, r)| !r.is_null()).collect()
 }
 
 /* ---------------- Making a call ---------------- */

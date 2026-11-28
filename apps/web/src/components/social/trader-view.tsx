@@ -19,11 +19,14 @@ import { GenBanner } from "./gen-art";
 import { FollowCounts } from "./people";
 import { EditProfileDialog, ProfileLinks } from "./profile-links";
 import { useFeatures } from "@/lib/features";
-import { getCaller, type CallerPage } from "@/lib/callouts";
+import { getCaller, rankOf, type CallerPage } from "@/lib/callouts";
+import { RankChip } from "./posts/post-card";
 import { CallCard, CallTable } from "@/components/callouts/call-card";
 import { RecordCard } from "@/components/callouts/callouts-board";
+import { UserPosts } from "./posts/posts-feed";
+import { StoryViewer, useStories } from "./posts/stories";
 
-type ProfileTab = "overview" | "calls" | "positions" | "history";
+type ProfileTab = "posts" | "overview" | "calls" | "positions" | "history";
 
 const AMOUNTS = [10, 25, 50, 100];
 
@@ -39,8 +42,15 @@ export function TraderView() {
   const search = useSearchParams();
   const calloutsOn = useFeatures().callouts;
   const asked = search.get("tab");
-  const [tab, setTab] = useState<ProfileTab>(asked === "calls" || asked === "positions" || asked === "history" ? asked : "overview");
+  const postsOn = useFeatures().posts;
+  const [picked, setTab] = useState<ProfileTab | null>(asked === "calls" || asked === "positions" || asked === "history" || asked === "posts" || asked === "overview" ? asked : null);
+  // Like a social profile, it opens on the trader's posts.
+  const want = picked ?? (postsOn ? "posts" : "overview");
+  const tab: ProfileTab = want === "posts" && !postsOn ? "overview" : want;
   const calls = useCalls(handle, calloutsOn);
+  const stories = useStories(postsOn ? handle : "\u0000");
+  const [storyOpen, setStoryOpen] = useState(false);
+  const live = postsOn ? (stories.people ?? []).filter((p) => p.author.handle === handle) : [];
 
   useEffect(() => {
     let stop = false;
@@ -77,14 +87,21 @@ export function TraderView() {
         </div>
         <div className="px-5 pb-5">
           <div className="-mt-14 flex flex-wrap items-end justify-between gap-3 sm:-mt-20">
-            <span className="rounded-full ring-4 ring-surface">
+            <button
+              type="button"
+              onClick={() => live.length > 0 && setStoryOpen(true)}
+              disabled={live.length === 0}
+              aria-label={live.length > 0 ? "Open stories" : undefined}
+              className={`rounded-full ring-4 ring-surface ${live.length > 0 ? (live[0].all_seen ? "outline-2 outline-offset-2 outline-border" : "outline-2 outline-offset-2 outline-emerald") : ""}`}
+            >
               <span className="sm:hidden">
                 <TraderAvatar handle={p.handle} src={p.avatar_url} size={104} tone={tone} />
               </span>
               <span className="hidden sm:block">
                 <TraderAvatar handle={p.handle} src={p.avatar_url} size={144} tone={tone} />
               </span>
-            </span>
+            </button>
+            {storyOpen && live.length > 0 && <StoryViewer people={live} start={0} onClose={() => (setStoryOpen(false), stories.reload())} />}
             <div className="flex flex-wrap gap-2 pb-1">
               <ShareProfile handle={p.handle} />
               {t.own ? (
@@ -101,6 +118,7 @@ export function TraderView() {
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <h1 className="truncate text-2xl font-semibold text-text sm:text-3xl">{p.display_name || `@${p.handle}`}</h1>
+            <RankChip rank={rankOf(calls?.record_all)} />
             {(t.badges ?? []).map((b) => (
               <BadgeChip key={b.key} b={b} />
             ))}
@@ -143,6 +161,7 @@ export function TraderView() {
       <nav className="flex gap-1 border-b border-border" aria-label="Profile">
         {(
           [
+            ...(postsOn ? ([["posts", "Posts"]] as const) : []),
             ["overview", "Overview"],
             ...(calloutsOn ? ([["calls", calls?.record_all.calls ? `Calls ${calls.record_all.calls}` : "Calls"]] as const) : []),
             ["positions", "Positions"],
@@ -161,6 +180,7 @@ export function TraderView() {
         ))}
       </nav>
 
+      {tab === "posts" && <UserPosts handle={p.handle} />}
       {tab === "calls" && <ProfileCalls page={calls} own={t.own} />}
       {tab === "positions" && <ProfilePositions handle={p.handle} />}
       {tab === "history" && <ProfileHistory handle={p.handle} />}

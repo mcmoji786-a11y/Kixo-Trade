@@ -114,11 +114,16 @@ async fn has_column(a: &AccountState, column: &'static str) -> bool {
 /// A picture URL is kept only when it points into the user's own folder of the
 /// "profile-media" bucket (migration 0021); anything else is dropped.
 fn own_media(c: &SocialCtx, user: &str, url: &str) -> Result<String, ApiErr> {
+    own_media_of(&c.acct, user, url)
+}
+
+/// The same check for any part of the gateway (posts and stories use it too).
+pub(crate) fn own_media_of(acct: &AccountState, user: &str, url: &str) -> Result<String, ApiErr> {
     let url = url.trim();
     if url.is_empty() {
         return Ok(String::new());
     }
-    let prefix = format!("{}/storage/v1/object/public/profile-media/{user}/", c.acct.supabase_url());
+    let prefix = format!("{}/storage/v1/object/public/profile-media/{user}/", acct.supabase_url());
     if url.len() <= 400 && url.starts_with(&prefix) && url[prefix.len()..].chars().all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch)) {
         Ok(url.to_string())
     } else {

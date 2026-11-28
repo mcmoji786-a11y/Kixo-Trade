@@ -222,6 +222,8 @@ pub struct FeatureFlags {
     pub callouts: bool,
     /// A new user is asked once for a username and picture (the web app's popup).
     pub profile_setup: bool,
+    /// Posts and stories in Community: For You, replies, reposts, likes (posts.rs).
+    pub posts: bool,
 }
 
 impl Default for FeatureFlags {
@@ -292,6 +294,7 @@ impl Default for FeatureFlags {
             strategy_library: true,
             callouts: true,
             profile_setup: true,
+            posts: true,
         }
     }
 }
@@ -484,6 +487,11 @@ impl AdminState {
 
     pub fn x_tracker(&self) -> bool {
         self.features.lock().expect("features lock").x_tracker
+    }
+
+    pub fn posts(&self) -> bool {
+        let f = self.features.lock().expect("features lock");
+        f.social && f.posts
     }
 
     pub fn callouts(&self) -> bool {

@@ -13,6 +13,8 @@ import { ALL_ON, FEATURE_LIST, type Features } from "@/lib/features";
 import { GATEWAY_HTTP } from "@/lib/gateway";
 import { SupportInbox } from "./support-inbox";
 import { KolsAdmin } from "./kols-admin";
+import { PostsAdmin } from "./posts-admin";
+import { MessageSquareWarning } from "lucide-react";
 import { EmailsAdmin } from "./emails-admin";
 import { Mail } from "lucide-react";
 import { StrategiesAdmin } from "./strategies-admin";
@@ -20,7 +22,7 @@ import { FlaskConical } from "lucide-react";
 import { BadgeCheck } from "lucide-react";
 import { FALLBACK_CONFIG, type GatewayTier, type RewardsConfig } from "@/lib/rewards";
 
-type View = "emails" | "strategies" | "kols" | "system" | "overview" | "users" | "earnings" | "marketing" | "live" | "features" | "platform" | "keys" | "review" | "rewards" | "creators" | "approvals" | "audit" | "team" | "support";
+type View = "posts" | "emails" | "strategies" | "kols" | "system" | "overview" | "users" | "earnings" | "marketing" | "live" | "features" | "platform" | "keys" | "review" | "rewards" | "creators" | "approvals" | "audit" | "team" | "support";
 /** `preview`: a design only, nothing on it saves yet. */
 const NAV: { key: View; label: string; icon: typeof Gauge; preview?: boolean }[] = [
   { key: "overview", label: "Dashboard", icon: Gauge },
@@ -35,6 +37,7 @@ const NAV: { key: View; label: string; icon: typeof Gauge; preview?: boolean }[]
   { key: "keys", label: "API keys", icon: KeyRound },
   { key: "support", label: "Support inbox", icon: LifeBuoy },
   { key: "kols", label: "KOLs", icon: BadgeCheck },
+  { key: "posts", label: "Reported posts", icon: MessageSquareWarning },
   { key: "strategies", label: "Strategies", icon: FlaskConical },
   { key: "review", label: "Annual review", icon: CalendarRange, preview: true },
   { key: "rewards", label: "Rewards settings", icon: SlidersHorizontal, preview: true },
@@ -126,6 +129,7 @@ function AdminApp() {
           )}
           {view === "features" && <FeaturesEditor />}
           {view === "kols" && <KolsAdmin />}
+          {view === "posts" && <PostsAdmin />}
           {view === "emails" && <EmailsAdmin />}
           {view === "strategies" && <StrategiesAdmin />}
           {view === "review" && <Review />}

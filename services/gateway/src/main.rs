@@ -28,6 +28,7 @@ mod limits;
 mod notes;
 mod social;
 mod callouts;
+mod posts;
 mod support;
 mod jupiter;
 mod metadata;
@@ -546,6 +547,19 @@ async fn main() -> Result<()> {
         .route("/callouts/me", get(callouts::me))
         .route("/callouts/u/{handle}", get(callouts::trader))
         .route("/admin/callouts/{id}/hide", axum::routing::post(callouts::admin_hide))
+        .with_state(call_ctx.clone());
+    let post_routes: Router<Arc<AppState>> = Router::new()
+        .route("/posts", get(posts::feed).post(posts::create))
+        .route("/posts/u/{handle}", get(posts::by_user))
+        .route("/posts/{id}", get(posts::thread).delete(posts::delete))
+        .route("/posts/{id}/like", axum::routing::post(posts::like).delete(posts::unlike))
+        .route("/posts/{id}/repost", axum::routing::delete(posts::unrepost))
+        .route("/posts/{id}/report", axum::routing::post(posts::report))
+        .route("/admin/posts/reported", get(posts::admin_reported))
+        .route("/admin/posts/{id}/hide", axum::routing::post(posts::admin_hide))
+        .route("/stories", get(posts::stories).post(posts::story_create))
+        .route("/stories/{id}", axum::routing::delete(posts::story_delete))
+        .route("/stories/{id}/seen", axum::routing::post(posts::story_seen))
         .with_state(call_ctx);
 
     let limits_routes: Router<Arc<AppState>> = Router::new()
@@ -608,6 +622,7 @@ async fn main() -> Result<()> {
         .merge(chat_routes)
         .merge(social_routes)
         .merge(callout_routes)
+        .merge(post_routes)
         .merge(alerts_routes)
         .merge(emails_routes)
         .merge(limits_routes)

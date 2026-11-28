@@ -38,3 +38,35 @@ export async function uploadProfileImage(kind: keyof typeof SIZES, file: File): 
   if (error) throw new Error(/bucket/i.test(error.message) ? "Pictures open after Kixo's database update (migration 0021)" : error.message);
   return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
 }
+
+/** Scales the image down to fit inside w x h (never up, never cropped), as WebP. */
+async function fit(file: File, w: number, h: number): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, w / bitmap.width, h / bitmap.height);
+  const cw = Math.round(bitmap.width * scale), ch = Math.round(bitmap.height * scale);
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("This browser cannot resize images");
+  ctx.drawImage(bitmap, 0, 0, cw, ch);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/webp", 0.85));
+  if (!blob) throw new Error("Could not prepare the picture");
+  return blob;
+}
+
+/** A picture for a post (up to 1600 px) or a story (up to 1080 x 1920), whole, in the
+ *  user's own folder. */
+export async function uploadPostImage(kind: "post" | "story", file: File): Promise<string> {
+  if (!/^image\/(png|jpe?g|webp|gif)$/.test(file.type)) throw new Error("Use a PNG, JPG, WebP or GIF picture");
+  if (file.size > MAX_INPUT) throw new Error("That picture is too large (15 MB at most)");
+  const sb = supabase();
+  const uid = currentUserId();
+  if (!sb || !uid) throw new Error("Sign in first");
+  const blob = kind === "post" ? await fit(file, 1600, 1600) : await fit(file, 1080, 1920);
+  const path = `${uid}/${kind}-${Date.now()}.webp`;
+  const { error } = await sb.storage.from("profile-media").upload(path, blob, { contentType: "image/webp", upsert: true, cacheControl: "31536000" });
+  if (error) throw new Error(/bucket/i.test(error.message) ? "Pictures open after Kixo's database update (migration 0021)" : error.message);
+  return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
+}

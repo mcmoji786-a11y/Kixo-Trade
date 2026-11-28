@@ -16,9 +16,10 @@ import { EditProfileDialog, ProfileLinks } from "./profile-links";
 import { FollowCounts, TradersTab } from "./people";
 import { ChainTrades } from "./chain-trades";
 import { CallCard } from "@/components/callouts/call-card";
+import { PostsFeed } from "./posts/posts-feed";
 
 type Me = { profile: TraderProfile | null; followers: number; following: number; following_handles: string[] };
-type Tab = "traders" | "feed" | "chain" | "leaders";
+type Tab = "foryou" | "traders" | "feed" | "chain" | "leaders";
 
 const segment = (on: boolean) => `h-8 rounded-md px-3 text-sm transition-colors ${on ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`;
 const signedMoney = (v: number) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
@@ -30,6 +31,7 @@ export function CommunityBoard() {
   const [setupErr, setSetupErr] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<Tab | null>(null);
+  const postsOn = useFeatures().posts;
 
   const loadMe = useCallback(() => {
     if (!signedIn) return;
@@ -43,8 +45,8 @@ export function CommunityBoard() {
     window.addEventListener(PROFILE_EVENT, loadMe);
     return () => window.removeEventListener(PROFILE_EVENT, loadMe);
   }, [loadMe]);
-  // Following nobody yet: start on Traders, to find people. Otherwise their posts.
-  const shown = tab ?? (me && me.following > 0 ? "feed" : "traders");
+  // For You first; without posts, following nobody yet starts on Traders, to find people.
+  const shown: Tab = tab === "foryou" && !postsOn ? "traders" : (tab ?? (postsOn ? "foryou" : me && me.following > 0 ? "feed" : "traders"));
   const following = new Set(me?.following_handles ?? []);
 
   return (
@@ -62,8 +64,9 @@ export function CommunityBoard() {
           <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-border" role="tablist">
             {(
               [
+                ...(postsOn ? ([["foryou", "For you"]] as const) : []),
                 ["traders", "Traders"],
-                ["feed", "Feed"],
+                ["feed", "Trades & calls"],
                 ["leaders", "Leaderboard"],
                 ["chain", "All Solana"],
               ] as const
@@ -80,7 +83,7 @@ export function CommunityBoard() {
               </button>
             ))}
           </div>
-          {shown === "traders" ? <TradersTab onFollow={loadMe} /> : shown === "feed" ? <Feed signedIn={signedIn} hasFollows={(me?.following ?? 0) > 0} /> : shown === "chain" ? <ChainTrades /> : <Leaders following={following} />}
+          {shown === "foryou" ? <PostsFeed /> : shown === "traders" ? <TradersTab onFollow={loadMe} /> : shown === "feed" ? <Feed signedIn={signedIn} hasFollows={(me?.following ?? 0) > 0} /> : shown === "chain" ? <ChainTrades /> : <Leaders following={following} />}
         </div>
 
         <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">

@@ -104,6 +104,53 @@ export const groups = {
     check("my calls and record", r[0] === 200 && json(r[1])?.record_all?.calls === 1 && json(r[1])?.eligibility?.can_call === false, r[1]);
   },
 
+  async posts() {
+    const [A, B] = [await tempUser("psa"), await tempUser("psb")];
+    let r = await A("/posts?tab=latest");
+    if (notSetUp(r[1])) return skip("posts", "run supabase/migrations/0024_posts_stories.sql");
+    check("latest posts answer", r[0] === 200, r[1]);
+    await A("/social/me");
+    await B("/social/me");
+    const handle = "e2p_" + Math.random().toString(36).slice(2, 8);
+    await A("/social/me", "PUT", { handle, display_name: "E2E Poster", bio: "line one\nline two", public: true, discord: "https://discord.gg/kixo-e2e", website: "kixo.app" });
+    r = await A(`/social/u/${handle}`);
+    check("profile links saved", json(r[1])?.profile?.discord === "gg/kixo-e2e" && json(r[1])?.profile?.website === "https://kixo.app", r[1]);
+    r = await A("/posts", "POST", { body: `watching ${BONK} closely` });
+    const post = json(r[1]);
+    check("a post with a coin address gets its coin card", r[0] === 200 && post?.coin?.mint === BONK && post?.author?.handle === handle, r[1]);
+    r = await A("/posts", "POST", { body: "" });
+    check("an empty post is refused", r[0] === 400);
+    r = await A("/posts", "POST", { body: "https://a.io https://b.io https://c.io" });
+    check("more than two links are refused", r[0] === 400);
+    r = await B(`/posts/${post?.id}/like`, "POST");
+    check("like", r[0] === 200, r[1]);
+    r = await B("/posts", "POST", { body: "nice one", reply_to: post?.id });
+    check("reply", r[0] === 200 && json(r[1])?.kind === "reply" && json(r[1])?.reply_to_handle === handle, r[1]);
+    r = await B("/posts", "POST", { body: "", repost_of: post?.id });
+    check("repost", r[0] === 200 && json(r[1])?.kind === "repost", r[1]);
+    r = await B("/posts", "POST", { body: "", repost_of: post?.id });
+    check("a second repost of the same post is refused", r[0] === 409, r[1]);
+    r = await B(`/posts/${post?.id}`);
+    const t = json(r[1]);
+    check("thread: counts and replies", r[0] === 200 && t?.post?.likes === 1 && t?.post?.replies === 1 && t?.post?.reposts === 1 && t?.post?.liked === true && t?.replies?.length === 1, r[1]);
+    r = await B(`/posts/u/${handle}`);
+    check("a trader's posts", r[0] === 200 && json(r[1])?.items?.some((p) => p.id === post?.id), r[1]);
+    r = await B("/posts?tab=foryou");
+    check("For You answers", r[0] === 200 && Array.isArray(json(r[1])?.items), r[1]);
+    r = await A(`/posts/${post?.id}/report`, "POST", { reason: "self" });
+    check("you cannot report your own post", r[0] === 400);
+    r = await A("/stories", "POST", { body: "gm traders" });
+    check("story shared", r[0] === 200, r[1]);
+    r = await B(`/stories?handle=${handle}`);
+    const story = json(r[1])?.people?.[0]?.items?.[0];
+    check("story shows for 24 hours", r[0] === 200 && story?.body === "gm traders" && story?.seen === false, r[1]);
+    await B(`/stories/${story?.id}/seen`, "POST");
+    r = await A(`/stories?handle=${handle}`);
+    check("the author sees who viewed", json(r[1])?.people?.[0]?.items?.[0]?.views === 1, r[1]);
+    r = await A(`/posts/${post?.id}`, "DELETE");
+    check("delete own post", r[0] === 200 && (await B(`/posts/${post?.id}`))[0] === 404);
+  },
+
   async alerts() {
     const A = await tempUser("al");
     let r = await A("/alerts/me");

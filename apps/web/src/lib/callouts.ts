@@ -54,6 +54,18 @@ export type Callout = {
 
 export type Leader = CallerRecord & { handle: string; display_name: string; avatar_url: string; best: { symbol: string; mint: string; peak_x: number } | null };
 
+/** A caller's earned rank from their whole record (the same rule as the gateway's
+ *  callouts::rank): none before the first call, New caller, Caller at 3 calls, Pro Caller at
+ *  10 calls and score 60, Top Caller at 25 calls and score 75. */
+export function rankOf(r: CallerRecord | null | undefined): { key: "new" | "caller" | "pro" | "top"; label: string; score: number; calls: number } | null {
+  if (!r || r.calls === 0) return null;
+  const base = { score: Math.round(r.score), calls: r.calls };
+  if (r.calls >= 25 && r.score >= 75) return { key: "top", label: "Top Caller", ...base };
+  if (r.calls >= 10 && r.score >= 60) return { key: "pro", label: "Pro Caller", ...base };
+  if (r.calls >= 3) return { key: "caller", label: "Caller", ...base };
+  return { key: "new", label: "New caller", ...base };
+}
+
 export type Eligibility = { can_call: boolean; reason: string | null; next_at: number | null; wait_mins: number | null; handle: string | null; trades: number; min_trades: number; cooldown_hours: number };
 export type CallerPage = { record_30d: CallerRecord; record_all: CallerRecord; items: Callout[]; eligibility?: Eligibility };
 
