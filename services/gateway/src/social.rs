@@ -233,6 +233,12 @@ pub async fn me(State(c): State<SocialCtx>, headers: HeaderMap) -> Result<Json<V
     Ok(Json(json!({ "profile": p.as_ref().map(public_view), "followers": followers, "following": leaders.len(), "following_handles": handles, "auto": auto })))
 }
 
+/// A drawn picture's value: "gen:", "f" or "p", ":", and a 4 to 16 character seed.
+fn is_drawn(v: &str) -> bool {
+    let mut parts = v.splitn(3, ':');
+    matches!((parts.next(), parts.next(), parts.next()), (Some("gen"), Some("f" | "p"), Some(seed)) if (4..=16).contains(&seed.len()) && seed.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+}
+
 /// A handle made by `ensure_profile` ("calm_gecko_1500").
 fn is_auto_handle(h: &str) -> bool {
     let parts: Vec<&str> = h.split('_').collect();
@@ -316,7 +322,8 @@ pub async fn save_me(State(c): State<SocialCtx>, headers: HeaderMap, Json(p): Js
     if !tg.is_empty() && !((5..=32).contains(&tg.len()) && tg.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_')) {
         return Err((StatusCode::BAD_REQUEST, "Telegram: 5 to 32 letters, numbers or _".into()));
     }
-    let avatar = own_media(&c, &u.id, &p.avatar_url)?;
+    // A drawn picture picked on Kixo ("gen:f:<seed>" a face, "gen:p:<seed>" a pattern), or an upload.
+    let avatar = if is_drawn(&p.avatar_url) { p.avatar_url.clone() } else { own_media(&c, &u.id, &p.avatar_url)? };
     let banner = own_media(&c, &u.id, &p.banner_url)?;
     let has_media = has_column(&c.acct, "avatar_url").await;
     if has_media {
@@ -863,6 +870,15 @@ mod tests {
         assert!(links("", "", "", "https://nodot").is_err());
         assert!(links("bad name!", "", "", "").is_err());
         assert!(links("", "", "", "").unwrap().is_empty());
+    }
+
+    #[test]
+    fn drawn_pictures() {
+        assert!(is_drawn("gen:f:ab12cd"));
+        assert!(is_drawn("gen:p:zz9z"));
+        assert!(!is_drawn("gen:x:ab12cd"));
+        assert!(!is_drawn("gen:f:AB"));
+        assert!(!is_drawn("https://evil.example/a.png"));
     }
 
     #[test]

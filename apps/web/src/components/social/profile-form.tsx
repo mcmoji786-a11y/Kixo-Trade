@@ -4,6 +4,7 @@ import { Camera, ImagePlus, Loader2 } from "lucide-react";
 import { HANDLE_RE, saveMe, type TraderProfile } from "@/lib/social";
 import { uploadProfileImage } from "@/lib/profile-media";
 import { TraderAvatar } from "./social-bits";
+import { AvatarPicker } from "./avatar-picker";
 
 /** Make or edit the trader profile: picture, banner, handle, name, bio, links, and
  *  whether it is public. */
@@ -86,6 +87,10 @@ export function ProfileForm({ initial, onSaved }: { initial?: TraderProfile; onS
         </button>
         <input ref={bannerInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void pick("banner", e.target.files?.[0])} />
         <input ref={avatarInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(e) => void pick("avatar", e.target.files?.[0])} />
+      </div>
+      <div className="mt-8">
+        <AvatarPicker handle={h || initial?.handle || ""} value={avatar.startsWith("http") ? "upload" : avatar} onChange={setAvatar} />
+        <p className="mt-1.5 text-xs text-muted">Or tap the picture above to upload your own</p>
       </div>
       <div className="flex justify-end gap-3 text-xs">
         {avatar && (

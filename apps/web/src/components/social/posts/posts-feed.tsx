@@ -132,12 +132,13 @@ export function PostsFeed({ tab: fixed }: { tab?: FeedTab } = {}) {
 }
 
 /** A trader's posts (or replies) on their profile. */
-export function UserPosts({ handle }: { handle: string }) {
-  const [replies, setReplies] = useState(false);
+export function UserPosts({ handle, only }: { handle: string; only?: "posts" | "replies" }) {
+  const [pickedReplies, setReplies] = useState(false);
+  const replies = only ? only === "replies" : pickedReplies;
   const load = useCallback((cursor?: number) => getUserPosts(handle, replies, cursor), [handle, replies]);
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="flex border-b border-border" role="tablist" aria-label="Posts">
+      <div className={`flex border-b border-border ${only ? "hidden" : ""}`} role="tablist" aria-label="Posts">
         <button type="button" role="tab" aria-selected={!replies} onClick={() => setReplies(false)} className={segment(!replies)}>
           Posts
         </button>

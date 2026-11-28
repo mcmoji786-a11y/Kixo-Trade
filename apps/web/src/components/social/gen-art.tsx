@@ -86,3 +86,62 @@ export function GenBanner({ seed, className = "" }: { seed: string; className?: 
     </svg>
   );
 }
+
+/** A face, drawn from a seed: a soft square head turned a little, two eyes and a mouth
+ *  (smile, flat or open), in the same family of colours as the patterns. */
+export function GenFace({ seed }: { seed: string }) {
+  const r = seeded(`f:${seed}`);
+  const c = palette(r);
+  const bg = c[1 + Math.floor(r() * 2)];
+  const head = c[3 + Math.floor(r() * 2)];
+  const ink = c[0];
+  const turn = Math.round(r() * 40 - 20);
+  const shiftX = Math.round(r() * 12 - 6);
+  const shiftY = Math.round(r() * 10 - 4);
+  const round = 10 + Math.floor(r() * 26);
+  const eyeGap = 9 + Math.floor(r() * 5);
+  const eyeY = 40 + Math.floor(r() * 6);
+  const mouth = Math.floor(r() * 3);
+  const eyes = Math.floor(r() * 2);
+  const cx = 45 + shiftX / 2;
+  return (
+    <svg viewBox="0 0 90 90" className="absolute inset-0 h-full w-full" aria-hidden="true">
+      <rect width="90" height="90" fill={bg} />
+      <rect x={18 + shiftX} y={18 + shiftY} width="56" height="62" rx={round} fill={head} transform={`rotate(${turn} 45 50)`} />
+      <g transform={`rotate(${Math.round(turn / 2)} 45 50)`}>
+        {eyes === 0 ? (
+          <>
+            <circle cx={cx - eyeGap} cy={eyeY} r="3.6" fill={ink} />
+            <circle cx={cx + eyeGap} cy={eyeY} r="3.6" fill={ink} />
+          </>
+        ) : (
+          <>
+            <rect x={cx - eyeGap - 2} y={eyeY - 4.5} width="4" height="9" rx="2" fill={ink} />
+            <rect x={cx + eyeGap - 2} y={eyeY - 4.5} width="4" height="9" rx="2" fill={ink} />
+          </>
+        )}
+        {mouth === 0 ? (
+          <path d={`M${cx - 9} ${eyeY + 13} q9 8 18 0`} stroke={ink} strokeWidth="3.2" fill="none" strokeLinecap="round" />
+        ) : mouth === 1 ? (
+          <path d={`M${cx - 7} ${eyeY + 15} h14`} stroke={ink} strokeWidth="3.2" strokeLinecap="round" />
+        ) : (
+          <ellipse cx={cx} cy={eyeY + 15} rx="5" ry="4" fill={ink} />
+        )}
+      </g>
+    </svg>
+  );
+}
+
+/** A chosen drawn picture is saved as "gen:f:<seed>" (a face) or "gen:p:<seed>" (a
+ *  pattern) in place of an uploaded picture's address. */
+export const GEN_RE = /^gen:[fp]:[a-z0-9]{4,16}$/;
+
+export function GenPicture({ value }: { value: string }) {
+  const [, kind, seed] = value.split(":");
+  return kind === "f" ? <GenFace seed={seed} /> : <GenAvatar seed={seed} />;
+}
+
+/** A fresh random seed for the picker. */
+export function newSeed() {
+  return Math.random().toString(36).slice(2, 10);
+}

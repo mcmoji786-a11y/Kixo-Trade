@@ -201,6 +201,28 @@ body {
   animation: fade-up 360ms var(--mx-ease) both;
 }
 
+/* Menus open with a short drop (or rise, when they open upwards). */
+@keyframes menu-down {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+}
+@keyframes menu-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+.menu-down {
+  animation: menu-down 160ms var(--mx-ease);
+  transform-origin: top;
+}
+.menu-up {
+  animation: menu-up 160ms var(--mx-ease);
+  transform-origin: bottom;
+}
+
 /* A like: the heart grows a little and settles. */
 @keyframes pop {
   40% {
@@ -215,6 +237,8 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .pop,
+  .menu-down,
+  .menu-up,
   .fade-up,
   .row-in {
     animation: none;

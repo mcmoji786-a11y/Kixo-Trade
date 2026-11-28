@@ -7,7 +7,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CalendarDays, Copy as CopyIcon } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, Clock3, Copy as CopyIcon, LineChart, Megaphone, MessageCircle, MessagesSquare, PenLine, Wallet } from "lucide-react";
 import { getTrader, money, type Trader, type TraderStats } from "@/lib/social";
 import { BadgeChip, PnlCalendar, PnlChart, ShareProfile } from "./profile-parts";
 import { ProfileHistory, ProfilePositions } from "./profile-portfolio";
@@ -26,7 +26,7 @@ import { RecordCard } from "@/components/callouts/callouts-board";
 import { UserPosts } from "./posts/posts-feed";
 import { StoryViewer, useStories } from "./posts/stories";
 
-type ProfileTab = "posts" | "overview" | "calls" | "positions" | "history";
+type ProfileTab = "posts" | "replies" | "overview" | "calls" | "positions" | "history";
 
 const AMOUNTS = [10, 25, 50, 100];
 
@@ -43,10 +43,10 @@ export function TraderView() {
   const calloutsOn = useFeatures().callouts;
   const asked = search.get("tab");
   const postsOn = useFeatures().posts;
-  const [picked, setTab] = useState<ProfileTab | null>(asked === "calls" || asked === "positions" || asked === "history" || asked === "posts" || asked === "overview" ? asked : null);
+  const [picked, setTab] = useState<ProfileTab | null>(asked === "calls" || asked === "positions" || asked === "history" || asked === "posts" || asked === "replies" || asked === "overview" ? asked : null);
   // Like a social profile, it opens on the trader's posts.
   const want = picked ?? (postsOn ? "posts" : "overview");
-  const tab: ProfileTab = want === "posts" && !postsOn ? "overview" : want;
+  const tab: ProfileTab = (want === "posts" || want === "replies") && !postsOn ? "overview" : want;
   const calls = useCalls(handle, calloutsOn);
   const stories = useStories(postsOn ? handle : "\u0000");
   const [storyOpen, setStoryOpen] = useState(false);
@@ -73,39 +73,52 @@ export function TraderView() {
   const m30 = t.stats.d30;
   const tone = m30 && m30.trades > 0 && m30.realized_usd != null ? (m30.realized_usd >= 0 ? "up" : "down") : null;
 
+  const rank = rankOf(calls?.record_all);
+  const rec30 = calls?.record_30d;
+  const TABS: [ProfileTab, string, typeof Clock3][] = [
+    ...(postsOn ? ([["posts", "Posts", MessagesSquare], ["replies", "Replies", MessageCircle]] as [ProfileTab, string, typeof Clock3][]) : []),
+    ...(calloutsOn ? ([["calls", calls?.record_all.calls ? `Calls ${calls.record_all.calls}` : "Calls", Megaphone]] as [ProfileTab, string, typeof Clock3][]) : []),
+    ["overview", "Results", LineChart],
+    ["positions", "Positions", Wallet],
+    ["history", "History", Clock3],
+  ];
+
   return (
-    <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
-      <Link href="/community" className="self-start text-sm text-text-2 hover:text-text">
+    <section className="mx-auto flex w-full max-w-[1400px] flex-col gap-4">
+      <Link href="/community" className="flex items-center gap-1.5 self-start text-sm text-text-2 transition-colors hover:text-text">
+        <ArrowLeft size={15} strokeWidth={1.75} />
         Community
       </Link>
 
+      {/* The header: banner, picture (stories ring when live), who they are, actions. */}
       <div className="overflow-hidden rounded-2xl border border-border bg-surface">
-        {/* Banner: the trader's own, else the art drawn from their handle. */}
-        <div className="relative aspect-[3/1] max-h-72 w-full bg-surface-2">
+        <div className="relative h-32 w-full bg-surface-2 sm:h-44">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
         </div>
-        <div className="px-5 pb-5">
-          <div className="-mt-14 flex flex-wrap items-end justify-between gap-3 sm:-mt-20">
+        <div className="px-5 pb-5 sm:px-6">
+          <div className="-mt-12 flex flex-wrap items-end justify-between gap-3 sm:-mt-16">
             <button
               type="button"
               onClick={() => live.length > 0 && setStoryOpen(true)}
               disabled={live.length === 0}
               aria-label={live.length > 0 ? "Open stories" : undefined}
-              className={`rounded-full ring-4 ring-surface ${live.length > 0 ? (live[0].all_seen ? "outline-2 outline-offset-2 outline-border" : "outline-2 outline-offset-2 outline-emerald") : ""}`}
+              title={live.length > 0 ? "Stories" : undefined}
+              className={`rounded-full ring-4 ring-surface transition-transform duration-200 ${live.length > 0 ? `hover:scale-[1.03] ${live[0].all_seen ? "outline-2 outline-offset-2 outline-border" : "outline-2 outline-offset-2 outline-emerald"}` : ""}`}
             >
               <span className="sm:hidden">
-                <TraderAvatar handle={p.handle} src={p.avatar_url} size={104} tone={tone} />
+                <TraderAvatar handle={p.handle} src={p.avatar_url} size={96} tone={tone} />
               </span>
               <span className="hidden sm:block">
-                <TraderAvatar handle={p.handle} src={p.avatar_url} size={144} tone={tone} />
+                <TraderAvatar handle={p.handle} src={p.avatar_url} size={124} tone={tone} />
               </span>
             </button>
             {storyOpen && live.length > 0 && <StoryViewer people={live} start={0} onClose={() => (setStoryOpen(false), stories.reload())} />}
             <div className="flex flex-wrap gap-2 pb-1">
               <ShareProfile handle={p.handle} />
               {t.own ? (
-                <button type="button" onClick={() => setEditing(!editing)} className="h-9 rounded-lg border border-border px-4 text-sm text-text hover:bg-surface-2">
+                <button type="button" onClick={() => setEditing(true)} className="flex h-9 items-center gap-1.5 rounded-full border border-border px-4 text-sm text-text transition-colors hover:bg-surface-2">
+                  <PenLine size={15} strokeWidth={1.75} />
                   Edit profile
                 </button>
               ) : (
@@ -117,13 +130,13 @@ export function TraderView() {
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-2xl font-semibold text-text sm:text-3xl">{p.display_name || `@${p.handle}`}</h1>
-            <RankChip rank={rankOf(calls?.record_all)} />
+            <h1 className="truncate text-2xl font-semibold text-text">{p.display_name || `@${p.handle}`}</h1>
+            <RankChip rank={rank} />
             {(t.badges ?? []).map((b) => (
               <BadgeChip key={b.key} b={b} />
             ))}
           </div>
-          <p className="mt-0.5 font-mono text-sm text-muted">
+          <p className="font-mono text-sm text-muted">
             @{p.handle}
             {!p.public && " · private"}
           </p>
@@ -140,13 +153,6 @@ export function TraderView() {
           <div className="mt-3">
             <ProfileLinks p={p} />
           </div>
-          {/* Their key numbers at a glance. */}
-          <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border font-mono tabular-nums sm:grid-cols-4">
-            <Key k="Profit, 30 days" v={m30 && m30.trades ? (m30.realized_usd == null ? "Hidden" : signed(m30.realized_usd)) : "—"} tone={!m30?.trades || m30.realized_usd == null ? "" : m30.realized_usd >= 0 ? "text-positive" : "text-negative"} />
-            <Key k="Won, 30 days" v={m30 && m30.trades ? `${m30.win_rate}%` : "—"} />
-            <Key k="Caller Score" v={calls?.record_30d.calls ? String(calls.record_30d.score) : "—"} sub={calls?.record_30d.calls ? `${calls.record_30d.calls} call${calls.record_30d.calls === 1 ? "" : "s"}, 30 days` : calloutsOn ? "No calls in 30 days" : undefined} />
-            <Key k="Followers" v={String(t.followers)} />
-          </dl>
         </div>
       </div>
 
@@ -158,85 +164,136 @@ export function TraderView() {
         />
       )}
 
-      <nav className="flex gap-1 border-b border-border" aria-label="Profile">
-        {(
-          [
-            ...(postsOn ? ([["posts", "Posts"]] as const) : []),
-            ["overview", "Overview"],
-            ...(calloutsOn ? ([["calls", calls?.record_all.calls ? `Calls ${calls.record_all.calls}` : "Calls"]] as const) : []),
-            ["positions", "Positions"],
-            ["history", "History"],
-          ] as const
-        ).map(([k, label]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => setTab(k)}
-            aria-current={tab === k ? "page" : undefined}
-            className={`-mb-px h-11 border-b-2 px-4 text-sm transition-colors ${tab === k ? "border-emerald text-text" : "border-transparent text-text-2 hover:text-text"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      {tab === "posts" && <UserPosts handle={p.handle} />}
-      {tab === "calls" && <ProfileCalls page={calls} own={t.own} />}
-      {tab === "positions" && <ProfilePositions handle={p.handle} />}
-      {tab === "history" && <ProfileHistory handle={p.handle} />}
-
-      {tab === "overview" && (
-      <>
-      <section className="rounded-xl border border-border bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
-          <h2 className="text-sm font-medium text-text">Results</h2>
-          <div className="flex gap-1 rounded-lg border border-border p-0.5" role="group" aria-label="Period">
-            {(
-              [
-                ["d7", "7 days"],
-                ["d30", "30 days"],
-                ["all", "All"],
-              ] as const
-            ).map(([k, label]) => (
-              <button key={k} type="button" onClick={() => setPeriod(k)} aria-pressed={period === k} className={`h-7 rounded-md px-2.5 text-xs ${period === k ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`}>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <nav className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1" aria-label="Profile">
+            {TABS.map(([k, label, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setTab(k)}
+                aria-current={tab === k ? "page" : undefined}
+                className={`flex h-10 shrink-0 items-center gap-2 rounded-lg px-4 text-sm transition-all duration-200 ${tab === k ? "bg-surface-3 text-text shadow-[inset_0_-2px_0_var(--mx-emerald)]" : "text-text-2 hover:bg-surface-2 hover:text-text"}`}
+              >
+                <Icon size={16} strokeWidth={1.75} className={tab === k ? "text-emerald" : ""} />
                 {label}
               </button>
             ))}
+          </nav>
+
+          <div key={tab} className="fade-up flex flex-col gap-4">
+            {tab === "posts" && <UserPosts handle={p.handle} only="posts" />}
+            {tab === "replies" && <UserPosts handle={p.handle} only="replies" />}
+            {tab === "calls" && <ProfileCalls page={calls} own={t.own} />}
+            {tab === "positions" && <ProfilePositions handle={p.handle} />}
+            {tab === "history" && <ProfileHistory handle={p.handle} />}
+            {tab === "overview" && (
+              <>
+                <section className="rounded-xl border border-border bg-surface">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
+                    <h2 className="text-sm font-medium text-text">Results</h2>
+                    <div className="flex gap-1 rounded-lg border border-border p-0.5" role="group" aria-label="Period">
+                      {(
+                        [
+                          ["d7", "7 days"],
+                          ["d30", "30 days"],
+                          ["all", "All"],
+                        ] as const
+                      ).map(([k, label]) => (
+                        <button key={k} type="button" onClick={() => setPeriod(k)} aria-pressed={period === k} className={`h-7 rounded-md px-2.5 text-xs ${period === k ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`}>
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <Stats s={s} />
+                  {t.hidden_amounts ? <p className="px-5 py-4 text-xs text-muted">This trader shows results as percentages only</p> : <PnlChart daily={t.daily ?? []} days={period === "d7" ? 7 : period === "d30" ? 30 : 120} />}
+                </section>
+                <PnlCalendar daily={t.daily ?? []} hidden={!!t.hidden_amounts} />
+                <section className="rounded-xl border border-border bg-surface">
+                  <div className="border-b border-border px-5 py-3">
+                    <h2 className="text-sm font-medium text-text">Latest trades</h2>
+                    <p className="mt-0.5 text-xs text-muted">Demo account, live market prices and real fees</p>
+                  </div>
+                  {t.trades.length === 0 ? (
+                    <p className="px-6 py-10 text-center text-sm text-muted">No trades yet</p>
+                  ) : (
+                    <ul className="divide-y divide-border">
+                      {t.trades.slice(0, 10).map((x) => (
+                        <TradeLine key={x.id} t={x} now={now} showTrader={false} />
+                      ))}
+                    </ul>
+                  )}
+                  {t.trades.length > 10 && (
+                    <button type="button" onClick={() => setTab("history")} className="w-full border-t border-border py-2.5 text-xs text-text-2 hover:text-text">
+                      See all trades
+                    </button>
+                  )}
+                </section>
+              </>
+            )}
           </div>
         </div>
-        <Stats s={s} />
-        {t.hidden_amounts ? (
-          <p className="px-5 py-4 text-xs text-muted">This trader shows results as percentages only</p>
-        ) : (
-          <PnlChart daily={t.daily ?? []} days={period === "d7" ? 7 : period === "d30" ? 30 : 120} />
-        )}
-      </section>
 
-      <PnlCalendar daily={t.daily ?? []} hidden={!!t.hidden_amounts} />
+        {/* The side: their numbers, their calls, and about them. */}
+        <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">
+          <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+            <h2 className="border-b border-border px-4 py-3 text-sm font-medium text-text">Last 30 days</h2>
+            <dl className="grid grid-cols-2 gap-px bg-border font-mono tabular-nums">
+              <Key k="Profit" v={m30 && m30.trades ? (m30.realized_usd == null ? "Hidden" : signed(m30.realized_usd)) : "—"} tone={!m30?.trades || m30.realized_usd == null ? "" : m30.realized_usd >= 0 ? "text-positive" : "text-negative"} />
+              <Key k="Won" v={m30 && m30.trades ? `${m30.win_rate}%` : "—"} />
+              <Key k="Closed trades" v={m30 ? String(m30.trades) : "—"} />
+              <Key k="Best trade" v={m30?.best_usd == null ? "—" : m30.best_usd ? signed(m30.best_usd) : "—"} tone={m30?.best_usd && m30.best_usd > 0 ? "text-positive" : ""} />
+            </dl>
+            <button type="button" onClick={() => setTab("overview")} className="flex w-full items-center justify-center gap-1 border-t border-border py-2.5 text-xs text-text-2 transition-colors hover:text-text">
+              All results
+              <ArrowRight size={12} strokeWidth={1.75} />
+            </button>
+          </section>
 
-      <section className="rounded-xl border border-border bg-surface">
-        <div className="border-b border-border px-5 py-3">
-          <h2 className="text-sm font-medium text-text">Latest trades</h2>
-          <p className="mt-0.5 text-xs text-muted">Demo account, live market prices and real fees</p>
-        </div>
-        {t.trades.length === 0 ? (
-          <p className="px-6 py-10 text-center text-sm text-muted">No trades yet</p>
-        ) : (
-          <ul className="divide-y divide-border">
-            {t.trades.slice(0, 10).map((x) => (
-              <TradeLine key={x.id} t={x} now={now} showTrader={false} />
-            ))}
-          </ul>
-        )}
-        {t.trades.length > 10 && (
-          <button type="button" onClick={() => setTab("history")} className="w-full border-t border-border py-2.5 text-xs text-text-2 hover:text-text">
-            See all trades
-          </button>
-        )}
-      </section>
-      </>
-      )}
+          {calloutsOn && (
+            <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+              <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                <h2 className="text-sm font-medium text-text">Calls</h2>
+                <RankChip rank={rank} />
+              </div>
+              {rec30 && calls && calls.record_all.calls > 0 ? (
+                <div className="px-4 py-4">
+                  <p className="font-mono text-3xl text-text tabular-nums">
+                    {rec30.calls ? rec30.score : calls.record_all.score}
+                    <span className="ml-2 font-sans text-xs text-muted">Caller Score{rec30.calls ? ", 30 days" : ", all time"}</span>
+                  </p>
+                  {/* How far the score is along 0 to 100. */}
+                  <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-surface-3">
+                    <div className="grow-x h-full rounded-full bg-emerald" style={{ width: `${Math.max(2, rec30.calls ? rec30.score : calls.record_all.score)}%` }} />
+                  </div>
+                  <dl className="mt-4 grid grid-cols-3 gap-2 font-mono text-sm tabular-nums">
+                    <Mini k="Calls" v={String(calls.record_all.calls)} />
+                    <Mini k="2x first" v={calls.record_all.hit_rate != null ? `${Math.round(calls.record_all.hit_rate * 100)}%` : "—"} />
+                    <Mini k="Best" v={calls.record_all.best_x != null ? `${calls.record_all.best_x.toFixed(1)}x` : "—"} />
+                  </dl>
+                </div>
+              ) : (
+                <p className="px-4 py-5 text-sm text-text-2">{t.own ? "You have not called a coin yet. Post a coin address and turn on Make it a call" : "No calls yet"}</p>
+              )}
+              <button type="button" onClick={() => setTab("calls")} className="flex w-full items-center justify-center gap-1 border-t border-border py-2.5 text-xs text-text-2 transition-colors hover:text-text">
+                Every call
+                <ArrowRight size={12} strokeWidth={1.75} />
+              </button>
+            </section>
+          )}
+        </aside>
+      </div>
     </section>
+  );
+}
+
+function Mini({ k, v }: { k: string; v: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="font-sans text-[11px] text-muted">{k}</dt>
+      <dd className="truncate text-text">{v}</dd>
+    </div>
   );
 }
 

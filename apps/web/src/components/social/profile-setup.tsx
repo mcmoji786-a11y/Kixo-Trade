@@ -13,6 +13,7 @@ import { uploadProfileImage } from "@/lib/profile-media";
 import { tourDone } from "@/components/tour/product-tour";
 import { TraderAvatar } from "./social-bits";
 import { GenBanner } from "./gen-art";
+import { AvatarPicker } from "./avatar-picker";
 
 const SEEN = "kixo.profile-setup.v1";
 
@@ -225,11 +226,9 @@ function SetupDialog({ profile, onClose }: { profile: TraderProfile; onClose: ()
             Name
             <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} placeholder={profile.display_name} className="h-11 rounded-lg border border-border bg-bg px-3 text-sm text-text outline-none focus:border-emerald/50" />
           </label>
-          {avatar && (
-            <button type="button" onClick={() => setAvatar("")} className="mt-2 text-xs text-text-2 hover:text-text">
-              Use the drawn picture instead
-            </button>
-          )}
+          <div className="mt-4">
+            <AvatarPicker handle={shownHandle} value={avatar.startsWith("http") ? "upload" : avatar} onChange={setAvatar} />
+          </div>
           {err && <p className="mt-3 text-sm text-negative">{err}</p>}
 
           <div className="mt-6 flex items-center gap-3">

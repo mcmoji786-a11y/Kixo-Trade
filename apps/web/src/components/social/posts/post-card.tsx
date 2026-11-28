@@ -6,7 +6,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Heart, Link2, MessageCircle, MoreHorizontal, Repeat2, Trash2, Flag, Quote } from "lucide-react";
+import { Copy, ExternalLink, Flag, Heart, Link2, MessageCircle, MoreHorizontal, PenLine, Repeat2, Share, Trash2, UserRound } from "lucide-react";
+import { ConfirmDialog, MenuItem, MenuLine, Popover, ReportDialog } from "./menu";
 import { useAccount, openLogin } from "@/lib/account";
 import { ago, deletePost, likePost, reportPost, undoRepost, createPost, type CoinCard, type Post, type CallerRank } from "@/lib/posts";
 import { usd } from "@/lib/gateway";
@@ -204,12 +205,17 @@ function OnePost({ post, onReply, onQuote, onGone, nested, focus }: Props) {
 
 function Actions({ post, onReply, onQuote, onGone }: Props) {
   const auth = useAccount();
+  const router = useRouter();
   const signedIn = auth.status === "signed-in";
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likes);
   const [reposted, setReposted] = useState(post.reposted);
   const [reposts, setReposts] = useState(post.reposts);
-  const [menu, setMenu] = useState<null | "repost" | "more">(null);
+  const [open, setOpen] = useState<{ kind: "repost" | "more"; at: HTMLElement } | null>(null);
+  const menu = open?.kind ?? null;
+  const setMenu = (k: null) => setOpen(k);
+  const toggle = (kind: "repost" | "more") => (e: React.MouseEvent<HTMLButtonElement>) => setOpen(open?.kind === kind ? null : { kind, at: e.currentTarget });
+  const [dialog, setDialog] = useState<null | "delete" | "report">(null);
   const need = () => {
     if (signedIn) return true;
     openLogin("/community");
@@ -237,6 +243,7 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
         await undoRepost(post.id);
         setReposted(false);
         setReposts((n) => Math.max(0, n - 1));
+        pushToast({ tone: "good", title: "Repost removed" });
       } else {
         await createPost({ body: "", repost_of: post.id });
         setReposted(true);
@@ -247,95 +254,106 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
       pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not repost" });
     }
   };
-  const share = async () => {
-    const url = `${location.origin}/post/${post.id}`;
+  const link = `${typeof location !== "undefined" ? location.origin : ""}/post/${post.id}`;
+  const copy = async (text: string, done: string) => {
+    setMenu(null);
     try {
-      if (navigator.share) await navigator.share({ url, title: `@${post.author.handle} on Kixo` });
-      else {
-        await navigator.clipboard.writeText(url);
-        pushToast({ tone: "good", title: "Link copied" });
-      }
+      await navigator.clipboard.writeText(text);
+      pushToast({ tone: "good", title: done });
     } catch {}
   };
-  const remove = async () => {
-    setMenu(null);
-    if (!confirm("Delete this post? Its replies go with it.")) return;
+  const share = async () => {
     try {
-      await deletePost(post.id);
-      onGone?.(post.id);
-    } catch (e) {
-      pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not delete" });
-    }
-  };
-  const report = async () => {
-    setMenu(null);
-    if (!need()) return;
-    const reason = prompt("Why are you reporting this post? (scam, spam, abuse...)");
-    if (reason == null) return;
-    try {
-      await reportPost(post.id, reason);
-      pushToast({ tone: "good", title: "Thanks, Kixo will look at it" });
-    } catch (e) {
-      pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not report" });
-    }
+      if (navigator.share) await navigator.share({ url: link, title: `@${post.author.handle} on Kixo` });
+      else await copy(link, "Link copied");
+    } catch {}
   };
 
   const btn = "flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[13px] tabular-nums transition-colors active:scale-95";
   return (
     <div className="relative mt-2 -ml-2 flex max-w-md items-center justify-between text-text-2">
-      <button type="button" onClick={() => need() && onReply?.(post)} className={`${btn} hover:bg-emerald/10 hover:text-emerald`} aria-label="Reply">
+      <button type="button" onClick={() => need() && onReply?.(post)} className={`${btn} hover:bg-emerald/10 hover:text-emerald`} aria-label="Reply" title="Reply">
         <MessageCircle size={17} strokeWidth={1.75} />
         {post.replies > 0 && post.replies}
       </button>
-      <div className="relative">
-        <button type="button" onClick={() => setMenu(menu === "repost" ? null : "repost")} className={`${btn} ${reposted ? "text-positive" : ""} hover:bg-positive/10 hover:text-positive`} aria-label="Repost or quote">
-          <Repeat2 size={17} strokeWidth={1.75} className={reposted ? "pop" : ""} />
-          {reposts > 0 && reposts}
-        </button>
-        {menu === "repost" && (
-          <Menu onClose={() => setMenu(null)}>
-            <MenuItem icon={<Repeat2 size={14} strokeWidth={1.5} />} label={reposted ? "Undo repost" : "Repost"} onClick={repost} />
-            <MenuItem icon={<Quote size={14} strokeWidth={1.5} />} label="Quote" onClick={() => (setMenu(null), need() && onQuote?.(post))} />
-          </Menu>
-        )}
-      </div>
-      <button type="button" onClick={like} className={`${btn} ${liked ? "text-negative" : ""} hover:bg-negative/10 hover:text-negative`} aria-label={liked ? "Unlike" : "Like"} aria-pressed={liked}>
+      <button
+        type="button"
+        onClick={toggle("repost")}
+        aria-expanded={menu === "repost"}
+        className={`${btn} ${reposted ? "text-positive" : ""} ${menu === "repost" ? "bg-positive/10 text-positive" : ""} hover:bg-positive/10 hover:text-positive`}
+        aria-label="Repost or quote"
+        title="Repost"
+      >
+        <Repeat2 key={reposted ? "on" : "off"} size={17} strokeWidth={1.75} className={reposted ? "pop" : ""} />
+        {reposts > 0 && reposts}
+      </button>
+      <button type="button" onClick={like} className={`${btn} ${liked ? "text-negative" : ""} hover:bg-negative/10 hover:text-negative`} aria-label={liked ? "Unlike" : "Like"} aria-pressed={liked} title="Like">
         <Heart key={liked ? "on" : "off"} size={17} strokeWidth={1.75} fill={liked ? "currentColor" : "none"} className={liked ? "pop" : ""} />
         {likes > 0 && likes}
       </button>
-      <button type="button" onClick={share} className={`${btn} hover:bg-surface-3 hover:text-text`} aria-label="Share">
-        <Link2 size={17} strokeWidth={1.75} />
+      <button type="button" onClick={share} className={`${btn} hover:bg-surface-3 hover:text-text`} aria-label="Share" title="Share">
+        <Share size={17} strokeWidth={1.75} />
       </button>
-      <div className="relative">
-        <button type="button" onClick={() => setMenu(menu === "more" ? null : "more")} className={`${btn} hover:bg-surface-3 hover:text-text`} aria-label="More">
-          <MoreHorizontal size={17} strokeWidth={1.75} />
-        </button>
-        {menu === "more" && (
-          <Menu onClose={() => setMenu(null)} right>
-            {post.own ? <MenuItem icon={<Trash2 size={14} strokeWidth={1.5} />} label="Delete" danger onClick={remove} /> : <MenuItem icon={<Flag size={14} strokeWidth={1.5} />} label="Report" onClick={report} />}
-          </Menu>
-        )}
-      </div>
+      <button type="button" onClick={toggle("more")} aria-expanded={menu === "more"} className={`${btn} ${menu === "more" ? "bg-surface-3 text-text" : ""} hover:bg-surface-3 hover:text-text`} aria-label="More" title="More">
+        <MoreHorizontal size={17} strokeWidth={1.75} />
+      </button>
+
+      {menu === "repost" && (
+        <Popover anchor={open?.at ?? null} onClose={() => setMenu(null)} label="Repost">
+          <MenuItem
+            icon={<Repeat2 size={17} strokeWidth={1.75} />}
+            label={reposted ? "Undo repost" : "Repost"}
+            hint={reposted ? "Take it off your profile and followers' feeds" : "Share it with your followers as it is"}
+            on={reposted}
+            onClick={() => void repost()}
+          />
+          <MenuItem icon={<PenLine size={17} strokeWidth={1.75} />} label="Quote" hint="Repost it with your own take on top" onClick={() => (setMenu(null), need() && onQuote?.(post))} />
+        </Popover>
+      )}
+      {menu === "more" && (
+        <Popover anchor={open?.at ?? null} onClose={() => setMenu(null)} align="right" label="More">
+          <MenuItem icon={<ExternalLink size={17} strokeWidth={1.75} />} label="Open post" hint="The post with all its replies" onClick={() => (setMenu(null), router.push(`/post/${post.id}`))} />
+          <MenuItem icon={<Link2 size={17} strokeWidth={1.75} />} label="Copy link" onClick={() => void copy(link, "Link copied")} />
+          {post.coin && <MenuItem icon={<Copy size={17} strokeWidth={1.75} />} label={`Copy ${post.coin.symbol} address`} onClick={() => void copy(post.coin!.mint, "Coin address copied")} />}
+          {!post.own && <MenuItem icon={<UserRound size={17} strokeWidth={1.75} />} label={`View @${post.author.handle}`} hint="Their profile, posts and calls" onClick={() => (setMenu(null), router.push(`/u/${post.author.handle}`))} />}
+          <MenuLine />
+          {post.own ? (
+            <MenuItem icon={<Trash2 size={17} strokeWidth={1.75} />} label="Delete post" hint="Its replies and reposts go with it" danger onClick={() => (setMenu(null), setDialog("delete"))} />
+          ) : (
+            <MenuItem icon={<Flag size={17} strokeWidth={1.75} />} label="Report post" hint="Scam, spam or abuse" danger onClick={() => (setMenu(null), need() && setDialog("report"))} />
+          )}
+        </Popover>
+      )}
+      {dialog === "delete" && (
+        <ConfirmDialog
+          title="Delete this post?"
+          body="It is removed for everyone, with its replies and reposts. This cannot be undone."
+          action="Delete"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            try {
+              await deletePost(post.id);
+              pushToast({ tone: "good", title: "Post deleted" });
+              onGone?.(post.id);
+            } catch (e) {
+              pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not delete" });
+            }
+          }}
+        />
+      )}
+      {dialog === "report" && (
+        <ReportDialog
+          onClose={() => setDialog(null)}
+          onSend={async (reason) => {
+            try {
+              await reportPost(post.id, reason);
+              pushToast({ tone: "good", title: "Thanks, Kixo will look at it" });
+            } catch (e) {
+              pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not report" });
+            }
+          }}
+        />
+      )}
     </div>
-  );
-}
-
-function Menu({ children, onClose, right = false }: { children: React.ReactNode; onClose: () => void; right?: boolean }) {
-  return (
-    <>
-      <button type="button" aria-label="Close menu" className="fixed inset-0 z-30 cursor-default" onClick={onClose} />
-      <div role="menu" className={`absolute top-9 z-40 min-w-40 overflow-hidden rounded-xl border border-border bg-surface py-1 shadow-xl shadow-black/40 ${right ? "right-0" : "left-0"}`}>
-        {children}
-      </div>
-    </>
-  );
-}
-
-function MenuItem({ icon, label, onClick, danger = false }: { icon: React.ReactNode; label: string; onClick: () => void; danger?: boolean }) {
-  return (
-    <button type="button" role="menuitem" onClick={onClick} className={`flex h-9 w-full items-center gap-2.5 px-3 text-left text-sm hover:bg-surface-2 ${danger ? "text-negative" : "text-text"}`}>
-      {icon}
-      {label}
-    </button>
   );
 }
