@@ -652,17 +652,48 @@ async fn trader_rows(c: &SocialCtx, profiles: Vec<Value>, me: Option<&str>) -> V
             }
         }
     }
+    // Their last 30 days (traders with 3 closed demo trades or more, the 100 best).
+    let month = month_results(c).await;
     profiles
         .iter()
         .map(|p| {
             let id = p["user_id"].as_str().unwrap_or_default();
+            let hide = p.get("hide_amounts").and_then(|v| v.as_bool()).unwrap_or(false);
+            let r = p["handle"].as_str().and_then(|h| month.get(h));
             json!({
                 "handle": p["handle"], "display_name": p["display_name"], "bio": p["bio"], "created_at": p["created_at"],
                 "avatar_url": p.get("avatar_url").and_then(|v| v.as_str()).unwrap_or(""),
+                "banner_url": p.get("banner_url").and_then(|v| v.as_str()).unwrap_or(""),
                 "followers": counts.get(id).copied().unwrap_or(0), "i_follow": mine.contains(id), "me": me == Some(id),
+                "month": r.map(|(pnl, trades, wins)| json!({
+                    "pnl_usd": if hide { Value::Null } else { json!((pnl * 100.0).round() / 100.0) },
+                    "up": *pnl >= 0.0,
+                    "trades": trades,
+                    "win_rate": if *trades > 0.0 { (wins / trades * 1000.0).round() / 10.0 } else { 0.0 },
+                })),
             })
         })
         .collect()
+}
+
+/// Each ranked trader's last 30 days by handle: (profit taken, closed trades, wins).
+/// Read once a minute at most.
+async fn month_results(c: &SocialCtx) -> std::collections::HashMap<String, (f64, f64, f64)> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    type Month = std::collections::HashMap<String, (f64, f64, f64)>;
+    static CACHE: Mutex<Option<(Instant, Month)>> = Mutex::new(None);
+    if let Some((at, m)) = CACHE.lock().expect("month lock").as_ref() {
+        if at.elapsed() < Duration::from_secs(60) {
+            return m.clone();
+        }
+    }
+    let Ok(v) = c.acct.rest(reqwest::Method::POST, "rpc/social_leaders", Some(json!({ "p_from": crate::account::chrono_iso(now() - 30 * 86_400), "p_limit": 100 }))).await else {
+        return Default::default();
+    };
+    let m: Month = v.as_array().into_iter().flatten().filter_map(|x| Some((x["handle"].as_str()?.to_string(), (num(&x["realized_usd"]), num(&x["trades"]), num(&x["wins"]))))).collect();
+    *CACHE.lock().expect("month lock") = Some((Instant::now(), m.clone()));
+    m
 }
 
 #[derive(Deserialize)]

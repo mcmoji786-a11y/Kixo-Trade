@@ -1,22 +1,27 @@
 "use client";
-/* Community: your trader profile, the live trade feed (traders you follow, or everyone)
-   and the leaderboard. Only demo trades of public profiles appear (gateway social.rs).
-   Wide screens: the lists on the left, your card and this week's top traders on the right. */
+/* Community: who you are here (a profile header like a social app's), the traders as
+   cards, one feed of their demo trades and coin calls, the leaderboard and all of Solana.
+   Only demo trades and calls of public profiles appear (gateway social.rs, callouts.rs).
+   Wide screens: the lists on the left, this week's top traders and callers on the right. */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Users } from "lucide-react";
+import { Megaphone, Users } from "lucide-react";
 import { useAccount, openLogin } from "@/lib/account";
-import { getFeed, getLeaders, getMe, money, type Leader, type SocialTrade, type TraderProfile } from "@/lib/social";
+import { useFeatures } from "@/lib/features";
+import { getFeed, getLeaders, getMe, getTrader, money, PROFILE_EVENT, type Leader, type SocialTrade, type TraderProfile, type TraderStats } from "@/lib/social";
+import { getFeed as getCalls, getLeaders as getCallLeaders, getMine, type Callout, type CallerRecord, type Leader as CallLeader } from "@/lib/callouts";
 import { FollowButton, TradeLine, TraderAvatar } from "./social-bits";
+import { GenBanner } from "./gen-art";
 import { ProfileForm } from "./profile-form";
 import { FollowCounts, TradersTab } from "./people";
 import { ChainTrades } from "./chain-trades";
+import { CallCard } from "@/components/callouts/call-card";
 
 type Me = { profile: TraderProfile | null; followers: number; following: number; following_handles: string[] };
 type Tab = "traders" | "feed" | "chain" | "leaders";
 
 const segment = (on: boolean) => `h-8 rounded-md px-3 text-sm transition-colors ${on ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`;
-const signedMoney = (v: number) => `${v >= 0 ? "+" : ""}${money(v)}`;
+const signedMoney = (v: number) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
 
 export function CommunityBoard() {
   const auth = useAccount();
@@ -34,8 +39,11 @@ export function CommunityBoard() {
   }, [signedIn]);
   useEffect(() => {
     loadMe();
+    // The username popup (or any other place) changed the profile.
+    window.addEventListener(PROFILE_EVENT, loadMe);
+    return () => window.removeEventListener(PROFILE_EVENT, loadMe);
   }, [loadMe]);
-  // Following nobody yet: start on Traders, to find people. Otherwise their trades.
+  // Following nobody yet: start on Traders, to find people. Otherwise their posts.
   const shown = tab ?? (me && me.following > 0 ? "feed" : "traders");
   const following = new Set(me?.following_handles ?? []);
 
@@ -43,21 +51,11 @@ export function CommunityBoard() {
     <section className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold text-text">Community</h1>
-        <p className="mt-1 max-w-2xl text-sm text-text-2">Find Kixo traders, see their real demo results, follow them and copy the ones who win</p>
+        <p className="mt-1 max-w-2xl text-sm text-text-2">Kixo traders, their real demo results and their coin calls. Follow the ones who win and copy them</p>
       </div>
 
-      {/* Making or editing a profile takes the full width. */}
-      {signedIn && me && !me.profile && !setupErr && (
-        <section className="rounded-xl border border-border bg-surface p-5">
-          <h2 className="text-base font-medium text-text">Make your trader profile</h2>
-          <p className="mt-1 text-sm text-text-2">Pick a handle and a picture. Others can then follow you and see your demo trades. No email or wallet is ever shown</p>
-          <div className="mt-4">
-            <ProfileForm onSaved={loadMe} />
-          </div>
-        </section>
-      )}
-      {me?.profile && editing && (
-        <section className="rounded-xl border border-border bg-surface p-5">
+      {me?.profile && editing ? (
+        <section className="rounded-2xl border border-border bg-surface p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="text-base font-medium text-text">Edit your profile</h2>
             <button type="button" onClick={() => setEditing(false)} className="text-sm text-text-2 hover:text-text">
@@ -66,15 +64,17 @@ export function CommunityBoard() {
           </div>
           <ProfileForm initial={me.profile} onSaved={() => (setEditing(false), loadMe())} />
         </section>
+      ) : (
+        <YouHero signedIn={signedIn} me={me} setupErr={setupErr} onEdit={() => setEditing(true)} />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex gap-1 overflow-x-auto border-b border-border" role="tablist">
+          <div className="no-scrollbar flex gap-1 overflow-x-auto border-b border-border" role="tablist">
             {(
               [
                 ["traders", "Traders"],
-                ["feed", "Trades"],
+                ["feed", "Feed"],
                 ["leaders", "Leaderboard"],
                 ["chain", "All Solana"],
               ] as const
@@ -85,7 +85,7 @@ export function CommunityBoard() {
                 role="tab"
                 aria-selected={shown === k}
                 onClick={() => setTab(k)}
-                className={`-mb-px h-11 shrink-0 border-b-2 px-3 text-sm transition-colors ${shown === k ? "border-text text-text" : "border-transparent text-text-2 hover:text-text"}`}
+                className={`-mb-px h-11 shrink-0 border-b-2 px-3 text-sm transition-colors ${shown === k ? "border-emerald text-text" : "border-transparent text-text-2 hover:text-text"}`}
               >
                 {label}
               </button>
@@ -95,58 +95,108 @@ export function CommunityBoard() {
         </div>
 
         <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">
-          <YouCard signedIn={signedIn} me={me} setupErr={setupErr} onEdit={() => setEditing(true)} />
           <TopThisWeek following={following} onAll={() => setTab("leaders")} />
+          <TopCallers />
         </aside>
       </div>
     </section>
   );
 }
 
-/** Your card: who you are here, your counts, and the way to your page. */
-function YouCard({ signedIn, me, setupErr, onEdit }: { signedIn: boolean; me: Me | null; setupErr: string | null; onEdit: () => void }) {
+/** You, the way others see you: banner, picture, name, counts, your month and your
+ *  Caller Score, with the way to your page. Signed out: an invitation. */
+function YouHero({ signedIn, me, setupErr, onEdit }: { signedIn: boolean; me: Me | null; setupErr: string | null; onEdit: () => void }) {
+  const calloutsOn = useFeatures().callouts;
+  const handle = me?.profile?.handle;
+  const [month, setMonth] = useState<{ handle: string; stats: TraderStats; hidden: boolean } | null>(null);
+  const [record, setRecord] = useState<{ handle: string; r: CallerRecord } | null>(null);
+  useEffect(() => {
+    if (!handle) return;
+    let alive = true;
+    getTrader(handle)
+      .then((t) => alive && setMonth({ handle, stats: t.stats.d30, hidden: !!t.hidden_amounts }))
+      .catch(() => {});
+    if (calloutsOn)
+      getMine()
+        .then((m) => alive && setRecord({ handle, r: m.record_30d }))
+        .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [handle, calloutsOn]);
+
   if (!signedIn) {
     return (
-      <section className="rounded-xl border border-border bg-surface p-5">
-        <p className="text-sm text-text">Join the Kixo community</p>
-        <p className="mt-1 text-sm text-text-2">Make a trader profile, follow traders and copy their trades on your demo account</p>
-        <button type="button" onClick={() => openLogin("/community")} className="mt-4 h-10 w-full rounded-lg bg-text text-sm font-medium text-bg hover:opacity-90">
-          Sign in
-        </button>
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-surface">
+        <div className="h-28 sm:h-36">
+          <GenBanner seed="kixo-community" />
+        </div>
+        <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-lg font-medium text-text">Join the Kixo community</p>
+            <p className="mt-1 text-sm text-text-2">Get your own profile, follow traders, call coins and copy the ones who win on your demo account</p>
+          </div>
+          <button type="button" onClick={() => openLogin("/community")} className="h-10 shrink-0 rounded-lg bg-text px-5 text-sm font-medium text-bg hover:opacity-90">
+            Sign in
+          </button>
+        </div>
       </section>
     );
   }
-  if (setupErr) return <p className="rounded-xl border border-border bg-surface p-5 text-sm text-text-2">{/not set up/i.test(setupErr) ? "Community opens soon" : setupErr}</p>;
-  if (!me?.profile) return null;
+  if (setupErr) return <p className="rounded-2xl border border-border bg-surface p-5 text-sm text-text-2">{/not set up/i.test(setupErr) ? "Community opens soon" : setupErr}</p>;
+  if (!me?.profile) return <div className="h-64 animate-pulse rounded-2xl border border-border bg-surface" />;
   const p = me.profile;
+  const st = month?.handle === p.handle ? month.stats : null;
+  const rec = record?.handle === p.handle ? record.r : null;
+  const pnl = st?.realized_usd ?? null;
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="h-16 bg-surface-2">
+    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+      <div className="relative h-28 bg-surface-2 sm:h-40">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        {p.banner_url && <img src={p.banner_url} alt="" className="h-full w-full object-cover" />}
+        {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
       </div>
-      <div className="px-5 pb-5">
-        <span className="-mt-7 inline-block rounded-full ring-4 ring-surface">
-          <TraderAvatar handle={p.handle} src={p.avatar_url} size={56} />
-        </span>
-        <p className="mt-2 truncate text-base font-medium text-text">{p.display_name || `@${p.handle}`}</p>
-        <p className="text-sm text-muted">
-          @{p.handle}
-          {!p.public && " · private"}
-        </p>
-        <p className="mt-2 text-sm text-text-2">
-          <FollowCounts handle={p.handle} followers={me.followers} following={me.following} />
-        </p>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Link href={`/u/${p.handle}`} className="flex h-9 items-center justify-center rounded-lg bg-text text-sm font-medium text-bg hover:opacity-90">
-            Your page
-          </Link>
-          <button type="button" onClick={onEdit} className="h-9 rounded-lg border border-border text-sm text-text hover:bg-surface-2">
-            Edit profile
-          </button>
+      <div className="flex flex-col gap-5 px-5 pb-5 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <span className="-mt-12 inline-block rounded-full ring-4 ring-surface sm:-mt-14">
+            <TraderAvatar handle={p.handle} src={p.avatar_url} size={104} tone={st && st.trades > 0 && pnl != null ? (pnl >= 0 ? "up" : "down") : null} />
+          </span>
+          <h2 className="mt-3 truncate text-xl font-semibold text-text">{p.display_name || `@${p.handle}`}</h2>
+          <p className="font-mono text-sm text-muted">
+            @{p.handle}
+            {!p.public && " · private"}
+          </p>
+          {p.bio && <p className="mt-2 max-w-xl text-sm text-text-2">{p.bio}</p>}
+          <p className="mt-2 text-sm text-text-2">
+            <FollowCounts handle={p.handle} followers={me.followers} following={me.following} />
+          </p>
+        </div>
+        <div className="flex flex-col gap-4 lg:items-end">
+          <dl className="flex gap-6 font-mono tabular-nums">
+            <HeroStat k="30 days" v={st && st.trades > 0 ? (pnl != null ? signedMoney(pnl) : "Hidden") : "—"} tone={pnl == null || !st?.trades ? "" : pnl >= 0 ? "text-positive" : "text-negative"} />
+            <HeroStat k="Won" v={st && st.trades > 0 ? `${st.win_rate}%` : "—"} />
+            <HeroStat k="Closed trades" v={st ? String(st.trades) : "—"} />
+            {calloutsOn && <HeroStat k="Caller Score" v={rec && rec.calls > 0 ? String(rec.score) : "—"} />}
+          </dl>
+          <div className="flex gap-2">
+            <Link href={`/u/${p.handle}`} className="flex h-9 items-center rounded-lg bg-text px-4 text-sm font-medium text-bg hover:opacity-90">
+              Your page
+            </Link>
+            <button type="button" onClick={onEdit} className="h-9 rounded-lg border border-border px-4 text-sm text-text hover:bg-surface-2">
+              Edit profile
+            </button>
+          </div>
         </div>
       </div>
     </section>
+  );
+}
+
+function HeroStat({ k, v, tone = "" }: { k: string; v: string; tone?: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="font-sans text-xs text-muted">{k}</dt>
+      <dd className={`mt-0.5 text-lg ${tone || "text-text"}`}>{v}</dd>
+    </div>
   );
 }
 
@@ -165,7 +215,7 @@ function TopThisWeek({ following, onAll }: { following: Set<string>; onAll: () =
   if (!rows || rows.length === 0) return null;
   return (
     <section className="rounded-xl border border-border bg-surface">
-      <div className="flex items-baseline justify-between border-b border-border px-5 py-3">
+      <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
         <h2 className="text-sm font-medium text-text">Top traders this week</h2>
         <button type="button" onClick={onAll} className="text-xs text-text-2 hover:text-text">
           See all
@@ -173,10 +223,10 @@ function TopThisWeek({ following, onAll }: { following: Set<string>; onAll: () =
       </div>
       <ol className="divide-y divide-border">
         {rows.map((r, i) => (
-          <li key={r.handle} className="flex items-center gap-3 px-5 py-2.5">
+          <li key={r.handle} className="flex items-center gap-3 px-4 py-2.5">
             <span className="w-4 font-mono text-xs text-muted">{i + 1}</span>
             <Link href={`/u/${r.handle}`} className="flex min-w-0 flex-1 items-center gap-2.5">
-              <TraderAvatar handle={r.handle} src={r.avatar_url} size={28} />
+              <TraderAvatar handle={r.handle} src={r.avatar_url} size={32} />
               <span className="min-w-0 truncate text-sm text-text hover:underline">{r.display_name || `@${r.handle}`}</span>
             </Link>
             <span className="font-mono text-sm text-positive">{r.realized_usd != null ? signedMoney(r.realized_usd) : `${r.win_rate}%`}</span>
@@ -188,9 +238,62 @@ function TopThisWeek({ following, onAll }: { following: Set<string>; onAll: () =
   );
 }
 
+/** This week's best callers by Kixo Caller Score. */
+function TopCallers() {
+  const on = useFeatures().callouts;
+  const [rows, setRows] = useState<CallLeader[] | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    getCallLeaders("7d")
+      .then((r) => alive && setRows(r.items.slice(0, 5)))
+      .catch(() => alive && setRows([]));
+    return () => {
+      alive = false;
+    };
+  }, [on]);
+  if (!on || !rows || rows.length === 0) return null;
+  return (
+    <section className="rounded-xl border border-border bg-surface">
+      <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
+        <h2 className="text-sm font-medium text-text">Top callers this week</h2>
+        <Link href="/callouts" className="text-xs text-text-2 hover:text-text">
+          Callouts
+        </Link>
+      </div>
+      <ol className="divide-y divide-border">
+        {rows.map((r, i) => (
+          <li key={r.handle} className="flex items-center gap-3 px-4 py-2.5">
+            <span className="w-4 font-mono text-xs text-muted">{i + 1}</span>
+            <Link href={`/u/${r.handle}`} className="flex min-w-0 flex-1 items-center gap-2.5">
+              <TraderAvatar handle={r.handle} src={r.avatar_url} size={32} />
+              <span className="min-w-0">
+                <span className="block truncate text-sm text-text hover:underline">{r.display_name || `@${r.handle}`}</span>
+                <span className="block truncate text-xs text-muted">
+                  {r.calls} calls{r.best ? ` · best ${r.best.symbol} ${r.best.peak_x.toFixed(1)}x` : ""}
+                </span>
+              </span>
+            </Link>
+            <span className="font-mono text-sm text-text" title="Kixo Caller Score">
+              {r.score}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+type Post = { kind: "trade"; at: number; t: SocialTrade } | { kind: "call"; at: number; c: Callout };
+type Show = "all" | "trades" | "calls";
+
+/** One feed of what traders do: their demo trades and their coin calls, newest first. */
 function Feed({ signedIn, hasFollows }: { signedIn: boolean; hasFollows: boolean }) {
+  const calloutsOn = useFeatures().callouts;
   const [scope, setScope] = useState<"following" | "everyone">(signedIn && hasFollows ? "following" : "everyone");
-  const [items, setItems] = useState<SocialTrade[] | null>(null);
+  const [show, setShow] = useState<Show>("all");
+  const [trades, setTrades] = useState<SocialTrade[] | null>(null);
+  const [calls, setCalls] = useState<Callout[]>([]);
   const [err, setErr] = useState<string | null>(null);
   const [now, setNow] = useState(0);
   const [more, setMore] = useState(true);
@@ -202,7 +305,7 @@ function Feed({ signedIn, hasFollows }: { signedIn: boolean; hasFollows: boolean
         const r = await getFeed(scope);
         if (stop) return;
         // New trades on top; older pages already loaded stay.
-        setItems((cur) => {
+        setTrades((cur) => {
           const ids = new Set(r.items.map((t) => t.id));
           return [...r.items, ...(cur ?? []).filter((t) => !ids.has(t.id) && t.id < (r.items.at(-1)?.id ?? 0))];
         });
@@ -220,18 +323,40 @@ function Feed({ signedIn, hasFollows }: { signedIn: boolean; hasFollows: boolean
     };
   }, [scope]);
 
+  useEffect(() => {
+    if (!calloutsOn) return;
+    let stop = false;
+    const load = () =>
+      getCalls(scope)
+        .then((r) => !stop && setCalls(r.items))
+        .catch(() => {});
+    void load();
+    const id = setInterval(load, 20_000);
+    return () => {
+      stop = true;
+      clearInterval(id);
+    };
+  }, [scope, calloutsOn]);
+
   const older = async () => {
-    const last = items?.at(-1)?.id;
+    const last = trades?.at(-1)?.id;
     if (!last) return;
     const r = await getFeed(scope, last);
     setMore(r.items.length > 0);
-    setItems((cur) => [...(cur ?? []), ...r.items]);
+    setTrades((cur) => [...(cur ?? []), ...r.items]);
   };
+
+  // Calls older than the oldest trade loaded wait for "Older" so the order stays true.
+  const oldestTrade = trades && trades.length >= 50 ? Date.parse(trades.at(-1)!.ts) / 1000 : 0;
+  const posts: Post[] = [
+    ...(show === "calls" ? [] : (trades ?? []).map((t): Post => ({ kind: "trade", at: Date.parse(t.ts) / 1000, t }))),
+    ...(show === "trades" || !calloutsOn ? [] : calls.filter((c) => show === "calls" || c.created_at >= oldestTrade).map((c): Post => ({ kind: "call", at: c.created_at, c }))),
+  ].sort((a, b) => b.at - a.at);
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-1 self-start rounded-lg border border-border p-0.5" role="group" aria-label="Whose trades">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex gap-1 rounded-lg border border-border p-0.5" role="group" aria-label="Whose posts">
           {(
             [
               ["following", "Following"],
@@ -241,7 +366,7 @@ function Feed({ signedIn, hasFollows }: { signedIn: boolean; hasFollows: boolean
             <button
               key={k}
               type="button"
-              onClick={() => (k === "following" && !signedIn ? openLogin("/community") : (setItems(null), setMore(true), setScope(k)))}
+              onClick={() => (k === "following" && !signedIn ? openLogin("/community") : (setTrades(null), setCalls([]), setMore(true), setScope(k)))}
               aria-pressed={scope === k}
               className={segment(scope === k)}
             >
@@ -249,30 +374,53 @@ function Feed({ signedIn, hasFollows }: { signedIn: boolean; hasFollows: boolean
             </button>
           ))}
         </div>
-        <span className="text-xs text-muted">Demo trades by Kixo traders, live</span>
+        {calloutsOn && (
+          <div className="flex gap-1 rounded-lg border border-border p-0.5" role="group" aria-label="What to show">
+            {(
+              [
+                ["all", "All"],
+                ["trades", "Trades"],
+                ["calls", "Calls"],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setShow(k)} aria-pressed={show === k} className={segment(show === k)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <span className="text-xs text-muted">Live, demo trades and calls by Kixo traders</span>
       </div>
-      <section className="rounded-xl border border-border bg-surface">
+      <section className="overflow-hidden rounded-xl border border-border bg-surface">
         {err ? (
           <p className="px-6 py-10 text-center text-sm text-muted">{/not set up/i.test(err) ? "Community opens soon" : err}</p>
-        ) : !items ? (
+        ) : !trades ? (
           <p className="px-6 py-10 text-center text-sm text-muted">Loading</p>
-        ) : items.length === 0 ? (
+        ) : posts.length === 0 ? (
           <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
-            <Users size={20} strokeWidth={1.5} className="text-muted" />
-            <p className="text-sm text-text-2">{scope === "following" ? "No trades from the traders you follow yet" : "No public trades yet. Make your profile and be the first"}</p>
+            {show === "calls" ? <Megaphone size={20} strokeWidth={1.5} className="text-muted" /> : <Users size={20} strokeWidth={1.5} className="text-muted" />}
+            <p className="text-sm text-text-2">
+              {scope === "following" ? "Nothing yet from the traders you follow" : show === "calls" ? "No calls yet. Call a coin from its trade page" : "No public trades yet. Make your profile and be the first"}
+            </p>
             {scope === "following" && <p className="text-xs text-muted">Find people in the Traders tab and follow them</p>}
           </div>
         ) : (
           <ul className="divide-y divide-border">
-            {items.map((t) => (
-              <TradeLine key={t.id} t={t} now={now} />
-            ))}
+            {posts.map((p) =>
+              p.kind === "trade" ? (
+                <TradeLine key={`t${p.t.id}`} t={p.t} now={now} />
+              ) : (
+                <li key={`c${p.c.id}`} className="border-l-2 border-emerald/60">
+                  <CallCard c={p.c} />
+                </li>
+              ),
+            )}
           </ul>
         )}
-        {items && items.length >= 50 && more && (
+        {show !== "calls" && trades && trades.length >= 50 && more && (
           <div className="border-t border-border p-3 text-center">
             <button type="button" onClick={older} className="h-8 rounded-lg px-3 text-sm text-text-2 hover:bg-surface-2 hover:text-text">
-              Older trades
+              Older posts
             </button>
           </div>
         )}

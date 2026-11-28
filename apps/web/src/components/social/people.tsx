@@ -5,8 +5,83 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Search, Users, X } from "lucide-react";
-import { getPeople, getTraders, type TraderRow } from "@/lib/social";
+import { getPeople, getTraders, money, type TraderRow } from "@/lib/social";
+import { getLeaders as getCallLeaders } from "@/lib/callouts";
+import { useFeatures } from "@/lib/features";
 import { FollowButton, TraderAvatar } from "./social-bits";
+import { GenBanner } from "./gen-art";
+
+/** Each caller's Kixo Caller Score over 30 days, by handle (callers with 3 calls or more). */
+export function useCallerScores() {
+  const on = useFeatures().callouts;
+  const [scores, setScores] = useState<Map<string, number>>(new Map());
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    getCallLeaders("30d")
+      .then((r) => alive && setScores(new Map(r.items.map((l) => [l.handle, l.score]))))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [on]);
+  return scores;
+}
+
+const signed = (v: number) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
+
+/** A trader as a card, the way social apps show people: their banner, picture (ringed
+ *  green or red by their last 30 days), name, bio, and what they did this month. */
+function TraderCard({ r, score, onFollow }: { r: TraderRow; score?: number; onFollow?: (handle: string, on: boolean) => void }) {
+  const m = r.month;
+  return (
+    <article className="group flex flex-col overflow-hidden rounded-xl border border-border bg-surface transition-colors hover:border-text/20">
+      <Link href={`/u/${r.handle}`} className="relative block h-20 bg-surface-2" tabIndex={-1} aria-hidden="true">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {r.banner_url ? <img src={r.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={r.handle} />}
+      </Link>
+      <div className="flex flex-1 flex-col px-4 pb-4">
+        <div className="-mt-8 flex items-start justify-between gap-2">
+          <Link href={`/u/${r.handle}`} className="rounded-full ring-4 ring-surface" aria-label={`@${r.handle}`}>
+            <TraderAvatar handle={r.handle} src={r.avatar_url} size={64} tone={m ? (m.up ? "up" : "down") : null} />
+          </Link>
+          {r.me ? (
+            <span className="mt-11 text-xs text-muted">You</span>
+          ) : (
+            <span className="mt-10">
+              <FollowButton key={`${r.handle}:${r.i_follow}`} handle={r.handle} initial={r.i_follow} quiet onChange={(on) => onFollow?.(r.handle, on)} />
+            </span>
+          )}
+        </div>
+        <Link href={`/u/${r.handle}`} className="mt-3 min-w-0">
+          <span className="block truncate text-base font-medium text-text group-hover:underline">{r.display_name || `@${r.handle}`}</span>
+          <span className="block truncate font-mono text-xs text-muted">@{r.handle}</span>
+        </Link>
+        <p className="mt-2 line-clamp-2 min-h-10 text-sm text-text-2">{r.bio || <span className="text-muted">No bio yet</span>}</p>
+        <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-border pt-3 font-mono text-sm tabular-nums">
+          <div className="min-w-0">
+            <dt className="font-sans text-[11px] text-muted">30 days</dt>
+            <dd className={`truncate ${!m ? "text-muted" : m.up ? "text-positive" : "text-negative"}`}>{!m ? "—" : m.pnl_usd != null ? signed(m.pnl_usd) : m.up ? "In profit" : "At a loss"}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="font-sans text-[11px] text-muted">Won</dt>
+            <dd className="truncate text-text">{m ? `${m.win_rate}%` : "—"}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="font-sans text-[11px] text-muted" title="Kixo Caller Score, 30 days">
+              Caller
+            </dt>
+            <dd className="truncate text-text">{score != null ? score : "—"}</dd>
+          </div>
+        </dl>
+        <p className="mt-2 text-xs text-muted">
+          {r.followers} {r.followers === 1 ? "follower" : "followers"}
+          {m ? ` · ${m.trades} closed trades` : ""}
+        </p>
+      </div>
+    </article>
+  );
+}
 
 function Rows({ rows, onFollow }: { rows: TraderRow[]; onFollow?: (handle: string, on: boolean) => void }) {
   return (
@@ -35,6 +110,7 @@ export function TradersTab({ onFollow }: { onFollow?: (handle: string, on: boole
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"followers" | "new">("followers");
   const [rows, setRows] = useState<TraderRow[] | null>(null);
+  const scores = useCallerScores();
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
@@ -70,7 +146,7 @@ export function TradersTab({ onFollow }: { onFollow?: (handle: string, on: boole
           ))}
         </div>
       </div>
-      <section className="rounded-xl border border-border bg-surface">
+      <section className={rows && rows.length > 0 && !err ? "-m-3" : "rounded-xl border border-border bg-surface"}>
         {err ? (
           <p className="px-6 py-10 text-center text-sm text-muted">{/not set up/i.test(err) ? "Community opens soon" : err}</p>
         ) : !rows ? (
@@ -81,7 +157,11 @@ export function TradersTab({ onFollow }: { onFollow?: (handle: string, on: boole
             <p className="text-sm text-text-2">{q.trim() ? `No trader matches "${q.trim()}"` : "No public traders yet. Make your profile and be the first"}</p>
           </div>
         ) : (
-          <Rows rows={rows} onFollow={onFollow} />
+          <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3">
+            {rows.map((r) => (
+              <TraderCard key={r.handle} r={r} score={scores.get(r.handle)} onFollow={onFollow} />
+            ))}
+          </div>
         )}
       </section>
     </div>

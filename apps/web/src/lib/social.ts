@@ -91,7 +91,9 @@ export const getFeed = (scope: "following" | "everyone", before?: number) =>
   call<{ items: SocialTrade[] }>(`/social/feed?scope=${scope}${before ? `&before=${before}` : ""}`, {}, scope === "following");
 export const getLeaders = (period: "7d" | "30d" | "all") => call<{ leaders: Leader[] }>(`/social/leaders?period=${period}`);
 /** A trader in a list: to find and follow. */
-export type TraderRow = { handle: string; display_name: string; bio: string; created_at: string; avatar_url?: string; followers: number; i_follow: boolean; me: boolean };
+/** `month`: the last 30 days for traders with 3 closed demo trades or more (pnl_usd null when hidden). */
+export type TraderMonth = { pnl_usd: number | null; up: boolean; trades: number; win_rate: number };
+export type TraderRow = { handle: string; display_name: string; bio: string; created_at: string; avatar_url?: string; banner_url?: string; followers: number; i_follow: boolean; me: boolean; month?: TraderMonth | null };
 export const getTraders = (q: string, sort: "followers" | "new") => call<{ traders: TraderRow[] }>(`/social/traders?q=${encodeURIComponent(q)}&sort=${sort}`);
 export const getPeople = (handle: string, who: "followers" | "following") => call<{ people: TraderRow[] }>(`/social/u/${encodeURIComponent(handle)}/people?who=${who}`);
 export const getTraderTrades = (handle: string, after: number) => call<{ items: SocialTrade[] }>(`/social/trades/${encodeURIComponent(handle)}?after=${after}`);
