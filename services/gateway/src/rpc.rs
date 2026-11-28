@@ -224,6 +224,19 @@ pub async fn top_holders(http: &reqwest::Client, url: &str, mint: &str) -> Optio
     Some((out, supply))
 }
 
+/// Tokens of `mint` a wallet holds right now (all its token accounts).
+pub async fn token_balance(http: &reqwest::Client, url: &str, owner: &str, mint: &str) -> Option<f64> {
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "getTokenAccountsByOwner", "params": [owner, { "mint": mint }, { "encoding": "jsonParsed" }] });
+    let v = call(http, url, &body).await?;
+    Some(
+        v["result"]["value"]
+            .as_array()?
+            .iter()
+            .filter_map(|a| a["account"]["data"]["parsed"]["info"]["tokenAmount"]["uiAmountString"].as_str()?.parse::<f64>().ok())
+            .sum(),
+    )
+}
+
 /// A pool account's raw data (it holds the pool's vault addresses).
 pub async fn account_data(
     http: &reqwest::Client,

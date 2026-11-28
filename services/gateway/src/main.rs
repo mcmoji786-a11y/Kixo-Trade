@@ -10,6 +10,7 @@ mod rug_exit;
 mod presence;
 mod book;
 mod chain_holders;
+mod launch;
 mod candle_store;
 mod funders;
 mod devs;
@@ -1254,9 +1255,11 @@ async fn wallets_handler(
     if !is_mint(&mint) {
         return Json(None);
     }
-    let (mut wallets, book_price, book_supply) = {
+    // A book that missed the coin's launch reads it from chain (dev, early buyers).
+    launch::ensure(&state, &mint);
+    let (mut wallets, book_price, book_supply, creator) = {
         let books = state.books.lock().expect("books lock");
-        (books.wallets(&mint, focus), books.price_sol(&mint), books.supply(&mint))
+        (books.wallets(&mint, focus), books.price_sol(&mint), books.supply(&mint), books.creator_of(&mint))
     };
     // Price and holder count from the market data when the book has none.
     let (market_price, market_holders) = {
@@ -1277,12 +1280,21 @@ async fn wallets_handler(
         return Json(wallets);
     }
     // The real top holders from chain, cached and refreshed in the background.
-    let Some(chain) = state.chain_holders.get(&state.http, state.config.helius_rpc_url(), &mint) else { return Json(wallets) };
+    let Some(chain) = state.chain_holders.get(&state.http, state.config.helius_rpc_url(), &mint, creator.clone()) else { return Json(wallets) };
     let price = book_price.or(market_price).unwrap_or(0.0);
     let w = wallets.get_or_insert_with(book::Wallets::holders_only);
     let rows: Vec<(String, f64, bool)> = chain.holders.iter().map(|h| (h.owner.clone(), h.amount, h.liquidity)).collect();
     let supply = if chain.supply > 0.0 { chain.supply } else { book_supply.unwrap_or(0.0) };
     w.merge_chain(&rows, supply, price);
+    // The dev's holding now, from chain, even when Kixo never saw the dev trade.
+    if let Some((dev, held)) = chain.dev.as_ref().filter(|(d, _)| Some(d) == creator.as_ref()) {
+        let d = w.dev.get_or_insert_with(|| book::Position { wallet: dev.clone(), dev: true, ..Default::default() });
+        if supply > 0.0 {
+            d.balance = *held;
+            d.pct = held / supply * 100.0;
+            d.value_sol = held * price;
+        }
+    }
     if let Some(n) = market_holders.or(cached_holders) {
         w.holder_count = w.holder_count.max(n as usize);
     }

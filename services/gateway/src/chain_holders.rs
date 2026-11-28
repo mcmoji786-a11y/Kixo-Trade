@@ -17,6 +17,8 @@ const MAX: usize = 500;
 pub struct Entry {
     pub holders: Vec<ChainHolder>,
     pub supply: f64,
+    /// The creator and the tokens it holds now, when the creator is known.
+    pub dev: Option<(String, f64)>,
 }
 
 #[derive(Default)]
@@ -34,7 +36,7 @@ struct Slot {
 impl Cache {
     /// The last list read for this coin (maybe a little old), and a refresh in the
     /// background when it is due.
-    pub fn get(self: &Arc<Self>, http: &reqwest::Client, url: String, mint: &str) -> Option<Entry> {
+    pub fn get(self: &Arc<Self>, http: &reqwest::Client, url: String, mint: &str, creator: Option<String>) -> Option<Entry> {
         let mut map = self.map.lock().expect("chain holders lock");
         if map.len() > MAX && !map.contains_key(mint) {
             if let Some(old) = map.iter().filter(|(_, s)| !s.loading).min_by_key(|(_, s)| s.at).map(|(k, _)| k.clone()) {
@@ -48,12 +50,16 @@ impl Cache {
             let (me, http, mint) = (self.clone(), http.clone(), mint.to_string());
             tokio::spawn(async move {
                 let got = tokio::time::timeout(Duration::from_secs(8), rpc::top_holders(&http, &url, &mint)).await.ok().flatten();
+                let dev = match creator {
+                    Some(c) => tokio::time::timeout(Duration::from_secs(5), rpc::token_balance(&http, &url, &c, &mint)).await.ok().flatten().map(|b| (c, b)),
+                    None => None,
+                };
                 let mut map = me.map.lock().expect("chain holders lock");
                 let slot = map.entry(mint).or_default();
                 slot.loading = false;
                 slot.at = Some(Instant::now());
                 if let Some((holders, supply)) = got {
-                    slot.entry = Some(Entry { holders, supply });
+                    slot.entry = Some(Entry { holders, supply, dev });
                 }
             });
         }

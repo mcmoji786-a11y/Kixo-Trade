@@ -396,7 +396,7 @@ function WalletTable({
               )}
               </>
               )}
-              <td className="text-right text-text-2">{p.balance > 0 ? amount(p.balance) : "Sold all"}</td>
+              <td className="text-right text-text-2">{p.balance > 0 ? amount(p.balance) : seen ? "Sold all" : "0"}</td>
               <td className="text-right text-text-2">{kind === "holders" ? `${p.pct.toFixed(2)}%` : money(p.value_sol)}</td>
               <td className="pr-4 text-right text-muted">{p.last_ts > 0 ? formatAge(now / 1000 - p.last_ts) : "—"}</td>
             </tr>

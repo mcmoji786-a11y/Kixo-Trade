@@ -134,6 +134,8 @@ struct Book {
     early_buyers: HashMap<u64, Vec<String>>,
     /// Every bundle found, by slot: the wallets that bought in it (kept after the window).
     bundle_groups: HashMap<u64, Vec<String>>,
+    /// The launch was read from chain (launch.rs) for a book that did not see it.
+    launch_loaded: bool,
 }
 
 impl Book {
@@ -167,6 +169,7 @@ impl Book {
             pending: VecDeque::new(),
             early_buyers: HashMap::new(),
             bundle_groups: HashMap::new(),
+            launch_loaded: false,
         }
     }
 
@@ -446,6 +449,7 @@ impl Books {
             pending: VecDeque::new(),
             early_buyers: HashMap::new(),
             bundle_groups: HashMap::new(),
+            launch_loaded: false,
         });
         book.source = dex.to_string();
         book.pool = Some(pool.to_string());
@@ -555,6 +559,56 @@ impl Books {
                 b.whales.push_back(r.clone());
             }
             b.trades.push_back(r);
+        }
+    }
+
+    /// A book that did not see the coin's launch and has not read it from chain yet.
+    pub fn needs_launch(&self, mint: &str) -> bool {
+        self.books.get(mint).is_some_and(|b| !b.launch_loaded && !(b.source == "curve" && b.created > 0 && !b.creator.is_empty()))
+    }
+
+    /// The coin's creator, read from chain: its wallet and trade rows become the dev's.
+    pub fn set_creator(&mut self, mint: &str, creator: &str) {
+        let Some(b) = self.books.get_mut(mint) else { return };
+        if !b.creator.is_empty() || creator.is_empty() {
+            return;
+        }
+        b.creator = creator.to_string();
+        if let Some(p) = b.wallets.get_mut(creator) {
+            p.dev = true;
+            p.sniper = false;
+        }
+        for t in b.trades.iter_mut().chain(b.whales.iter_mut()).filter(|t| t.wallet == creator) {
+            t.dev = true;
+        }
+    }
+
+    /// The launch's first trades (oldest first, with their slots), read from chain for a
+    /// book that opened later: they go into the wallets only, so the dev, the early
+    /// buyers (snipers) and bundles are found as if the book had been there. The trade
+    /// list, chart and price are left as they are.
+    pub fn add_launch(&mut self, mint: &str, created: i64, trades: Vec<(String, Trade, Option<u64>)>) {
+        let Some(b) = self.books.get_mut(mint) else { return };
+        b.launch_loaded = true;
+        if trades.is_empty() {
+            return;
+        }
+        if b.created <= 0 || created < b.created {
+            b.created = created;
+        }
+        let keep = (std::mem::take(&mut b.trades), std::mem::take(&mut b.whales), std::mem::take(&mut b.candles), std::mem::take(&mut b.pending), b.price_sol);
+        let seen: std::collections::HashSet<String> = keep.0.iter().map(|t| t.signature.clone()).collect();
+        for (sig, t, slot) in trades.iter().filter(|(s, _, _)| !seen.contains(s)) {
+            b.apply(sig, t, *slot);
+        }
+        b.early_buyers.clear();
+        (b.trades, b.whales, b.candles, b.pending, b.price_sol) = keep;
+    }
+
+    /// Marks a book whose launch could not be read, so it is not tried again.
+    pub fn launch_done(&mut self, mint: &str) {
+        if let Some(b) = self.books.get_mut(mint) {
+            b.launch_loaded = true;
         }
     }
 
@@ -782,6 +836,22 @@ mod tests {
             virtual_token_reserves: 1_000_000_000_000_000,
             real_token_reserves: 0,
         }
+    }
+
+    #[test]
+    fn launch_read_later_finds_dev_and_snipers() {
+        let mut books = Books::default();
+        books.add_pool("M", "pool", "pumpswap", None, Vec::new(), Vec::new());
+        books.apply("live", &trade("LATE", true, 1_000_000_000, 10_000_000_000, 5_000)).unwrap();
+        assert!(books.needs_launch("M"));
+        books.set_creator("M", "DEV");
+        books.add_launch("M", 100, vec![("d".into(), trade("DEV", true, 1_000_000_000, 10_000_000_000, 100), Some(7)), ("s".into(), trade("SNIPE", true, 100_000_000, 1_000_000_000, 101), Some(8))]);
+        assert!(!books.needs_launch("M"));
+        let w = books.wallets("M", None).unwrap();
+        assert_eq!(w.dev.as_ref().map(|d| d.wallet.as_str()), Some("DEV"));
+        assert_eq!(w.snipers.iter().map(|p| p.wallet.as_str()).collect::<Vec<_>>(), ["SNIPE"]);
+        // The trade list stays the live one.
+        assert_eq!(books.snapshot("M").unwrap().trades.len(), 1);
     }
 
     #[test]
