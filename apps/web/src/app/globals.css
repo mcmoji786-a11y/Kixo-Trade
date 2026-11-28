@@ -201,6 +201,26 @@ body {
   animation: fade-up 360ms var(--mx-ease) both;
 }
 
+/* A like: the heart grows a little and settles. */
+@keyframes pop {
+  40% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+.pop {
+  animation: pop 320ms var(--mx-ease);
+}
+@media (prefers-reduced-motion: reduce) {
+  .pop,
+  .fade-up,
+  .row-in {
+    animation: none;
+  }
+}
+
 @keyframes grow-x {
   from {
     transform: scaleX(0);

@@ -149,7 +149,7 @@ function OnePost({ post, onReply, onQuote, onGone, nested, focus }: Props) {
     <article onClick={onCardClick} className={`flex gap-3 ${nested ? "rounded-xl border border-border p-3" : "px-4 py-3"} ${!focus && !nested ? "cursor-pointer transition-colors hover:bg-surface-2/40" : ""}`}>
       {!nested && (
         <Link href={`/u/${a.handle}`} className="shrink-0" aria-label={`@${a.handle}`}>
-          <TraderAvatar handle={a.handle} src={a.avatar_url} size={focus ? 48 : 44} />
+          <TraderAvatar handle={a.handle} src={a.avatar_url} size={focus ? 52 : 46} />
         </Link>
       )}
       <div className="min-w-0 flex-1">
@@ -268,16 +268,16 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
     }
   };
 
-  const btn = "flex h-8 items-center gap-1.5 rounded-full px-2 text-xs tabular-nums transition-colors";
+  const btn = "flex h-9 items-center gap-1.5 rounded-full px-2.5 text-[13px] tabular-nums transition-colors active:scale-95";
   return (
     <div className="relative mt-2 -ml-2 flex max-w-md items-center justify-between text-text-2">
       <button type="button" onClick={() => need() && onReply?.(post)} className={`${btn} hover:bg-emerald/10 hover:text-emerald`} aria-label="Reply">
-        <MessageCircle size={16} strokeWidth={1.5} />
+        <MessageCircle size={17} strokeWidth={1.75} />
         {post.replies > 0 && post.replies}
       </button>
       <div className="relative">
         <button type="button" onClick={() => setMenu(menu === "repost" ? null : "repost")} className={`${btn} ${reposted ? "text-positive" : ""} hover:bg-positive/10 hover:text-positive`} aria-label="Repost or quote">
-          <Repeat2 size={16} strokeWidth={1.5} />
+          <Repeat2 size={17} strokeWidth={1.75} className={reposted ? "pop" : ""} />
           {reposts > 0 && reposts}
         </button>
         {menu === "repost" && (
@@ -288,15 +288,15 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
         )}
       </div>
       <button type="button" onClick={like} className={`${btn} ${liked ? "text-negative" : ""} hover:bg-negative/10 hover:text-negative`} aria-label={liked ? "Unlike" : "Like"} aria-pressed={liked}>
-        <Heart size={16} strokeWidth={1.5} fill={liked ? "currentColor" : "none"} />
+        <Heart key={liked ? "on" : "off"} size={17} strokeWidth={1.75} fill={liked ? "currentColor" : "none"} className={liked ? "pop" : ""} />
         {likes > 0 && likes}
       </button>
       <button type="button" onClick={share} className={`${btn} hover:bg-surface-3 hover:text-text`} aria-label="Share">
-        <Link2 size={16} strokeWidth={1.5} />
+        <Link2 size={17} strokeWidth={1.75} />
       </button>
       <div className="relative">
         <button type="button" onClick={() => setMenu(menu === "more" ? null : "more")} className={`${btn} hover:bg-surface-3 hover:text-text`} aria-label="More">
-          <MoreHorizontal size={16} strokeWidth={1.5} />
+          <MoreHorizontal size={17} strokeWidth={1.75} />
         </button>
         {menu === "more" && (
           <Menu onClose={() => setMenu(null)} right>

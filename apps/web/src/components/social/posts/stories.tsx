@@ -67,9 +67,9 @@ export function StoriesBar() {
   return (
     <div className="no-scrollbar flex gap-4 overflow-x-auto px-4 py-3" aria-label="Stories">
       {me && !mine && (
-        <button type="button" onClick={() => setAdding(true)} className="flex w-16 shrink-0 flex-col items-center gap-1.5">
-          <span className="relative rounded-full p-0.5">
-            <TraderAvatar handle={me.handle} src={me.avatar_url} size={56} />
+        <button type="button" onClick={() => setAdding(true)} className="group flex w-[72px] shrink-0 flex-col items-center gap-1.5">
+          <span className="relative rounded-full p-[3px] transition-transform duration-200 group-hover:scale-105">
+            <TraderAvatar handle={me.handle} src={me.avatar_url} size={62} />
             <span className="absolute right-0 bottom-0 flex size-5 items-center justify-center rounded-full bg-emerald text-bg ring-2 ring-surface">
               <Plus size={12} strokeWidth={2.5} />
             </span>
@@ -78,9 +78,9 @@ export function StoriesBar() {
         </button>
       )}
       {ordered.map((p, i) => (
-        <button key={p.author.handle} type="button" onClick={() => setOpen(i)} className="flex w-16 shrink-0 flex-col items-center gap-1.5" aria-label={`Stories of @${p.author.handle}`}>
-          <span className={`rounded-full p-0.5 ring-2 ${p.all_seen ? "ring-border" : "ring-emerald"}`}>
-            <TraderAvatar handle={p.author.handle} src={p.author.avatar_url} size={56} />
+        <button key={p.author.handle} type="button" onClick={() => setOpen(i)} className="group flex w-[72px] shrink-0 flex-col items-center gap-1.5" aria-label={`Stories of @${p.author.handle}`}>
+          <span className={`rounded-full p-[3px] ring-2 transition-transform duration-200 group-hover:scale-105 ${p.all_seen ? "ring-border" : "ring-emerald"}`}>
+            <TraderAvatar handle={p.author.handle} src={p.author.avatar_url} size={62} />
           </span>
           <span className="w-full truncate text-center text-[11px] text-text-2">{p.own ? "Your story" : p.author.display_name || p.author.handle}</span>
         </button>

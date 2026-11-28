@@ -12,7 +12,7 @@ import { StoriesBar } from "./stories";
 
 type Dialog = { kind: "reply"; to: Post } | { kind: "quote"; of: Post } | null;
 
-const segment = (on: boolean) => `-mb-px h-11 flex-1 border-b-2 text-sm transition-colors ${on ? "border-emerald font-medium text-text" : "border-transparent text-text-2 hover:text-text"}`;
+const segment = (on: boolean) => `-mb-px h-12 flex-1 border-b-2 text-[15px] transition-colors hover:bg-surface-2/50 ${on ? "border-emerald font-medium text-text" : "border-transparent text-text-2 hover:text-text"}`;
 
 /** A list of posts with paging, replies and quotes in a dialog, and removal on delete. */
 function PostList({ load, empty, reloadKey }: { load: (cursor?: number) => Promise<{ items: Post[]; more: boolean }>; empty: React.ReactNode; reloadKey: string }) {
@@ -70,8 +70,8 @@ function PostList({ load, empty, reloadKey }: { load: (cursor?: number) => Promi
         empty
       ) : (
         <ul className="divide-y divide-border">
-          {items.map((p) => (
-            <li key={p.id}>
+          {items.map((p, i) => (
+            <li key={p.id} className="fade-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
               <PostCard post={p} onReply={(to) => setDialog({ kind: "reply", to })} onQuote={(of) => setDialog({ kind: "quote", of })} onGone={gone} />
             </li>
           ))}
@@ -111,7 +111,7 @@ export function PostsFeed() {
       <div className="border-b border-border">
         <StoriesBar />
       </div>
-      <div className="border-b border-border">
+      <div className="border-b border-border" data-composer>
         <Composer />
       </div>
       <PostList
