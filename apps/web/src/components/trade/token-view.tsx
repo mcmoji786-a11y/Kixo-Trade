@@ -19,6 +19,7 @@ import { Activity } from "./activity";
 import { BigMovesButton } from "./big-moves";
 import { AiButton } from "@/components/token/ai-analysis";
 import { PriceAlertButton } from "@/components/token/price-alerts";
+import { CallButton, CoinCallsBadge } from "@/components/callouts/coin-calls";
 import { inputFromRow } from "@/lib/ai";
 import { PriceChart } from "./price-chart";
 import { Splitter, useStoredSize } from "./splitter";
@@ -350,9 +351,11 @@ function Header({
           {safety && <SafetyBadge safety={safety} size="sm" />}
           <AiRiskChip mint={r.mint} ageSecs={ageSecs} size="md" />
           <KolBadge mint={r.mint} size="md" />
+          <CoinCallsBadge mint={r.mint} />
           <span className="mx-1 h-4 w-px bg-border" />
           <BigMovesButton book={book} solUsd={solUsd} now={now} />
           <PriceAlertButton mint={r.mint} symbol={r.symbol} mcUsd={r.mcUsd} />
+          <CallButton mint={r.mint} symbol={r.symbol} mcUsd={r.mcUsd} />
           <NoteButton kind="coin" target={r.mint} label={r.symbol} />
           <ShareCoinButton row={r} book={book} solUsd={solUsd} safety={safety} ageSecs={ageSecs} />
           <button type="button" onClick={startTradeTour} title="A walk through this page" aria-label="Page tour" className="flex w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text">

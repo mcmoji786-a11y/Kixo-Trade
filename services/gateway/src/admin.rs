@@ -218,6 +218,8 @@ pub struct FeatureFlags {
     pub dev_api: bool,
     /// Strategy Library: outside strategies turned into rules and tested daily (strategies.rs).
     pub strategy_library: bool,
+    /// Callouts: traders call coins, followers are told, Kixo scores every call (callouts.rs).
+    pub callouts: bool,
 }
 
 impl Default for FeatureFlags {
@@ -286,6 +288,7 @@ impl Default for FeatureFlags {
             x_tracker: true,
             dev_api: true,
             strategy_library: true,
+            callouts: true,
         }
     }
 }
@@ -478,6 +481,10 @@ impl AdminState {
 
     pub fn x_tracker(&self) -> bool {
         self.features.lock().expect("features lock").x_tracker
+    }
+
+    pub fn callouts(&self) -> bool {
+        self.features.lock().expect("features lock").callouts
     }
 
     pub fn strategy_library(&self) -> bool {

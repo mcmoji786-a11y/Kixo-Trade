@@ -25,6 +25,7 @@ mod xtrack;
 mod limits;
 mod notes;
 mod social;
+mod callouts;
 mod support;
 mod jupiter;
 mod metadata;
@@ -529,6 +530,16 @@ async fn main() -> Result<()> {
         .route("/social/leaders", get(social::leaders))
         .route("/social/trades/{handle}", get(social::trades))
         .with_state(social::SocialCtx { acct: acct.clone(), admin: admin_state.clone(), app: state.clone() });
+    let call_ctx = callouts::CallCtx { acct: acct.clone(), admin: admin_state.clone(), app: state.clone(), alerts: alerts_ctx_for_x.clone() };
+    tokio::spawn(callouts::run(call_ctx.clone()));
+    let callout_routes: Router<Arc<AppState>> = Router::new()
+        .route("/callouts", get(callouts::feed).post(callouts::create))
+        .route("/callouts/coin/{mint}", get(callouts::coin))
+        .route("/callouts/leaders", get(callouts::leaders))
+        .route("/callouts/me", get(callouts::me))
+        .route("/callouts/u/{handle}", get(callouts::trader))
+        .route("/admin/callouts/{id}/hide", axum::routing::post(callouts::admin_hide))
+        .with_state(call_ctx);
 
     let limits_routes: Router<Arc<AppState>> = Router::new()
         .route("/account/limits", get(limits::get))
@@ -589,6 +600,7 @@ async fn main() -> Result<()> {
         .merge(ai_routes)
         .merge(chat_routes)
         .merge(social_routes)
+        .merge(callout_routes)
         .merge(alerts_routes)
         .merge(emails_routes)
         .merge(limits_routes)

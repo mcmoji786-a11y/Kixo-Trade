@@ -302,7 +302,7 @@ fn alert(c: &AlertsCtx, row: Row, title: String, body: String, link: Option<Stri
     });
 }
 
-fn symbol_of(state: &AppState, mint: &str) -> String {
+pub(crate) fn symbol_of(state: &AppState, mint: &str) -> String {
     let b = state.board.lock().expect("board lock");
     b.tokens.get(mint).map(|t| t.token.symbol.clone()).or_else(|| b.markets.get(mint).map(|m| m.symbol)).filter(|s| !s.is_empty()).or_else(|| crate::wallet_watch::symbol(mint)).unwrap_or_else(|| short(mint))
 }
@@ -313,7 +313,7 @@ pub fn watched_wallets() -> HashSet<String> {
 }
 
 /// The live market cap in USD: our own engine first, then the market board.
-fn mc_of(state: &AppState, mint: &str) -> Option<f64> {
+pub(crate) fn mc_of(state: &AppState, mint: &str) -> Option<f64> {
     let b = state.board.lock().expect("board lock");
     b.tokens.get(mint).and_then(|t| t.market.as_ref()).filter(|m| m.sol_quoted).and_then(|m| m.mc_usd).or_else(|| b.markets.get(mint).and_then(|m| m.mc_usd))
 }

@@ -78,6 +78,32 @@ export const groups = {
     check("unfollow", r[0] === 200);
   },
 
+  async callouts() {
+    const [A, B] = [await tempUser("cla"), await tempUser("clb")];
+    let r = await A("/callouts/leaders?period=7d");
+    if (notSetUp(r[1])) return skip("callouts", "run supabase/migrations/0023_callouts.sql");
+    check("callouts leaderboard answers", r[0] === 200, r[1]);
+    await A("/social/me");
+    const handle = "e2c_" + Math.random().toString(36).slice(2, 8);
+    await A("/social/me", "PUT", { handle, display_name: "E2E Caller", bio: "", public: true });
+    r = await A("/callouts", "POST", { mint: BONK, note: "too early" });
+    check("a call needs 5 trades first", r[0] === 403, r[1]);
+    for (let i = 0; i < 5; i++) await A("/demo/order", "POST", { mint: BONK, side: "buy", usd: 5 });
+    await B(`/social/follow/${handle}`, "POST");
+    r = await A("/callouts", "POST", { mint: BONK, note: "e2e call", target_x: 2, stop_pct: 30 });
+    if (r[0] === 400 && /no live market cap/i.test(r[1])) return skip("calling a coin", "no live market cap for BONK right now");
+    const call = json(r[1]);
+    check("a call is made at the live market cap", r[0] === 200 && call?.entry_mc > 0 && call?.caller_held === true, r[1]);
+    r = await A("/callouts", "POST", { mint: BONK, note: "again" });
+    check("one call every 6 hours", r[0] === 403, r[1]);
+    r = await B("/callouts?scope=following");
+    check("followers see the call", r[0] === 200 && json(r[1])?.items?.some((c) => c.id === call?.id && c.caller?.calls === 1), r[1]);
+    r = await B(`/callouts/coin/${BONK}`);
+    check("the coin lists the call", r[0] === 200 && json(r[1])?.items?.some((c) => c.id === call?.id), r[1]);
+    r = await A("/callouts/me");
+    check("my calls and record", r[0] === 200 && json(r[1])?.record_all?.calls === 1 && json(r[1])?.eligibility?.can_call === false, r[1]);
+  },
+
   async alerts() {
     const A = await tempUser("al");
     let r = await A("/alerts/me");

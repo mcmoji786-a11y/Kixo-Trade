@@ -10,6 +10,9 @@ import { useMonitor, type MonitoredWallet } from "@/lib/prefs";
 import { accessToken, useAccount } from "@/lib/account";
 import { pushToast } from "@/lib/toast";
 import { tokenHref } from "@/lib/open-token";
+import { useFeatures } from "@/lib/features";
+import { getFeed } from "@/lib/callouts";
+import { usd } from "@/lib/gateway";
 
 type WalletTrade = { mint: string; symbol: string | null; sol_usd?: number | null; trade: { signature: string; wallet: string; is_buy: boolean; sol: number } };
 type Call = { handle: string; id: string; text: string; mints: string[] };
@@ -107,6 +110,32 @@ export function LiveNotifier() {
     const id = setInterval(check, 30_000);
     return () => clearInterval(id);
   }, [on, signedIn]);
+
+  // New calls from traders the user follows (Callouts), checked every 30 seconds.
+  const callsOn = useFeatures().callouts;
+  useEffect(() => {
+    if (!callsOn || !signedIn) return;
+    let seen: Set<number> | null = null;
+    const check = async () => {
+      try {
+        const { items } = await getFeed("following");
+        if (seen) {
+          for (const c of items.filter((c) => !seen!.has(c.id)).slice(0, 3)) {
+            const title = `@${c.handle} called ${c.symbol}`;
+            const body = `At ${usd(c.entry_mc)} market cap${c.note ? `: ${c.note.slice(0, 120)}` : ""}`;
+            pushToast({ tone: "info", title, body, href: tokenHref(c.mint) });
+            desktop(title, body, `call-${c.id}`, tokenHref(c.mint));
+          }
+        }
+        seen = new Set(items.map((c) => c.id));
+      } catch {
+        // Not set up yet, or the gateway is down for a moment.
+      }
+    };
+    void check();
+    const id = setInterval(check, 30_000);
+    return () => clearInterval(id);
+  }, [callsOn, signedIn]);
 
   return null;
 }

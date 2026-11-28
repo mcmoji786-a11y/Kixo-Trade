@@ -250,7 +250,7 @@ fn buckets(items: &[(i64, u64)], now: i64) -> Value {
     json!({ "today": sum(86_400), "d7": sum(7 * 86_400), "d30": sum(30 * 86_400), "all": items.iter().map(|(_, f)| *f).sum::<u64>(), "count": items.len() })
 }
 
-fn parse_ts(s: &str) -> i64 {
+pub(crate) fn parse_ts(s: &str) -> i64 {
     // "2026-11-08T05:24:23.123+00:00" -> seconds; good enough for day buckets.
     let d = |a: usize, b: usize| s.get(a..b).and_then(|x| x.parse::<i64>().ok()).unwrap_or(0);
     let (y, mo, da, h, mi, se) = (d(0, 4), d(5, 7), d(8, 10), d(11, 13), d(14, 16), d(17, 19));
