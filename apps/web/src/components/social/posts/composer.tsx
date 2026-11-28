@@ -6,13 +6,13 @@
    hours), and the post shows the call's track. */
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ImagePlus, Loader2, Megaphone, X } from "lucide-react";
+import { Clapperboard, ImagePlus, Loader2, Megaphone, X } from "lucide-react";
 import { useAccount, openLogin } from "@/lib/account";
 import { useFeatures } from "@/lib/features";
 import { getMe, type TraderProfile } from "@/lib/social";
 import { makeCall } from "@/lib/callouts";
 import { BODY_MAX, createPost, POSTED_EVENT, type Post } from "@/lib/posts";
-import { uploadPostImage } from "@/lib/profile-media";
+import { uploadPostImage, uploadPostVideo } from "@/lib/profile-media";
 import { pushToast } from "@/lib/toast";
 import { TraderAvatar } from "../social-bits";
 import { PostCard } from "./post-card";
@@ -43,6 +43,7 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
   const calloutsOn = useFeatures().callouts;
   const [body, setBody] = useState("");
   const [image, setImage] = useState("");
+  const [video, setVideo] = useState("");
   const [uploading, setUploading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [asCall, setAsCall] = useState(false);
@@ -50,6 +51,7 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
   const [stop, setStop] = useState("");
   const [focused, setFocused] = useState(autoFocus);
   const file = useRef<HTMLInputElement>(null);
+  const clip = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -79,18 +81,21 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
   const left = BODY_MAX - body.length;
   const canCall = calloutsOn && mode.kind === "post" && !!mint;
   const calling = canCall && asCall;
-  const ready = (body.trim().length > 0 || !!image) && left >= 0 && !busy && !uploading;
+  const ready = (body.trim().length > 0 || !!image || !!video) && left >= 0 && !busy && !uploading;
+  const hasMedia = !!image || !!video;
 
   const pick = async (f: File | undefined) => {
     if (!f) return;
     setUploading(true);
     try {
-      setImage(await uploadPostImage("post", f));
+      if (f.type.startsWith("video/")) setVideo(await uploadPostVideo(f));
+      else setImage(await uploadPostImage("post", f));
     } catch (e) {
       pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not upload" });
     } finally {
       setUploading(false);
       if (file.current) file.current.value = "";
+      if (clip.current) clip.current.value = "";
     }
   };
 
@@ -109,6 +114,7 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
       const p = await createPost({
         body: body.trim(),
         image_url: image || undefined,
+        video_url: video || undefined,
         mint: mint ?? undefined,
         ...(mode.kind === "reply" ? { reply_to: mode.to.id } : {}),
         ...(mode.kind === "quote" ? { repost_of: mode.of.id } : {}),
@@ -116,6 +122,7 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
       });
       setBody("");
       setImage("");
+      setVideo("");
       setAsCall(false);
       setTarget("");
       setStop("");
@@ -130,7 +137,7 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
   };
 
   const placeholder = mode.kind === "reply" ? `Reply to @${mode.to.author.handle}` : mode.kind === "quote" ? "Add your take" : "What are you trading? Paste a coin address or write $SYMBOL";
-  const open = focused || body.length > 0 || !!image;
+  const open = focused || body.length > 0 || hasMedia;
   return (
     <div className="flex gap-3 px-4 py-3">
       {me ? <TraderAvatar handle={me.handle} src={me.avatar_url} size={compact ? 36 : 44} /> : <span className="size-11 shrink-0 rounded-full bg-surface-3" />}
@@ -152,6 +159,16 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={image} alt="" className="max-h-80 w-full object-cover" />
             <button type="button" onClick={() => setImage("")} aria-label="Remove picture" className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-full bg-black/60 text-text hover:bg-black/80">
+              <X size={16} strokeWidth={1.5} />
+            </button>
+          </div>
+        )}
+        {video && (
+          <div className="relative mt-2 w-full overflow-hidden rounded-xl border border-border bg-black">
+            <video src={video} controls playsInline muted className="max-h-80 w-full">
+              <track kind="captions" />
+            </video>
+            <button type="button" onClick={() => setVideo("")} aria-label="Remove video" className="absolute top-2 right-2 flex size-8 items-center justify-center rounded-full bg-black/60 text-text hover:bg-black/80">
               <X size={16} strokeWidth={1.5} />
             </button>
           </div>
@@ -183,9 +200,13 @@ export function Composer({ mode = { kind: "post" }, onPosted, autoFocus = false,
         )}
         {open && (
           <div className="mt-2 flex items-center gap-1 border-t border-border pt-2">
-            <button type="button" onClick={() => file.current?.click()} disabled={uploading || !!image} className="flex size-9 items-center justify-center rounded-full text-emerald hover:bg-emerald/10 disabled:opacity-40" aria-label="Add a picture">
-              {uploading ? <Loader2 size={18} strokeWidth={1.5} className="animate-spin" /> : <ImagePlus size={18} strokeWidth={1.5} />}
+            <button type="button" onClick={() => file.current?.click()} disabled={uploading || hasMedia} title="Add a picture" className="flex size-9 items-center justify-center rounded-full text-emerald transition-colors hover:bg-emerald/10 disabled:opacity-40" aria-label="Add a picture">
+              {uploading ? <Loader2 size={18} strokeWidth={1.5} className="animate-spin" /> : <ImagePlus size={18} strokeWidth={1.75} />}
             </button>
+            <button type="button" onClick={() => clip.current?.click()} disabled={uploading || hasMedia} title="Add a video (MP4 or WebM, 30 MB, 3 minutes)" className="flex size-9 items-center justify-center rounded-full text-emerald transition-colors hover:bg-emerald/10 disabled:opacity-40" aria-label="Add a video">
+              <Clapperboard size={18} strokeWidth={1.75} />
+            </button>
+            <input ref={clip} type="file" accept="video/mp4,video/webm" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
             {calloutsOn && mode.kind === "post" && (
               <button
                 type="button"

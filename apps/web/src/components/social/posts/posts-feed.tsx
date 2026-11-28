@@ -89,13 +89,15 @@ function PostList({ load, empty, reloadKey }: { load: (cursor?: number) => Promi
   );
 }
 
-export function PostsFeed() {
+/** `tab` set: that feed only, its choice made by the page's own tabs. */
+export function PostsFeed({ tab: fixed }: { tab?: FeedTab } = {}) {
   const auth = useAccount();
-  const [tab, setTab] = useState<FeedTab>("foryou");
+  const [picked, setTab] = useState<FeedTab>("foryou");
+  const tab = fixed ?? picked;
   const load = useCallback((cursor?: number) => getPosts(tab, cursor), [tab]);
   return (
     <section className="overflow-hidden rounded-xl border border-border bg-surface">
-      <div className="flex border-b border-border" role="tablist" aria-label="Posts">
+      <div className={`flex border-b border-border ${fixed ? "hidden" : ""}`} role="tablist" aria-label="Posts">
         {(
           [
             ["foryou", "For you"],

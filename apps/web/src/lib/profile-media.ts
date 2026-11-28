@@ -70,3 +70,33 @@ export async function uploadPostImage(kind: "post" | "story", file: File): Promi
   if (error) throw new Error(/bucket/i.test(error.message) ? "Pictures open after Kixo's database update (migration 0021)" : error.message);
   return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
 }
+
+const VIDEO_MAX = 30 * 1024 * 1024;
+const VIDEO_SECS = 180;
+
+/** How long a clip runs, read from the file in the browser. */
+function clipSeconds(file: File): Promise<number> {
+  return new Promise((resolve) => {
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    const url = URL.createObjectURL(file);
+    v.onloadedmetadata = () => (URL.revokeObjectURL(url), resolve(v.duration || 0));
+    v.onerror = () => (URL.revokeObjectURL(url), resolve(0));
+    v.src = url;
+  });
+}
+
+/** A short clip for a post (MP4 or WebM, 30 MB and 3 minutes at most), uploaded as is. */
+export async function uploadPostVideo(file: File): Promise<string> {
+  if (!/^video\/(mp4|webm)$/.test(file.type)) throw new Error("Videos: MP4 or WebM (iPhone: set Camera, Formats to Most Compatible)");
+  if (file.size > VIDEO_MAX) throw new Error("That video is too large (30 MB at most)");
+  if ((await clipSeconds(file)) > VIDEO_SECS) throw new Error("Videos up to 3 minutes");
+  const sb = supabase();
+  const uid = currentUserId();
+  if (!sb || !uid) throw new Error("Sign in first");
+  const ext = file.type === "video/webm" ? "webm" : "mp4";
+  const path = `${uid}/video-${Date.now()}.${ext}`;
+  const { error } = await sb.storage.from("profile-media").upload(path, file, { contentType: file.type, upsert: true, cacheControl: "31536000" });
+  if (error) throw new Error(/mime|size|exceed/i.test(error.message) ? "Videos open after Kixo's database update (migration 0025)" : error.message);
+  return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
+}

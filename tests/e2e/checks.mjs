@@ -122,6 +122,8 @@ export const groups = {
     check("an empty post is refused", r[0] === 400);
     r = await A("/posts", "POST", { body: "https://a.io https://b.io https://c.io" });
     check("more than two links are refused", r[0] === 400);
+    r = await A("/posts", "POST", { body: "clip", video_url: "https://evil.example/clip.mp4" });
+    check("a video from outside Kixo is refused", r[0] === 400);
     r = await B(`/posts/${post?.id}/like`, "POST");
     check("like", r[0] === 200, r[1]);
     r = await B("/posts", "POST", { body: "nice one", reply_to: post?.id });

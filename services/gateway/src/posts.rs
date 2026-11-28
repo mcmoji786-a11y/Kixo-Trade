@@ -258,6 +258,7 @@ async fn hydrate(c: &CallCtx, rows: Vec<Value>, me: Option<&str>) -> Vec<Value> 
             "author": { "handle": a.handle, "display_name": a.display_name, "avatar_url": a.avatar_url, "rank": ranks.get(user) },
             "body": r["body"],
             "image_url": r["image_url"].as_str().unwrap_or(""),
+            "video_url": r["video_url"].as_str().unwrap_or(""),
             "coin": mint.map(|m| coin_card(c, m)),
             "call": r["callout_id"].as_i64().and_then(|i| calls.get(&i).cloned()),
             "reply_to": r["reply_to"],
@@ -298,7 +299,7 @@ fn for_you_score(p: &Value, follows: &HashSet<String>, now: i64) -> f64 {
     if follows.contains(p["author"]["handle"].as_str().unwrap_or("")) {
         s *= 1.6;
     }
-    if !base["image_url"].as_str().unwrap_or("").is_empty() || !base["coin"].is_null() {
+    if !base["image_url"].as_str().unwrap_or("").is_empty() || !base["video_url"].as_str().unwrap_or("").is_empty() || !base["coin"].is_null() {
         s *= 1.15;
     }
     if let Some(call) = base.get("call").filter(|c| !c.is_null()) {
@@ -425,6 +426,9 @@ pub struct PostIn {
     body: String,
     #[serde(default)]
     image_url: String,
+    /// One short clip (migration 0025).
+    #[serde(default)]
+    video_url: String,
     mint: Option<String>,
     reply_to: Option<i64>,
     repost_of: Option<i64>,
@@ -453,12 +457,19 @@ pub async fn create(State(c): State<CallCtx>, headers: HeaderMap, Json(p): Json<
     public_poster(&c, &u.id).await?;
     let body = clean(&p.body, BODY_MAX);
     let image = crate::social::own_media_of(&c.acct, &u.id, &p.image_url)?;
+    let video = crate::social::own_media_of(&c.acct, &u.id, &p.video_url)?;
+    if !video.is_empty() && !(video.ends_with(".mp4") || video.ends_with(".webm")) {
+        return Err((StatusCode::BAD_REQUEST, "Videos: MP4 or WebM".into()));
+    }
+    if !video.is_empty() && !image.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "A picture or a video, not both".into()));
+    }
     if p.reply_to.is_some() && p.repost_of.is_some() {
         return Err((StatusCode::BAD_REQUEST, "A post replies or reposts, not both".into()));
     }
-    let plain_repost = p.repost_of.is_some() && body.is_empty() && image.is_empty();
-    if body.is_empty() && image.is_empty() && !plain_repost {
-        return Err((StatusCode::BAD_REQUEST, "Write something or add a picture".into()));
+    let plain_repost = p.repost_of.is_some() && body.is_empty() && image.is_empty() && video.is_empty();
+    if body.is_empty() && image.is_empty() && video.is_empty() && !plain_repost {
+        return Err((StatusCode::BAD_REQUEST, "Write something or add a picture or video".into()));
     }
     if link_count(&body) > MAX_LINKS {
         return Err((StatusCode::BAD_REQUEST, "Two links per post at most".into()));
@@ -489,10 +500,14 @@ pub async fn create(State(c): State<CallCtx>, headers: HeaderMap, Json(p): Json<
     if !plain_repost {
         take_slot(&format!("p:{}", u.id), PER_MINUTE, PER_HOUR, 3600)?;
     }
-    let row = json!({
+    let mut row = json!({
         "user_id": u.id, "body": body, "image_url": image, "mint": mint,
         "reply_to": p.reply_to, "repost_of": p.repost_of, "callout_id": p.callout_id,
     });
+    // Only sent with a clip, so posting works before migration 0025.
+    if !video.is_empty() {
+        row["video_url"] = json!(video);
+    }
     let v = c.acct.rest(reqwest::Method::POST, "posts", Some(row)).await?;
     let saved = v.as_array().cloned().unwrap_or_default();
     let post = hydrate(&c, saved, Some(&u.id)).await.into_iter().next().ok_or((StatusCode::SERVICE_UNAVAILABLE, "could not post".into()))?;

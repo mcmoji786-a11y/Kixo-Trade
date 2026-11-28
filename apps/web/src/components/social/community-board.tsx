@@ -8,7 +8,7 @@
    posts.rs). */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, Globe2, Megaphone, MessagesSquare, PenSquare, Trophy, UserRound, Users, Copy as CopyIcon } from "lucide-react";
+import { Activity, ArrowRight, Clock3, Globe2, Megaphone, MessagesSquare, PenSquare, Trophy, UserCheck, UserRound, Users, Copy as CopyIcon } from "lucide-react";
 import { useAccount, openLogin } from "@/lib/account";
 import { useFeatures } from "@/lib/features";
 import { getFeed, getLeaders, getMe, getTrader, getTraders, money, PROFILE_EVENT, type Leader, type SocialTrade, type TraderProfile, type TraderRow, type TraderStats } from "@/lib/social";
@@ -23,17 +23,20 @@ import { PostsFeed } from "./posts/posts-feed";
 import { RankChip } from "./posts/post-card";
 
 type Me = { profile: TraderProfile | null; followers: number; following: number; following_handles: string[] };
-type Tab = "foryou" | "traders" | "feed" | "chain" | "leaders";
+type Tab = "foryou" | "following" | "latest" | "calls" | "traders" | "feed" | "chain" | "leaders";
 /** Your 30 days and your calls, read once for both of your cards. */
 type Mine = { stats: TraderStats; record: CallerRecord | null; all: CallerRecord | null };
 
 const segment = (on: boolean) => `h-8 rounded-md px-3 text-sm transition-colors ${on ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`;
 const signedMoney = (v: number) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
 
-const TABS: { key: Tab; label: string; Icon: typeof Users; posts?: boolean }[] = [
-  { key: "foryou", label: "Posts", Icon: MessagesSquare, posts: true },
+const TABS: { key: Tab; label: string; Icon: typeof Users; posts?: boolean; calls?: boolean }[] = [
+  { key: "foryou", label: "For you", Icon: MessagesSquare, posts: true },
+  { key: "following", label: "Following", Icon: UserCheck, posts: true },
+  { key: "latest", label: "Latest", Icon: Clock3, posts: true },
+  { key: "calls", label: "Callouts", Icon: Megaphone, calls: true },
   { key: "traders", label: "Traders", Icon: Users },
-  { key: "feed", label: "Trades & calls", Icon: Activity },
+  { key: "feed", label: "Trades", Icon: Activity },
   { key: "leaders", label: "Leaderboard", Icon: Trophy },
   { key: "chain", label: "All Solana", Icon: Globe2 },
 ];
@@ -62,6 +65,7 @@ export function CommunityBoard() {
   const [editing, setEditing] = useState(false);
   const [tab, setTab] = useState<Tab | null>(null);
   const postsOn = useFeatures().posts;
+  const calloutsOn = useFeatures().callouts;
   const mine = useMine(me?.profile?.handle);
 
   const loadMe = useCallback(() => {
@@ -77,7 +81,8 @@ export function CommunityBoard() {
     return () => window.removeEventListener(PROFILE_EVENT, loadMe);
   }, [loadMe]);
   // For You first; without posts, following nobody yet starts on Traders, to find people.
-  const shown: Tab = tab === "foryou" && !postsOn ? "traders" : (tab ?? (postsOn ? "foryou" : me && me.following > 0 ? "feed" : "traders"));
+  const postTab = tab === "foryou" || tab === "following" || tab === "latest";
+  const shown: Tab = (postTab && !postsOn) || (tab === "calls" && !calloutsOn) ? "traders" : (tab ?? (postsOn ? "foryou" : me && me.following > 0 ? "feed" : "traders"));
   const following = new Set(me?.following_handles ?? []);
   const write = () => {
     if (!signedIn) return openLogin("/community");
@@ -122,13 +127,13 @@ export function CommunityBoard() {
             <YouHero signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} onEdit={() => setEditing(true)} />
           </div>
           <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1" role="tablist" aria-label="Community">
-            {TABS.filter((t) => !t.posts || postsOn).map(({ key, label, Icon }) => (
+            {TABS.filter((t) => (!t.posts || postsOn) && (!t.calls || calloutsOn)).map(({ key, label, Icon }) => (
               <button
                 key={key}
                 type="button"
                 role="tab"
                 aria-selected={shown === key}
-                onClick={() => setTab(key)}
+                onClick={() => (key === "following" && !signedIn ? openLogin("/community") : setTab(key))}
                 className={`flex h-10 shrink-0 items-center gap-2 rounded-lg px-4 text-sm transition-all duration-200 focus-visible:outline-2 focus-visible:outline-emerald ${
                   shown === key ? "bg-surface-3 text-text shadow-[inset_0_-2px_0_var(--mx-emerald)]" : "text-text-2 hover:bg-surface-2 hover:text-text"
                 }`}
@@ -139,13 +144,17 @@ export function CommunityBoard() {
             ))}
           </div>
           <div key={shown} className="fade-up">
-            {shown === "foryou" ? <PostsFeed /> : shown === "traders" ? <TradersTab onFollow={loadMe} /> : shown === "feed" ? <Feed signedIn={signedIn} hasFollows={(me?.following ?? 0) > 0} /> : shown === "chain" ? <ChainTrades /> : <Leaders following={following} />}
+            {shown === "foryou" || shown === "following" || shown === "latest" ? (
+              <PostsFeed key={shown} tab={shown} />
+            ) : shown === "calls" ? (
+              <CallsTab signedIn={signedIn} />
+            ) : shown === "traders" ? <TradersTab onFollow={loadMe} /> : shown === "feed" ? <Feed signedIn={signedIn} hasFollows={(me?.following ?? 0) > 0} /> : shown === "chain" ? <ChainTrades /> : <Leaders following={following} />}
           </div>
         </div>
 
         {/* Right: who is doing well */}
         <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">
-          <TopThisWeek following={following} onAll={() => setTab("leaders")} />
+          <TopThisWeek following={following} onAll={() => (setTab("leaders"), window.scrollTo({ top: 0, behavior: "smooth" }))} />
           <TopCallers />
           <WhoToFollow following={following} onFollow={loadMe} />
         </aside>
@@ -229,10 +238,11 @@ function YouCard({ signedIn, me, mine, setupErr, onEdit }: { signedIn: boolean; 
           {calloutsOn ? <Cell k="Caller Score" v={s.score} /> : <Cell k="Followers" v={String(me.followers)} />}
         </dl>
         <div className="mt-4 grid grid-cols-2 gap-2">
-          <Link href={`/u/${p.handle}`} className="flex h-9 items-center justify-center rounded-full bg-text text-sm font-medium text-bg hover:opacity-90">
-            Your page
+          <Link href={`/u/${p.handle}`} className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-text text-sm font-medium text-bg hover:opacity-90">
+            <UserRound size={15} strokeWidth={1.75} />
+            View profile
           </Link>
-          <button type="button" onClick={onEdit} className="h-9 rounded-full border border-border text-sm text-text transition-colors hover:bg-surface-2">
+          <button type="button" onClick={onEdit} className="h-10 rounded-full border border-border text-sm text-text transition-colors hover:bg-surface-2">
             Edit profile
           </button>
         </div>
@@ -308,8 +318,9 @@ function YouHero({ signedIn, me, mine, setupErr, onEdit }: { signedIn: boolean; 
             {calloutsOn && <HeroStat k="Caller Score" v={s.score} />}
           </dl>
           <div className="flex gap-2">
-            <Link href={`/u/${p.handle}`} className="flex h-9 items-center rounded-full bg-text px-4 text-sm font-medium text-bg hover:opacity-90">
-              Your page
+            <Link href={`/u/${p.handle}`} className="flex h-9 items-center gap-1.5 rounded-full bg-text px-4 text-sm font-medium text-bg hover:opacity-90">
+              <UserRound size={15} strokeWidth={1.75} />
+              View profile
             </Link>
             <button type="button" onClick={onEdit} className="h-9 rounded-full border border-border px-4 text-sm text-text hover:bg-surface-2">
               Edit profile
@@ -385,8 +396,9 @@ function TopThisWeek({ following, onAll }: { following: Set<string>; onAll: () =
     <section className="rounded-2xl border border-border bg-surface">
       <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
         <h2 className="text-sm font-medium text-text">Top traders this week</h2>
-        <button type="button" onClick={onAll} className="text-xs text-text-2 hover:text-text">
+        <button type="button" onClick={onAll} className="flex items-center gap-1 text-xs text-text-2 hover:text-text">
           See all
+          <ArrowRight size={12} strokeWidth={1.75} />
         </button>
       </div>
       <ol className="divide-y divide-border">
@@ -696,5 +708,67 @@ function Leaders({ following }: { following: Set<string> }) {
         </>
       )}
     </div>
+  );
+}
+
+/** Callouts inside Community: the latest calls (everyone or the people you follow), each
+ *  with its track and what happened after, and the way to the full Callouts page. */
+function CallsTab({ signedIn }: { signedIn: boolean }) {
+  const [scope, setScope] = useState<"everyone" | "following">("everyone");
+  const [items, setItems] = useState<Callout[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      getCalls(scope)
+        .then((r) => alive && (setItems(r.items), setErr(null)))
+        .catch((e) => alive && setErr(e instanceof Error ? e.message : "Could not load"));
+    void load();
+    const id = setInterval(load, 20_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [scope]);
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-3">
+        <div className="flex gap-1 rounded-lg border border-border p-0.5" role="group" aria-label="Whose calls">
+          {(
+            [
+              ["everyone", "Everyone"],
+              ["following", "Following"],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" onClick={() => (k === "following" && !signedIn ? openLogin("/community") : (setItems(null), setScope(k)))} aria-pressed={scope === k} className={segment(scope === k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-muted">Every call is scored by Kixo from the live market for 7 days</span>
+        <Link href="/callouts" className="ml-auto flex items-center gap-1 text-sm text-emerald hover:underline">
+          Open Callouts
+          <ArrowRight size={14} strokeWidth={1.75} />
+        </Link>
+      </div>
+      {err ? (
+        <p className="px-6 py-10 text-center text-sm text-muted">{err}</p>
+      ) : !items ? (
+        <p className="px-6 py-10 text-center text-sm text-muted">Loading</p>
+      ) : items.length === 0 ? (
+        <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+          <Megaphone size={20} strokeWidth={1.5} className="text-muted" />
+          <p className="text-sm text-text-2">{scope === "following" ? "No calls yet from the traders you follow" : "No calls yet. Post a coin address and turn on Make it a call"}</p>
+        </div>
+      ) : (
+        <ul className="divide-y divide-border">
+          {items.map((c, i) => (
+            <li key={c.id} className="fade-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+              <CallCard c={c} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

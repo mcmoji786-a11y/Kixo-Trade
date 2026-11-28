@@ -91,9 +91,11 @@ function Picture({ src }: { src: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="block w-full overflow-hidden rounded-xl border border-border bg-surface-2" aria-label="Open picture">
+      {/* A normal size, like social apps: the picture keeps its shape inside 340 px of
+          height (wider pictures fill the column), and opens full size on a click. */}
+      <button type="button" onClick={() => setOpen(true)} className="block w-fit max-w-full overflow-hidden rounded-xl border border-border bg-surface-2 transition-opacity hover:opacity-95" aria-label="Open picture">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={src} alt="" loading="lazy" className="max-h-[520px] w-full object-cover" />
+        <img src={src} alt="" loading="lazy" className="block max-h-[340px] w-auto max-w-full object-contain" />
       </button>
       {open && (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-black/90 p-4" onClick={() => setOpen(false)} role="dialog" aria-label="Picture">
@@ -102,6 +104,15 @@ function Picture({ src }: { src: string }) {
         </div>
       )}
     </>
+  );
+}
+
+/** A clip: plays in the post, muted until the viewer turns the sound on. */
+function Clip({ src }: { src: string }) {
+  return (
+    <video src={src} controls playsInline muted preload="metadata" className="block max-h-[380px] w-full max-w-full rounded-xl border border-border bg-black" onClick={(e) => e.stopPropagation()}>
+      <track kind="captions" />
+    </video>
   );
 }
 
@@ -141,7 +152,7 @@ function OnePost({ post, onReply, onQuote, onGone, nested, focus }: Props) {
   const open = () => !focus && !nested && router.push(`/post/${post.id}`);
   // Clicks on links and buttons inside do their own thing.
   const onCardClick = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest("a,button,[role=dialog]")) return;
+    if ((e.target as HTMLElement).closest("a,button,video,[role=dialog]")) return;
     if (window.getSelection()?.toString()) return;
     open();
   };
@@ -175,6 +186,7 @@ function OnePost({ post, onReply, onQuote, onGone, nested, focus }: Props) {
         <div className={`mt-1.5 flex flex-col gap-2.5 ${focus ? "text-base" : ""}`}>
           {post.body && <Body text={post.body} coin={post.coin} />}
           {post.image_url && <Picture src={post.image_url} />}
+          {post.video_url && <Clip src={post.video_url} />}
           {post.call ? (
             <div className="overflow-hidden rounded-xl border border-emerald/30">
               <CallCard c={post.call} />

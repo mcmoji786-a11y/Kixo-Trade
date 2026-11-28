@@ -16,6 +16,8 @@ export type Post = {
   author: PostAuthor;
   body: string;
   image_url: string;
+  /** A short clip (migration 0025); empty when none. */
+  video_url?: string;
   coin: CoinCard | null;
   call: Callout | null;
   reply_to: number | null;
@@ -54,7 +56,7 @@ export const getPosts = (tab: FeedTab, cursor?: number) =>
 export const getThread = (id: number) => call<{ post: Post; parent: Post | null; replies: Post[] }>(`/posts/${id}`);
 export const getUserPosts = (handle: string, replies = false, before?: number) =>
   call<{ items: Post[]; more: boolean }>(`/posts/u/${encodeURIComponent(handle)}?replies=${replies}${before ? `&before=${before}` : ""}`);
-export const createPost = (b: { body: string; image_url?: string; mint?: string; reply_to?: number; repost_of?: number; callout_id?: number }) =>
+export const createPost = (b: { body: string; image_url?: string; video_url?: string; mint?: string; reply_to?: number; repost_of?: number; callout_id?: number }) =>
   call<Post>("/posts", { method: "POST", body: JSON.stringify(b) }, true);
 export const deletePost = (id: number) => call<{ deleted: number }>(`/posts/${id}`, { method: "DELETE" }, true);
 export const likePost = (id: number, on: boolean) => call<{ liked: boolean }>(`/posts/${id}/like`, { method: on ? "POST" : "DELETE" }, true);
