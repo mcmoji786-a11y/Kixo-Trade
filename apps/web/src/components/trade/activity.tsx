@@ -64,8 +64,10 @@ export function Activity({
   const seenLaunch = (book.status === "live" && book.source === "curve") || Object.values(labels).some((ls) => ls.includes("bundler") || ls.includes("sniper") || ls.includes("dev"));
   const filterable = labelsOn && (tab === "trades" || tab === "holders" || tab === "traders");
   const [focus, setFocus] = useState<string | null>(null);
-  const needsWallets = book.status === "live" && tab !== "trades" && tab !== "whales";
-  const wallets = useWallets(mint, needsWallets, tab === "positions" ? focus : null);
+  // Loaded as soon as the coin is open (real top holders come from chain, even for a
+  // pool Kixo does not decode); polled faster while a wallet tab is shown.
+  const walletTab = tab !== "trades" && tab !== "whales";
+  const wallets = useWallets(mint, book.status === "live" || book.status === "dex", tab === "positions" ? focus : null, walletTab);
   // DEX trades (tokens outside our decoder) in the same row shape, priced in SOL.
   const trades: TradeRow[] =
     book.status === "live"
@@ -124,6 +126,12 @@ export function Activity({
 
       {book.status === "loading" ? (
         <Empty>Loading</Empty>
+      ) : book.status === "dex" && tab === "holders" && wallets?.holders.length ? (
+        <div className="relative h-[520px] lg:h-auto lg:min-h-[420px] lg:flex-1">
+          <div className="absolute inset-0 overflow-y-auto">
+            <WalletTable rows={wallets.holders.filter(walletShown)} solUsd={solUsd} now={now} kind="holders" empty="None of the top holders have this label" />
+          </div>
+        </div>
       ) : book.status === "dex" && tab !== "trades" && tab !== "whales" ? (
         <Empty>
           Holders, top traders, dev and early buyers load once this coin&apos;s live pool is connected. Showing its recent pool trades
@@ -348,12 +356,27 @@ function WalletTable({
       <tbody className="font-mono">
         {rows.map((p, i) => {
           const pnl = positionPnl(p);
+          // A holder read from chain whose trades Kixo has not seen: no buys or sells to show.
+          const seen = p.buys + p.sells > 0;
           return (
             <tr key={p.wallet} className="h-9 border-b border-border last:border-0 hover:bg-surface-2">
               <td className="pl-4 text-muted">{ranked && i < 3 && pnl > 0 ? <span className="text-emerald">{["1st", "2nd", "3rd"][i]}</span> : i + 1}</td>
               <td>
-                <WalletCell wallet={p.wallet} flags={[p.dev && "dev", p.sniper && "sniper", p.bundler && "bundler", p.big_buyer && "whale"]} />
+                <span className="flex items-center gap-2">
+                  <WalletCell wallet={p.wallet} flags={[p.dev && "dev", p.sniper && "sniper", p.bundler && "bundler", p.big_buyer && "whale"]} />
+                  {p.liquidity && (
+                    <span className="font-sans text-[11px] text-muted" title="Held by a pool, bonding curve or vault: liquidity, not a person">
+                      Pool
+                    </span>
+                  )}
+                </span>
               </td>
+              {!seen ? (
+                <td colSpan={kind === "traders" ? 4 : 3} className="text-right font-sans text-muted" title="Its trades happened before Kixo was following this coin">
+                  {p.liquidity ? "" : "No trades seen"}
+                </td>
+              ) : (
+              <>
               <td className="text-right text-positive">
                 {money(p.bought_sol)}
                 <span className="ml-1.5 text-muted">{p.buys}</span>
@@ -371,9 +394,11 @@ function WalletTable({
                   {p.bought_sol > 0 ? `${pnl > 0 ? "+" : pnl < 0 ? "−" : ""}${Math.abs((pnl / p.bought_sol) * 100).toFixed(Math.abs(pnl / p.bought_sol) >= 10 ? 0 : 1)}%` : "—"}
                 </td>
               )}
+              </>
+              )}
               <td className="text-right text-text-2">{p.balance > 0 ? amount(p.balance) : "Sold all"}</td>
               <td className="text-right text-text-2">{kind === "holders" ? `${p.pct.toFixed(2)}%` : money(p.value_sol)}</td>
-              <td className="pr-4 text-right text-muted">{formatAge(now / 1000 - p.last_ts)}</td>
+              <td className="pr-4 text-right text-muted">{p.last_ts > 0 ? formatAge(now / 1000 - p.last_ts) : "—"}</td>
             </tr>
           );
         })}

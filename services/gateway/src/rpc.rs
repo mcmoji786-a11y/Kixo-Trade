@@ -158,6 +158,72 @@ pub async fn token_supply(http: &reqwest::Client, url: &str, mint: &str) -> Opti
     Some((amount / 10f64.powi(decimals as i32), decimals))
 }
 
+/// One of a coin's biggest holders on chain: the wallet that owns the token account, how
+/// many tokens it holds, and whether that owner is a program account (a pool, curve or
+/// vault: liquidity, not a person).
+#[derive(Debug, Clone)]
+pub struct ChainHolder {
+    pub owner: String,
+    pub amount: f64,
+    pub liquidity: bool,
+}
+
+/// The coin's top holders straight from chain (up to 20, by owner) and its supply.
+/// Three small requests: the largest token accounts with the supply, their owners, and
+/// what kind of account each owner is.
+pub async fn top_holders(http: &reqwest::Client, url: &str, mint: &str) -> Option<(Vec<ChainHolder>, f64)> {
+    const SYSTEM: &str = "11111111111111111111111111111111";
+    let body = json!([
+        { "jsonrpc": "2.0", "id": 1, "method": "getTokenLargestAccounts", "params": [mint, { "commitment": "confirmed" }] },
+        { "jsonrpc": "2.0", "id": 2, "method": "getTokenSupply", "params": [mint] },
+    ]);
+    let v = call(http, url, &body).await?;
+    let arr = v.as_array()?;
+    let by_id = |id: u64| arr.iter().find(|r| r["id"].as_u64() == Some(id));
+    let accounts = by_id(1)?["result"]["value"].as_array()?.clone();
+    let supply = match by_id(2).and_then(|r| r["result"]["value"]["uiAmountString"].as_str()?.parse::<f64>().ok()) {
+        Some(s) => s,
+        // Some nodes refuse it inside a batch: ask on its own.
+        None => token_supply(http, url, mint).await.map_or(0.0, |s| s.0),
+    };
+    let rows: Vec<(String, f64)> = accounts
+        .iter()
+        .filter_map(|a| Some((a["address"].as_str()?.to_string(), a["uiAmountString"].as_str()?.parse::<f64>().ok()?)))
+        .filter(|(_, amt)| *amt > 0.0)
+        .collect();
+    if rows.is_empty() {
+        return Some((Vec::new(), supply));
+    }
+    let addrs: Vec<&str> = rows.iter().map(|(a, _)| a.as_str()).collect();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "getMultipleAccounts", "params": [addrs, { "encoding": "jsonParsed" }] });
+    let v = call(http, url, &body).await?;
+    let infos = v["result"]["value"].as_array()?;
+    let mut owners: Vec<(String, f64)> = Vec::new();
+    for ((_, amt), info) in rows.iter().zip(infos) {
+        let Some(owner) = info["data"]["parsed"]["info"]["owner"].as_str() else { continue };
+        match owners.iter_mut().find(|(o, _)| o == owner) {
+            Some(o) => o.1 += amt,
+            None => owners.push((owner.to_string(), *amt)),
+        }
+    }
+    // An owner that is not a plain wallet (owned by a program other than the system
+    // program) holds the coin for a pool, curve or vault.
+    let keys: Vec<&str> = owners.iter().map(|(o, _)| o.as_str()).collect();
+    let body = json!({ "jsonrpc": "2.0", "id": 1, "method": "getMultipleAccounts", "params": [keys, { "encoding": "base64", "dataSlice": { "offset": 0, "length": 0 } }] });
+    let kinds = call(http, url, &body).await;
+    let kind = |i: usize| kinds.as_ref().and_then(|k| k["result"]["value"].get(i).cloned());
+    let mut out: Vec<ChainHolder> = owners
+        .into_iter()
+        .enumerate()
+        .map(|(i, (owner, amount))| {
+            let liquidity = kind(i).and_then(|k| k["owner"].as_str().map(|p| p != SYSTEM)).unwrap_or(false);
+            ChainHolder { owner, amount, liquidity }
+        })
+        .collect();
+    out.sort_by(|a, b| b.amount.total_cmp(&a.amount));
+    Some((out, supply))
+}
+
 /// A pool account's raw data (it holds the pool's vault addresses).
 pub async fn account_data(
     http: &reqwest::Client,

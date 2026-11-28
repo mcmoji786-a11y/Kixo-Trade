@@ -133,8 +133,9 @@ export function useTokenBook(mint: string): BookState {
   return state.mint === mint ? state.book : { status: "loading" };
 }
 
-/** Holders, top traders, dev and snipers, refreshed every few seconds while shown. */
-export function useWallets(mint: string, enabled: boolean, focus: string | null) {
+/** Holders, top traders, dev and snipers: every 3 s while their tab is shown, every 15 s
+ *  otherwise (so the tab counts are there and the list is ready when it opens). */
+export function useWallets(mint: string, enabled: boolean, focus: string | null, shown = true) {
   const [data, setData] = useState<{ key: string; wallets: Wallets | null }>({ key: "", wallets: null });
   const key = `${mint}|${focus ?? ""}`;
 
@@ -151,12 +152,12 @@ export function useWallets(mint: string, enabled: boolean, focus: string | null)
       }
     };
     load();
-    const id = setInterval(load, 3000);
+    const id = setInterval(load, shown ? 3000 : 15_000);
     return () => {
       alive = false;
       clearInterval(id);
     };
-  }, [mint, enabled, focus, key]);
+  }, [mint, enabled, focus, key, shown]);
 
   return data.key === key ? data.wallets : null;
 }

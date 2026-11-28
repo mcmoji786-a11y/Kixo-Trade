@@ -88,6 +88,8 @@ pub struct Position {
     pub bundler: bool,
     /// Made a single buy of WHALE_LAMPORTS or more.
     pub big_buyer: bool,
+    /// Holds the coin for a pool, curve or vault (a program account, read from chain).
+    pub liquidity: bool,
     /// A follower copying this wallet COPY_DELAY_SECS late: tokens held, cost of what
     /// is held, and realised profit and cost of what was sold (SOL).
     #[serde(skip)]
@@ -556,6 +558,11 @@ impl Books {
         }
     }
 
+    /// The coin's last traded price in SOL, when the book has one.
+    pub fn price_sol(&self, mint: &str) -> Option<f64> {
+        self.books.get(mint).map(|b| b.price_sol).filter(|p| *p > 0.0)
+    }
+
     pub fn supply(&self, mint: &str) -> Option<f64> {
         self.books.get(mint).map(|b| b.supply)
     }
@@ -695,6 +702,40 @@ impl Books {
             holder_count,
             focus: focus.and_then(|w| all.iter().find(|p| p.wallet == w).cloned()),
         })
+    }
+}
+
+impl Wallets {
+    /// Only holders, for a coin with no book (a pool Kixo does not decode).
+    pub fn holders_only() -> Self {
+        Wallets { holders: Vec::new(), top_traders: Vec::new(), top_buyers: Vec::new(), top_sellers: Vec::new(), trader_stats: TraderStats::default(), dev: None, snipers: Vec::new(), holder_count: 0, focus: None }
+    }
+
+    /// The coin's real top holders from chain (owner, tokens, liquidity) go first in the
+    /// Holders list, with what the book knows of each wallet (labels, buys and sells).
+    /// Book holders below them follow, but none above the smallest chain holder: the book
+    /// only sees trades, so a balance bigger than that is out of date.
+    pub fn merge_chain(&mut self, chain: &[(String, f64, bool)], supply: f64, price_sol: f64) {
+        if chain.is_empty() || supply <= 0.0 {
+            return;
+        }
+        let known: HashMap<&str, &Position> = self.holders.iter().chain(self.top_traders.iter()).map(|p| (p.wallet.as_str(), p)).collect();
+        let mut out: Vec<Position> = chain
+            .iter()
+            .map(|(owner, amount, liquidity)| {
+                let base = known.get(owner.as_str()).map(|p| (*p).clone()).unwrap_or_else(|| Position { wallet: owner.clone(), ..Default::default() });
+                Position { balance: *amount, pct: amount / supply * 100.0, value_sol: amount * price_sol, liquidity: *liquidity, ..base }
+            })
+            .collect();
+        // Fewer than 20 on chain means that is every holder.
+        let full = chain.len() >= 20;
+        let floor = chain.iter().map(|c| c.1).fold(f64::INFINITY, f64::min);
+        let listed: std::collections::HashSet<&str> = chain.iter().map(|c| c.0.as_str()).collect();
+        out.extend(self.holders.iter().filter(|p| full && !listed.contains(p.wallet.as_str()) && p.balance <= floor).cloned());
+        out.sort_by(|a, b| b.balance.total_cmp(&a.balance));
+        out.truncate(LIST_LIMIT);
+        self.holders = out;
+        self.holder_count = self.holder_count.max(self.holders.iter().filter(|p| !p.liquidity).count());
     }
 }
 
@@ -895,4 +936,20 @@ mod tests {
         assert!(!ts.contains(&1860) && !ts.contains(&1920));
         assert_eq!(ts.last(), Some(&1900));
     }
+    #[test]
+    fn chain_holders_lead() {
+        let p = |w: &str, bal: f64| Position { wallet: w.into(), balance: bal, buys: 2, sniper: w == "a", ..Default::default() };
+        let mut w = Wallets::holders_only();
+        w.holders = vec![p("a", 50.0), p("stale", 900.0)];
+        w.holder_count = 2;
+        // Fewer than 20 on chain: that is every holder, the stale book row goes.
+        w.merge_chain(&[("pool".into(), 600.0, true), ("a".into(), 300.0, false), ("b".into(), 100.0, false)], 1000.0, 0.001);
+        let ws: Vec<&str> = w.holders.iter().map(|h| h.wallet.as_str()).collect();
+        assert_eq!(ws, ["pool", "a", "b"]);
+        assert!(w.holders[0].liquidity);
+        assert!(w.holders[1].sniper && w.holders[1].buys == 2, "keeps what the book knows");
+        assert!((w.holders[1].pct - 30.0).abs() < 1e-9);
+        assert_eq!(w.holder_count, 2);
+    }
+
 }

@@ -196,6 +196,8 @@ export type Position = {
   bundler?: boolean;
   /** Made a single buy of 5 SOL or more. */
   big_buyer?: boolean;
+  /** Holds the coin for a pool, curve or vault (read from chain), not a person. */
+  liquidity?: boolean;
 };
 
 export type Wallets = {

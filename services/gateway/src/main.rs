@@ -9,6 +9,7 @@ mod demo;
 mod rug_exit;
 mod presence;
 mod book;
+mod chain_holders;
 mod candle_store;
 mod funders;
 mod devs;
@@ -197,6 +198,8 @@ struct AppState {
     smart_balances: Mutex<HashMap<String, (Instant, f64)>>,
     /// Trade history per tracked launch, for the trade page.
     books: Mutex<book::Books>,
+    /// Each coin's real top holders from chain (chain_holders.rs).
+    chain_holders: Arc<chain_holders::Cache>,
     /// GeckoTerminal candles and trades for tokens outside our decoder.
     dex: Arc<dex::DexCache>,
     /// Commands to the ingest engine (watch or unwatch a PumpSwap pool).
@@ -270,6 +273,7 @@ async fn main() -> Result<()> {
         bot_checks: Mutex::new(HashMap::new()),
         smart_balances: Mutex::new(HashMap::new()),
         books: Mutex::new(book::Books::default()),
+        chain_holders: Arc::default(),
         ingest_cmd: cmd_tx,
         watches: Mutex::new(HashMap::new()),
         pools: pools::Pools::default(),
@@ -1247,13 +1251,42 @@ async fn wallets_handler(
     Query(q): Query<HashMap<String, String>>,
 ) -> Json<Option<book::Wallets>> {
     let focus = q.get("wallet").filter(|w| is_mint(w)).map(String::as_str);
-    Json(
-        state
-            .books
-            .lock()
-            .expect("books lock")
-            .wallets(&mint, focus),
-    )
+    if !is_mint(&mint) {
+        return Json(None);
+    }
+    let (mut wallets, book_price, book_supply) = {
+        let books = state.books.lock().expect("books lock");
+        (books.wallets(&mint, focus), books.price_sol(&mint), books.supply(&mint))
+    };
+    // Price and holder count from the market data when the book has none.
+    let (market_price, market_holders) = {
+        let board = state.board.lock().expect("board lock");
+        let ft = board.tokens.get(&mint);
+        let mk = board.markets.get(&mint);
+        let usd = mk.as_ref().and_then(|m| m.price_usd);
+        let price = usd.zip(board.sol_usd).filter(|(_, s)| *s > 0.0).map(|(u, s)| u / s);
+        let holders = ft.and_then(|f| f.market.as_ref()).map(|x| x.holders as u64).or_else(|| mk.and_then(|m| m.holders));
+        (price, holders)
+    };
+    let cached = state.token_cache.lock().expect("cache lock").get(&mint).map(|(_, t)| t.as_ref().map(|t| t.holders));
+    let cached_holders = cached.flatten().flatten();
+    // Only coins Kixo shows (a book, the board or a known memecoin): any address would
+    // otherwise cost RPC calls.
+    let known = wallets.is_some() || market_price.is_some() || market_holders.is_some() || matches!(cached, Some(Some(_)));
+    if !known {
+        return Json(wallets);
+    }
+    // The real top holders from chain, cached and refreshed in the background.
+    let Some(chain) = state.chain_holders.get(&state.http, state.config.helius_rpc_url(), &mint) else { return Json(wallets) };
+    let price = book_price.or(market_price).unwrap_or(0.0);
+    let w = wallets.get_or_insert_with(book::Wallets::holders_only);
+    let rows: Vec<(String, f64, bool)> = chain.holders.iter().map(|h| (h.owner.clone(), h.amount, h.liquidity)).collect();
+    let supply = if chain.supply > 0.0 { chain.supply } else { book_supply.unwrap_or(0.0) };
+    w.merge_chain(&rows, supply, price);
+    if let Some(n) = market_holders.or(cached_holders) {
+        w.holder_count = w.holder_count.max(n as usize);
+    }
+    Json(wallets)
 }
 
 /// `GET /token/{mint}/labels`: the coin's labelled wallets (dev, sniper, bundler, whale,
