@@ -73,7 +73,7 @@ function Caller({ c, size = 24 }: { c: Callout; size?: number }) {
   const handle = c.handle ?? "";
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <Link href={`/u/${handle}`} className="flex min-w-0 items-center gap-2 text-text hover:text-emerald">
+      <Link href={`/u/${handle}?tab=calls`} className="flex min-w-0 items-center gap-2 text-text hover:text-emerald">
         <TraderAvatar handle={handle || "?"} size={size} src={c.avatar_url} />
         <span className="truncate">{c.display_name || `@${handle}`}</span>
       </Link>

@@ -1,8 +1,11 @@
 "use client";
-/* A Kixo trader's page: who they are, how they did, their latest demo trades, and the two
-   actions: follow (their trades in your feed) and copy (their trades on your demo account). */
+/* A Kixo trader's page, laid out like a social profile: a full banner, a large picture
+   ringed green or red by their last 30 days, who they are and their key numbers; then how
+   they did, their coin calls with the Caller Score, their positions and trade history; and
+   the two actions: follow (their trades in your feed) and copy (on your demo account).
+   ?tab=calls opens on their calls. */
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { CalendarDays, Copy as CopyIcon, Send } from "lucide-react";
 import { getTrader, money, type Trader, type TraderStats } from "@/lib/social";
@@ -15,6 +18,12 @@ import { FollowButton, TradeLine, TraderAvatar } from "./social-bits";
 import { GenBanner } from "./gen-art";
 import { FollowCounts } from "./people";
 import { ProfileForm } from "./profile-form";
+import { useFeatures } from "@/lib/features";
+import { getCaller, type CallerPage } from "@/lib/callouts";
+import { CallCard, CallTable } from "@/components/callouts/call-card";
+import { RecordCard } from "@/components/callouts/callouts-board";
+
+type ProfileTab = "overview" | "calls" | "positions" | "history";
 
 const AMOUNTS = [10, 25, 50, 100];
 
@@ -27,7 +36,11 @@ export function TraderView() {
   const [now, setNow] = useState(0);
   const [editing, setEditing] = useState(false);
   const [period, setPeriod] = useState<"d7" | "d30" | "all">("d30");
-  const [tab, setTab] = useState<"overview" | "positions" | "history">("overview");
+  const search = useSearchParams();
+  const calloutsOn = useFeatures().callouts;
+  const asked = search.get("tab");
+  const [tab, setTab] = useState<ProfileTab>(asked === "calls" || asked === "positions" || asked === "history" ? asked : "overview");
+  const calls = useCalls(handle, calloutsOn);
 
   useEffect(() => {
     let stop = false;
@@ -47,6 +60,8 @@ export function TraderView() {
   if (!t) return <p className="py-20 text-center text-sm text-muted">Loading</p>;
   const p = t.profile;
   const s = t.stats[period];
+  const m30 = t.stats.d30;
+  const tone = m30 && m30.trades > 0 && m30.realized_usd != null ? (m30.realized_usd >= 0 ? "up" : "down") : null;
 
   return (
     <section className="mx-auto flex w-full max-w-5xl flex-col gap-5">
@@ -56,14 +71,19 @@ export function TraderView() {
 
       <div className="overflow-hidden rounded-2xl border border-border bg-surface">
         {/* Banner: the trader's own, else the art drawn from their handle. */}
-        <div className="relative aspect-[3/1] max-h-56 w-full bg-surface-2">
+        <div className="relative aspect-[3/1] max-h-72 w-full bg-surface-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
         </div>
         <div className="px-5 pb-5">
-          <div className="-mt-12 flex flex-wrap items-end justify-between gap-3">
+          <div className="-mt-14 flex flex-wrap items-end justify-between gap-3 sm:-mt-20">
             <span className="rounded-full ring-4 ring-surface">
-              <TraderAvatar handle={p.handle} src={p.avatar_url} size={96} />
+              <span className="sm:hidden">
+                <TraderAvatar handle={p.handle} src={p.avatar_url} size={104} tone={tone} />
+              </span>
+              <span className="hidden sm:block">
+                <TraderAvatar handle={p.handle} src={p.avatar_url} size={144} tone={tone} />
+              </span>
             </span>
             <div className="flex flex-wrap gap-2 pb-1">
               <ShareProfile handle={p.handle} />
@@ -80,12 +100,12 @@ export function TraderView() {
             </div>
           </div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-2xl font-semibold text-text">{p.display_name || `@${p.handle}`}</h1>
+            <h1 className="truncate text-2xl font-semibold text-text sm:text-3xl">{p.display_name || `@${p.handle}`}</h1>
             {(t.badges ?? []).map((b) => (
               <BadgeChip key={b.key} b={b} />
             ))}
           </div>
-          <p className="mt-0.5 text-sm text-muted">
+          <p className="mt-0.5 font-mono text-sm text-muted">
             @{p.handle}
             {!p.public && " · private"}
           </p>
@@ -110,6 +130,13 @@ export function TraderView() {
               </a>
             )}
           </div>
+          {/* Their key numbers at a glance. */}
+          <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border font-mono tabular-nums sm:grid-cols-4">
+            <Key k="Profit, 30 days" v={m30 && m30.trades ? (m30.realized_usd == null ? "Hidden" : signed(m30.realized_usd)) : "—"} tone={!m30?.trades || m30.realized_usd == null ? "" : m30.realized_usd >= 0 ? "text-positive" : "text-negative"} />
+            <Key k="Won, 30 days" v={m30 && m30.trades ? `${m30.win_rate}%` : "—"} />
+            <Key k="Caller Score" v={calls?.record_30d.calls ? String(calls.record_30d.score) : "—"} sub={calls?.record_30d.calls ? `${calls.record_30d.calls} call${calls.record_30d.calls === 1 ? "" : "s"}, 30 days` : calloutsOn ? "No calls in 30 days" : undefined} />
+            <Key k="Followers" v={String(t.followers)} />
+          </dl>
         </div>
       </div>
 
@@ -123,6 +150,7 @@ export function TraderView() {
         {(
           [
             ["overview", "Overview"],
+            ...(calloutsOn ? ([["calls", calls?.record_all.calls ? `Calls ${calls.record_all.calls}` : "Calls"]] as const) : []),
             ["positions", "Positions"],
             ["history", "History"],
           ] as const
@@ -132,13 +160,14 @@ export function TraderView() {
             type="button"
             onClick={() => setTab(k)}
             aria-current={tab === k ? "page" : undefined}
-            className={`-mb-px h-10 border-b-2 px-4 text-sm transition-colors ${tab === k ? "border-text text-text" : "border-transparent text-text-2 hover:text-text"}`}
+            className={`-mb-px h-11 border-b-2 px-4 text-sm transition-colors ${tab === k ? "border-emerald text-text" : "border-transparent text-text-2 hover:text-text"}`}
           >
             {label}
           </button>
         ))}
       </nav>
 
+      {tab === "calls" && <ProfileCalls page={calls} own={t.own} />}
       {tab === "positions" && <ProfilePositions handle={p.handle} />}
       {tab === "history" && <ProfileHistory handle={p.handle} />}
 
@@ -192,6 +221,72 @@ export function TraderView() {
         )}
       </section>
       </>
+      )}
+    </section>
+  );
+}
+
+const signed = (v: number) => `${v >= 0 ? "+" : "−"}${money(Math.abs(v))}`;
+
+function Key({ k, v, tone = "", sub }: { k: string; v: string; tone?: string; sub?: string }) {
+  return (
+    <div className="bg-surface px-4 py-3">
+      <dt className="font-sans text-xs text-muted">{k}</dt>
+      <dd className={`mt-1 text-xl ${tone || "text-text"}`}>{v}</dd>
+      {sub && <dd className="mt-0.5 font-sans text-[11px] text-muted">{sub}</dd>}
+    </div>
+  );
+}
+
+/** A trader's calls and Caller Score, refreshed every 30 seconds. */
+function useCalls(handle: string, on: boolean) {
+  const [page, setPage] = useState<{ handle: string; page: CallerPage } | null>(null);
+  useEffect(() => {
+    if (!on || !handle) return;
+    let alive = true;
+    const load = () =>
+      getCaller(handle)
+        .then((r) => alive && setPage({ handle, page: r }))
+        .catch(() => {});
+    void load();
+    const id = setInterval(load, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [handle, on]);
+  return page?.handle === handle ? page.page : null;
+}
+
+/** Everyone can see a trader's calls: their record and every call with what happened. */
+function ProfileCalls({ page, own }: { page: CallerPage | null; own: boolean }) {
+  if (!page) return <p className="rounded-xl border border-border bg-surface px-6 py-10 text-center text-sm text-muted">Loading</p>;
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-surface">
+      <div className="grid gap-px border-b border-border bg-border sm:grid-cols-2">
+        <RecordCard title="Last 30 days" r={page.record_30d} />
+        <RecordCard title="All time" r={page.record_all} />
+      </div>
+      {page.items.length === 0 ? (
+        <div className="px-6 py-12 text-center">
+          <p className="text-sm text-text-2">{own ? "You have not called a coin yet" : "No calls yet"}</p>
+          {own && (
+            <Link href="/callouts" className="mt-3 inline-block text-sm text-emerald hover:underline">
+              Call a coin
+            </Link>
+          )}
+        </div>
+      ) : (
+        <>
+          <div className="hidden md:block">
+            <CallTable items={page.items} />
+          </div>
+          <div className="md:hidden">
+            {page.items.map((c) => (
+              <CallCard key={c.id} c={c} />
+            ))}
+          </div>
+        </>
       )}
     </section>
   );
