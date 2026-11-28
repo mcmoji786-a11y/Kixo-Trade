@@ -7,9 +7,9 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CalendarDays, Copy as CopyIcon, Send } from "lucide-react";
+import { CalendarDays, Copy as CopyIcon } from "lucide-react";
 import { getTrader, money, type Trader, type TraderStats } from "@/lib/social";
-import { BadgeChip, PnlCalendar, PnlChart, ShareProfile, XGlyph } from "./profile-parts";
+import { BadgeChip, PnlCalendar, PnlChart, ShareProfile } from "./profile-parts";
 import { ProfileHistory, ProfilePositions } from "./profile-portfolio";
 import { addCopy, removeCopy, useCopies } from "@/lib/copy";
 import { useAccount, openLogin } from "@/lib/account";
@@ -17,7 +17,7 @@ import { pushToast } from "@/lib/toast";
 import { FollowButton, TradeLine, TraderAvatar } from "./social-bits";
 import { GenBanner } from "./gen-art";
 import { FollowCounts } from "./people";
-import { ProfileForm } from "./profile-form";
+import { EditProfileDialog, ProfileLinks } from "./profile-links";
 import { useFeatures } from "@/lib/features";
 import { getCaller, type CallerPage } from "@/lib/callouts";
 import { CallCard, CallTable } from "@/components/callouts/call-card";
@@ -89,7 +89,7 @@ export function TraderView() {
               <ShareProfile handle={p.handle} />
               {t.own ? (
                 <button type="button" onClick={() => setEditing(!editing)} className="h-9 rounded-lg border border-border px-4 text-sm text-text hover:bg-surface-2">
-                  {editing ? "Close" : "Edit profile"}
+                  Edit profile
                 </button>
               ) : (
                 <>
@@ -109,7 +109,7 @@ export function TraderView() {
             @{p.handle}
             {!p.public && " · private"}
           </p>
-          {p.bio && <p className="mt-3 max-w-xl text-[15px] leading-6 text-text-2">{p.bio}</p>}
+          {p.bio && <p className="mt-3 max-w-2xl text-[15px] leading-6 whitespace-pre-line text-text">{p.bio}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-text-2">
             <FollowCounts key={t.followers} handle={p.handle} followers={t.followers} following={t.following} />
             {p.created_at && (
@@ -118,17 +118,9 @@ export function TraderView() {
                 Joined {new Date(p.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })}
               </span>
             )}
-            {p.x_handle && (
-              <a href={`https://x.com/${p.x_handle}`} target="_blank" rel="noopener noreferrer nofollow" className="flex items-center gap-1.5 text-text-2 hover:text-text">
-                <XGlyph />@{p.x_handle}
-              </a>
-            )}
-            {p.telegram && (
-              <a href={`https://t.me/${p.telegram}`} target="_blank" rel="noopener noreferrer nofollow" className="flex items-center gap-1.5 text-text-2 hover:text-text">
-                <Send size={14} strokeWidth={1.5} />
-                {p.telegram}
-              </a>
-            )}
+          </div>
+          <div className="mt-3">
+            <ProfileLinks p={p} />
           </div>
           {/* Their key numbers at a glance. */}
           <dl className="mt-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border font-mono tabular-nums sm:grid-cols-4">
@@ -141,9 +133,11 @@ export function TraderView() {
       </div>
 
       {t.own && editing && (
-        <section className="rounded-xl border border-border bg-surface px-5 py-4">
-          <ProfileForm initial={p} onSaved={(np) => (setEditing(false), np.handle !== p.handle ? router.replace(`/u/${np.handle}`) : setT({ ...t, profile: np }))} />
-        </section>
+        <EditProfileDialog
+          profile={p}
+          onClose={() => setEditing(false)}
+          onSaved={(np) => (setEditing(false), np.handle !== p.handle ? router.replace(`/u/${np.handle}`) : setT({ ...t, profile: np }))}
+        />
       )}
 
       <nav className="flex gap-1 border-b border-border" aria-label="Profile">

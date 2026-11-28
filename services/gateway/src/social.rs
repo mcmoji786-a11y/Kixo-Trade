@@ -78,6 +78,7 @@ fn public_view(p: &Value) -> Value {
     json!({
         "handle": p["handle"], "display_name": p["display_name"], "bio": p["bio"], "public": p["public"], "created_at": p["created_at"],
         "avatar_url": s("avatar_url"), "banner_url": s("banner_url"), "x_handle": s("x_handle"), "telegram": s("telegram"),
+        "discord": s("discord"), "youtube": s("youtube"), "tiktok": s("tiktok"), "website": s("website"),
         "hide_amounts": p.get("hide_amounts").and_then(|v| v.as_bool()).unwrap_or(false),
     })
 }
@@ -267,6 +268,14 @@ pub struct ProfileIn {
     telegram: String,
     #[serde(default)]
     hide_amounts: bool,
+    #[serde(default)]
+    discord: String,
+    #[serde(default)]
+    youtube: String,
+    #[serde(default)]
+    tiktok: String,
+    #[serde(default)]
+    website: String,
 }
 fn yes() -> bool {
     true
@@ -313,6 +322,17 @@ pub async fn save_me(State(c): State<SocialCtx>, headers: HeaderMap, Json(p): Js
     } else if !avatar.is_empty() || !banner.is_empty() || !x.is_empty() || !tg.is_empty() {
         return Err((StatusCode::SERVICE_UNAVAILABLE, "Pictures and links need Kixo's database update (migration 0021)".into()));
     }
+    // More links and a 280-character bio (migration 0024).
+    let links = Links::read(&p)?;
+    if has_column(&c.acct, "discord").await {
+        row["bio"] = json!(clean(&p.bio, 280));
+        row["discord"] = json!(links.discord);
+        row["youtube"] = json!(links.youtube);
+        row["tiktok"] = json!(links.tiktok);
+        row["website"] = json!(links.website);
+    } else if !links.is_empty() || p.bio.chars().count() > 160 {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "More links and a longer bio need Kixo's database update (migration 0024)".into()));
+    }
     if has_column(&c.acct, "hide_amounts").await {
         row["hide_amounts"] = json!(p.hide_amounts);
     } else if p.hide_amounts {
@@ -321,6 +341,61 @@ pub async fn save_me(State(c): State<SocialCtx>, headers: HeaderMap, Json(p): Js
     let v = c.acct.rest(reqwest::Method::POST, "trader_profiles?on_conflict=user_id", Some(row)).await?;
     let saved = v.as_array().and_then(|r| r.first()).cloned().ok_or((StatusCode::SERVICE_UNAVAILABLE, "could not save".into()))?;
     Ok(Json(json!({ "profile": public_view(&saved) })))
+}
+
+/// Discord, YouTube, TikTok and a website, each cleaned and checked. A Discord invite
+/// (discord.gg/code or discord.com/invite/code) is kept as "gg/code", a username as is.
+#[derive(Debug, Default, PartialEq)]
+struct Links {
+    discord: String,
+    youtube: String,
+    tiktok: String,
+    website: String,
+}
+
+impl Links {
+    fn read(p: &ProfileIn) -> Result<Self, ApiErr> {
+        let bad = |m: &str| Err((StatusCode::BAD_REQUEST, m.to_string()));
+        let word = |s: &str, extra: &[char], len: std::ops::RangeInclusive<usize>| len.contains(&s.len()) && s.chars().all(|ch| ch.is_ascii_alphanumeric() || extra.contains(&ch));
+        let strip = |s: &str, prefixes: &[&str]| {
+            let mut t = s.trim().trim_end_matches('/').to_string();
+            for pre in prefixes {
+                if let Some(rest) = t.strip_prefix(pre) {
+                    t = rest.to_string();
+                }
+            }
+            t.trim_start_matches('@').to_string()
+        };
+        let d = p.discord.trim().trim_end_matches('/');
+        let discord = match ["https://discord.gg/", "discord.gg/", "https://discord.com/invite/", "discord.com/invite/"].iter().find_map(|pre| d.strip_prefix(pre)) {
+            Some(code) if word(code, &['-'], 2..=32) => format!("gg/{code}"),
+            Some(_) => return bad("Discord invite: discord.gg/ and the invite code"),
+            None if d.is_empty() => String::new(),
+            None if word(d, &['_', '.'], 2..=32) => d.to_string(),
+            None => return bad("Discord: your username, or an invite link (discord.gg/...)"),
+        };
+        let youtube = strip(&p.youtube, &["https://", "www.", "youtube.com/", "m.youtube.com/"]);
+        if !youtube.is_empty() && !word(&youtube, &['_', '.', '-'], 3..=30) {
+            return bad("YouTube: your channel handle, like @name");
+        }
+        let tiktok = strip(&p.tiktok, &["https://", "www.", "tiktok.com/"]);
+        if !tiktok.is_empty() && !word(&tiktok, &['_', '.'], 2..=24) {
+            return bad("TikTok: your username, like @name");
+        }
+        let mut website = p.website.trim().to_string();
+        if !website.is_empty() && !website.starts_with("http") {
+            website = format!("https://{website}");
+        }
+        let host = website.strip_prefix("https://").map(|r| r.split(['/', '?', '#']).next().unwrap_or(""));
+        if !website.is_empty() && (website.len() > 100 || website.chars().any(char::is_whitespace) || !host.is_some_and(|h| h.contains('.') && h.len() >= 4)) {
+            return bad("Website: a full https:// address, 100 characters at most");
+        }
+        Ok(Links { discord, youtube, tiktok, website })
+    }
+
+    fn is_empty(&self) -> bool {
+        *self == Links::default()
+    }
 }
 
 fn stats_view(r: &Value) -> Value {
@@ -768,6 +843,22 @@ pub async fn trades(State(c): State<SocialCtx>, Path(handle): Path<String>, Quer
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn links(discord: &str, youtube: &str, tiktok: &str, website: &str) -> Result<Links, ApiErr> {
+        let p: ProfileIn = serde_json::from_value(json!({ "handle": "abc", "discord": discord, "youtube": youtube, "tiktok": tiktok, "website": website })).unwrap();
+        Links::read(&p)
+    }
+
+    #[test]
+    fn profile_links() {
+        let l = links("https://discord.gg/kixo-calls", "https://youtube.com/@KixoTV", "@kixo.app", "kixo.app/about").unwrap();
+        assert_eq!(l, Links { discord: "gg/kixo-calls".into(), youtube: "KixoTV".into(), tiktok: "kixo.app".into(), website: "https://kixo.app/about".into() });
+        assert_eq!(links("moiz.trades", "", "", "").unwrap().discord, "moiz.trades");
+        assert!(links("", "", "", "http://kixo.app").is_err(), "https only");
+        assert!(links("", "", "", "https://nodot").is_err());
+        assert!(links("bad name!", "", "", "").is_err());
+        assert!(links("", "", "", "").unwrap().is_empty());
+    }
 
     #[test]
     fn auto_handles() {

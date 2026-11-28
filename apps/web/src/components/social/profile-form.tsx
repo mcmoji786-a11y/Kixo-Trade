@@ -17,6 +17,10 @@ export function ProfileForm({ initial, onSaved }: { initial?: TraderProfile; onS
   const [x, setX] = useState(initial?.x_handle ?? "");
   const [tg, setTg] = useState(initial?.telegram ?? "");
   const [hide, setHide] = useState(initial?.hide_amounts ?? false);
+  const [discord, setDiscord] = useState(initial?.discord ? (initial.discord.startsWith("gg/") ? `discord.${initial.discord}` : initial.discord) : "");
+  const [youtube, setYoutube] = useState(initial?.youtube ?? "");
+  const [tiktok, setTiktok] = useState(initial?.tiktok ?? "");
+  const [website, setWebsite] = useState(initial?.website ?? "");
   const [uploading, setUploading] = useState<"avatar" | "banner" | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -46,7 +50,7 @@ export function ProfileForm({ initial, onSaved }: { initial?: TraderProfile; onS
     setBusy(true);
     setErr(null);
     try {
-      const r = await saveMe({ handle: h, display_name: name, bio, public: pub, avatar_url: avatar, banner_url: banner, x_handle: x.trim().replace(/^@/, ""), telegram: tg.trim().replace(/^@/, ""), hide_amounts: hide });
+      const r = await saveMe({ handle: h, display_name: name, bio, public: pub, avatar_url: avatar, banner_url: banner, x_handle: x.trim().replace(/^@/, ""), telegram: tg.trim().replace(/^@/, ""), hide_amounts: hide, discord: discord.trim(), youtube: youtube.trim(), tiktok: tiktok.trim(), website: website.trim() });
       onSaved(r.profile);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not save");
@@ -111,8 +115,8 @@ export function ProfileForm({ initial, onSaved }: { initial?: TraderProfile; onS
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-2 sm:col-span-2">
           Bio
-          <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={160} rows={2} placeholder="What you trade and how" className="resize-none rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-emerald/50" />
-          <span className="self-end font-mono text-muted">{bio.length}/160</span>
+          <textarea value={bio} onChange={(e) => setBio(e.target.value)} maxLength={280} rows={3} placeholder="What you trade and how" className="resize-none rounded-lg border border-border bg-bg px-3 py-2 text-sm text-text outline-none focus:border-emerald/50" />
+          <span className="self-end font-mono text-muted">{bio.length}/280</span>
         </label>
         <label className="flex flex-col gap-1 text-xs text-text-2">
           X
@@ -128,6 +132,10 @@ export function ProfileForm({ initial, onSaved }: { initial?: TraderProfile; onS
             <input value={tg} onChange={(e) => setTg(e.target.value)} maxLength={33} placeholder="username" className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none" />
           </span>
         </label>
+        <LinkField label="Discord" prefix="" value={discord} set={setDiscord} max={60} placeholder="username or discord.gg/invite" />
+        <LinkField label="YouTube" prefix="youtube.com/@" value={youtube} set={setYoutube} max={60} placeholder="channel" />
+        <LinkField label="TikTok" prefix="tiktok.com/@" value={tiktok} set={setTiktok} max={60} placeholder="username" />
+        <LinkField label="Website" prefix="" value={website} set={setWebsite} max={100} placeholder="https://" />
         <label className="flex items-center gap-2 text-sm text-text-2 sm:col-span-2">
           <input type="checkbox" checked={pub} onChange={(e) => setPub(e.target.checked)} className="h-4 w-4 accent-emerald-500" />
           Public: others can see my profile, results and demo trades, and copy them
@@ -144,5 +152,17 @@ export function ProfileForm({ initial, onSaved }: { initial?: TraderProfile; onS
         </button>
       </div>
     </form>
+  );
+}
+
+function LinkField({ label, prefix, value, set, max, placeholder }: { label: string; prefix: string; value: string; set: (v: string) => void; max: number; placeholder: string }) {
+  return (
+    <label className="flex flex-col gap-1 text-xs text-text-2">
+      {label}
+      <span className="flex h-10 items-center rounded-lg border border-border bg-bg px-3 focus-within:border-emerald/50">
+        {prefix && <span className="text-muted">{prefix}</span>}
+        <input value={value} onChange={(e) => set(e.target.value)} maxLength={max} placeholder={placeholder} className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted" />
+      </span>
+    </label>
   );
 }

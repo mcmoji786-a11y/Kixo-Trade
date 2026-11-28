@@ -12,7 +12,7 @@ import { getFeed, getLeaders, getMe, getTrader, money, PROFILE_EVENT, type Leade
 import { getFeed as getCalls, getLeaders as getCallLeaders, getMine, type Callout, type CallerRecord, type Leader as CallLeader } from "@/lib/callouts";
 import { FollowButton, TradeLine, TraderAvatar } from "./social-bits";
 import { GenBanner } from "./gen-art";
-import { ProfileForm } from "./profile-form";
+import { EditProfileDialog, ProfileLinks } from "./profile-links";
 import { FollowCounts, TradersTab } from "./people";
 import { ChainTrades } from "./chain-trades";
 import { CallCard } from "@/components/callouts/call-card";
@@ -54,19 +54,8 @@ export function CommunityBoard() {
         <p className="mt-1 max-w-2xl text-sm text-text-2">Kixo traders, their real demo results and their coin calls. Follow the ones who win and copy them</p>
       </div>
 
-      {me?.profile && editing ? (
-        <section className="rounded-2xl border border-border bg-surface p-5">
-          <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-medium text-text">Edit your profile</h2>
-            <button type="button" onClick={() => setEditing(false)} className="text-sm text-text-2 hover:text-text">
-              Cancel
-            </button>
-          </div>
-          <ProfileForm initial={me.profile} onSaved={() => (setEditing(false), loadMe())} />
-        </section>
-      ) : (
-        <YouHero signedIn={signedIn} me={me} setupErr={setupErr} onEdit={() => setEditing(true)} />
-      )}
+      <YouHero signedIn={signedIn} me={me} setupErr={setupErr} onEdit={() => setEditing(true)} />
+      {me?.profile && editing && <EditProfileDialog profile={me.profile} onClose={() => setEditing(false)} onSaved={() => (setEditing(false), loadMe())} />}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -165,10 +154,13 @@ function YouHero({ signedIn, me, setupErr, onEdit }: { signedIn: boolean; me: Me
             @{p.handle}
             {!p.public && " · private"}
           </p>
-          {p.bio && <p className="mt-2 max-w-xl text-sm text-text-2">{p.bio}</p>}
+          {p.bio && <p className="mt-2 max-w-xl text-sm whitespace-pre-line text-text-2">{p.bio}</p>}
           <p className="mt-2 text-sm text-text-2">
             <FollowCounts handle={p.handle} followers={me.followers} following={me.following} />
           </p>
+          <div className="mt-3">
+            <ProfileLinks p={p} />
+          </div>
         </div>
         <div className="flex flex-col gap-4 lg:items-end">
           <dl className="flex gap-6 font-mono tabular-nums">

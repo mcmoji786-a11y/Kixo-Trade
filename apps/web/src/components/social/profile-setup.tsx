@@ -140,6 +140,10 @@ function SetupDialog({ profile, onClose }: { profile: TraderProfile; onClose: ()
         x_handle: profile.x_handle ?? "",
         telegram: profile.telegram ?? "",
         hide_amounts: profile.hide_amounts ?? false,
+        discord: profile.discord ?? "",
+        youtube: profile.youtube ?? "",
+        tiktok: profile.tiktok ?? "",
+        website: profile.website ?? "",
       });
       window.dispatchEvent(new Event(PROFILE_EVENT));
       onClose();

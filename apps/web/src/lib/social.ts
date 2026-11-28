@@ -18,6 +18,11 @@ export type TraderProfile = {
   telegram?: string;
   /** Others see this trader's results as percentages only (migration 0022). */
   hide_amounts?: boolean;
+  /** More links (migration 0024): a Discord username or "gg/<invite>", handles, a site. */
+  discord?: string;
+  youtube?: string;
+  tiktok?: string;
+  website?: string;
 };
 export type Badge = { key: string; label: string; why: string };
 export type DailyPnl = { day: string; realized_usd: number; trades: number; wins: number };
@@ -83,7 +88,7 @@ export const PROFILE_EVENT = "kixo:profile";
 export type ProfilePosition = { mint: string; symbol: string; image: string | null; tokens?: number; cost_usd?: number; value_usd?: number | null; pnl_usd?: number | null; pnl_pct: number | null; opened_at: string };
 export type Portfolio = { hidden_amounts: boolean; positions: ProfilePosition[]; best: SocialTrade[]; worst: SocialTrade[]; history: SocialTrade[] };
 export const getPortfolio = (handle: string) => call<Portfolio>(`/social/u/${encodeURIComponent(handle)}/portfolio`);
-export const saveMe = (p: { handle: string; display_name: string; bio: string; public: boolean; avatar_url?: string; banner_url?: string; x_handle?: string; telegram?: string; hide_amounts?: boolean }) =>
+export const saveMe = (p: { handle: string; display_name: string; bio: string; public: boolean; avatar_url?: string; banner_url?: string; x_handle?: string; telegram?: string; hide_amounts?: boolean; discord?: string; youtube?: string; tiktok?: string; website?: string }) =>
   call<{ profile: TraderProfile }>("/social/me", { method: "PUT", body: JSON.stringify(p) }, true);
 export const getTrader = (handle: string) => call<Trader>(`/social/u/${encodeURIComponent(handle)}`);
 export const follow = (handle: string, on: boolean) => call<{ following: boolean }>(`/social/follow/${encodeURIComponent(handle)}`, { method: on ? "POST" : "DELETE" }, true);
