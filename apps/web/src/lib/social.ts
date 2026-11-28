@@ -73,7 +73,12 @@ async function call<T>(path: string, init: RequestInit = {}, auth = false): Prom
   return JSON.parse(text) as T;
 }
 
-export const getMe = () => call<{ profile: TraderProfile | null; followers: number; following: number; following_handles: string[] }>("/social/me", {}, true);
+/** `auto`: the profile still has the handle Kixo picked at sign-up. */
+export const getMe = () => call<{ profile: TraderProfile | null; followers: number; following: number; following_handles: string[]; auto?: boolean }>("/social/me", {}, true);
+/** Whether a handle can be taken: valid, and nobody else has it. */
+export const checkHandle = (h: string) => call<{ handle: string; valid: boolean; free: boolean }>(`/social/handle/${encodeURIComponent(h)}`, {}, true);
+/** Fired after the profile changes anywhere, so other parts reload it. */
+export const PROFILE_EVENT = "kixo:profile";
 /** An open demo position on a profile: dollar figures are absent when hidden. */
 export type ProfilePosition = { mint: string; symbol: string; image: string | null; tokens?: number; cost_usd?: number; value_usd?: number | null; pnl_usd?: number | null; pnl_pct: number | null; opened_at: string };
 export type Portfolio = { hidden_amounts: boolean; positions: ProfilePosition[]; best: SocialTrade[]; worst: SocialTrade[]; history: SocialTrade[] };

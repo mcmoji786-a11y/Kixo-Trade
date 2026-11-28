@@ -526,6 +526,7 @@ async fn main() -> Result<()> {
 
     let social_routes: Router<Arc<AppState>> = Router::new()
         .route("/social/me", get(social::me).put(social::save_me))
+        .route("/social/handle/{handle}", get(social::handle_free))
         .route("/social/u/{handle}", get(social::trader))
         .route("/social/u/{handle}/people", get(social::people))
         .route("/social/u/{handle}/portfolio", get(social::portfolio))

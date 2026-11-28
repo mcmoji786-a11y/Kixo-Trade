@@ -7,16 +7,19 @@ import { tokenHref } from "@/lib/open-token";
 import { useAccount, openLogin } from "@/lib/account";
 import { QuickBuy } from "@/components/trade/quick-buy";
 import { pushToast } from "@/lib/toast";
+import { GenAvatar } from "./gen-art";
 
-/** A trader's picture, or the first letter of their handle when they have none. */
-export function TraderAvatar({ handle, size = 32, src }: { handle: string; size?: number; src?: string | null }) {
+/** A trader's picture, or the art drawn from their handle when they have none. `tone`
+ *  rings it green or red: their last 30 days in profit or at a loss. */
+export function TraderAvatar({ handle, size = 32, src, tone }: { handle: string; size?: number; src?: string | null; tone?: "up" | "down" | null }) {
+  const ring = tone === "up" ? "ring-2 ring-positive ring-offset-2 ring-offset-bg" : tone === "down" ? "ring-2 ring-negative ring-offset-2 ring-offset-bg" : "";
   return (
     <span
-      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface-3 font-medium text-text-2 uppercase"
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.42) }}
+      className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border bg-surface-3 ${ring}`}
+      style={{ width: size, height: size }}
       aria-hidden="true"
     >
-      {handle.slice(0, 1)}
+      <GenAvatar seed={handle} />
       {/* eslint-disable-next-line @next/next/no-img-element */}
       {src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />}
     </span>

@@ -222,7 +222,30 @@ pub async fn me(State(c): State<SocialCtx>, headers: HeaderMap) -> Result<Json<V
             .and_then(|v| v.as_array().map(|r| r.iter().map(|x| x["handle"].clone()).collect()))
             .unwrap_or_default()
     };
-    Ok(Json(json!({ "profile": p.as_ref().map(public_view), "followers": followers, "following": leaders.len(), "following_handles": handles })))
+    // Still the handle Kixo picked at sign-up: the app asks once for the user's own.
+    let auto = p.as_ref().and_then(|p| p["handle"].as_str()).is_some_and(is_auto_handle);
+    Ok(Json(json!({ "profile": p.as_ref().map(public_view), "followers": followers, "following": leaders.len(), "following_handles": handles, "auto": auto })))
+}
+
+/// A handle made by `ensure_profile` ("calm_gecko_1500").
+fn is_auto_handle(h: &str) -> bool {
+    let parts: Vec<&str> = h.split('_').collect();
+    matches!(parts.as_slice(), [a, n, d] if ADJ.contains(a) && NOUN.contains(n) && d.len() == 4 && d.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// `GET /social/handle/{handle}`: whether a handle can be taken (valid and not used by
+/// anyone else), for the username box as it is typed.
+pub async fn handle_free(State(c): State<SocialCtx>, headers: HeaderMap, Path(h): Path<String>) -> Result<Json<Value>, ApiErr> {
+    on(&c)?;
+    let h = h.trim().trim_start_matches('@').to_lowercase();
+    if !valid_handle(&h) {
+        return Ok(Json(json!({ "handle": h, "valid": false, "free": false })));
+    }
+    let me = c.acct.user(&headers).await.ok().map(|u| u.id);
+    let v = c.acct.rest(reqwest::Method::GET, &format!("trader_profiles?handle=eq.{h}&select=user_id"), None).await?;
+    let owner = v.as_array().and_then(|r| r.first()).and_then(|r| r["user_id"].as_str()).map(String::from);
+    let free = owner.is_none() || owner == me;
+    Ok(Json(json!({ "handle": h, "valid": true, "free": free })))
 }
 
 #[derive(Deserialize)]
@@ -714,6 +737,15 @@ pub async fn trades(State(c): State<SocialCtx>, Path(handle): Path<String>, Quer
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_handles() {
+        assert!(is_auto_handle("calm_gecko_1500"));
+        assert!(!is_auto_handle("calm_gecko"));
+        assert!(!is_auto_handle("moon_gecko_1500"));
+        assert!(!is_auto_handle("calm_gecko_15000"));
+        assert!(!is_auto_handle("moiz"));
+    }
 
     #[test]
     fn handles() {

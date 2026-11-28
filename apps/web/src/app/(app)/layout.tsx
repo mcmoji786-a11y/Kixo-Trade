@@ -23,6 +23,7 @@ import { MarketingBanner, MarketingPopup } from "@/components/marketing/marketin
 import { LiveChat } from "@/components/support/live-chat";
 import { NewsDock } from "@/components/news/news-panel";
 import { LiveNotifier } from "@/components/monitor/live-notifier";
+import { ProfileSetup } from "@/components/social/profile-setup";
 
 /** App shell: sidebar navigation, top bar and the page content. */
 export default function AppLayout({ children }: { children: React.ReactNode }) {
@@ -32,6 +33,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <AlertSync />
       <LiveNotifier />
       <ProductTour />
+      <ProfileSetup />
       <SniperEngine />
       <RealOrderEngine />
       <GridEngine />

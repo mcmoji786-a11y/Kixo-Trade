@@ -12,6 +12,7 @@ import { addCopy, removeCopy, useCopies } from "@/lib/copy";
 import { useAccount, openLogin } from "@/lib/account";
 import { pushToast } from "@/lib/toast";
 import { FollowButton, TradeLine, TraderAvatar } from "./social-bits";
+import { GenBanner } from "./gen-art";
 import { FollowCounts } from "./people";
 import { ProfileForm } from "./profile-form";
 
@@ -54,10 +55,10 @@ export function TraderView() {
       </Link>
 
       <div className="overflow-hidden rounded-2xl border border-border bg-surface">
-        {/* Banner: the trader's own, else a quiet surface. */}
-        <div className={`relative w-full bg-surface-2 ${p.banner_url ? "aspect-[3/1] max-h-56" : "h-28"}`}>
+        {/* Banner: the trader's own, else the art drawn from their handle. */}
+        <div className="relative aspect-[3/1] max-h-56 w-full bg-surface-2">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          {p.banner_url && <img src={p.banner_url} alt="" className="h-full w-full object-cover" />}
+          {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
         </div>
         <div className="px-5 pb-5">
           <div className="-mt-12 flex flex-wrap items-end justify-between gap-3">

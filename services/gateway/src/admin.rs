@@ -220,6 +220,8 @@ pub struct FeatureFlags {
     pub strategy_library: bool,
     /// Callouts: traders call coins, followers are told, Kixo scores every call (callouts.rs).
     pub callouts: bool,
+    /// A new user is asked once for a username and picture (the web app's popup).
+    pub profile_setup: bool,
 }
 
 impl Default for FeatureFlags {
@@ -289,6 +291,7 @@ impl Default for FeatureFlags {
             dev_api: true,
             strategy_library: true,
             callouts: true,
+            profile_setup: true,
         }
     }
 }

@@ -55,6 +55,7 @@ export type Features = {
   dev_api: boolean;
   strategy_library: boolean;
   callouts: boolean;
+  profile_setup: boolean;
   alert_delivery: boolean;
   helius_saver: boolean;
   voice_agent: boolean;
@@ -123,6 +124,7 @@ export const ALL_ON: Features = {
   dev_api: true,
   strategy_library: true,
   callouts: true,
+  profile_setup: true,
   alert_delivery: true,
   helius_saver: false,
   voice_agent: false,
@@ -178,6 +180,7 @@ export const FEATURE_LIST: { key: keyof Features; label: string; hint: string }[
   { key: "x_tracker", label: "X Tracker", hint: "Users pick X accounts; a post with a Solana contract address shows on the page and alerts them. Reading X needs X_BEARER_TOKEN on a paid X API plan (at most 40 accounts read)" },
   { key: "strategy_library", label: "Strategy Library", hint: "Strategies from YouTube, GitHub and X turned into sniper rules (Admin, Strategies), tested on real launches daily; users see published ones on the Sniper page" },
   { key: "dev_api", label: "Kixo AI API", hint: "Developer API keys (Settings) and /v1 endpoints: AI scores, recent scores, KOL coins. 60 calls a minute, 10,000 a day per key" },
+  { key: "profile_setup", label: "Username popup", hint: "A new user is asked once, after signing in, to pick a username and a picture (they can skip). Users keep the handle Kixo gave them until they change it" },
   { key: "callouts", label: "Callouts", hint: "Traders with a public profile call a coin (one call every 6 hours); followers are told at once and Kixo scores every call from the live market for 7 days, with the Caller Score leaderboard" },
   { key: "kol_tracker", label: "KOL Tracker", hint: "Well-known traders' wallets (Admin, KOLs), their live trades, and a KOL badge on coins they bought" },
   { key: "db_cleanup", label: "Database clean-up", hint: "Every 6 hours, demo trades made by the sniper, copy trading and grids older than 60 days are deleted (DEMO_AUTO_KEEP_DAYS), so the free database does not fill up. Manual trades, balances and real trades stay" },
