@@ -58,12 +58,12 @@ export function outlook(risk: AiRisk | null, safety: Safety | null | undefined, 
     const v = verdict(risk);
     const call: [Tone, string] =
       v.key === "danger"
-        ? ["bad", "Stay away. Most coins the AI calls Danger crash within the hour"]
+        ? ["bad", "High risk: only a quick scalp with a tight stop, never hold it"]
         : v.key === "careful"
-          ? ["warn", "Tiny size only, tight stop. Real crash risk"]
+          ? ["warn", "Real crash risk: quick trades with a tight stop"]
           : v.key === "good"
-            ? ["good", "Cleaner than most, still risky. Small size and a stop loss"]
-            : ["muted", "Nothing special either way. Skip it, or go tiny"];
+            ? ["good", "Cleaner than most: a normal small position with a stop loss"]
+            : ["muted", "No edge either way: quick trades only"];
     return {
       tone: (v.key === "danger" ? "bad" : v.key === "careful" ? "warn" : v.key === "good" ? "good" : "muted") as Tone,
       word: v.label,
@@ -77,7 +77,7 @@ export function outlook(risk: AiRisk | null, safety: Safety | null | undefined, 
     const level = safety.score >= 75 ? "Lower risk" : safety.score >= 50 ? "Medium risk" : "High risk";
     const tone: Tone = safety.score >= 75 ? "good" : safety.score >= 50 ? "warn" : "bad";
     const call: [Tone, string] =
-      safety.score >= 75 ? ["good", "Cleaner than most, still risky. Small size and a stop loss"] : safety.score >= 50 ? ["warn", "Tiny size only, tight stop"] : ["bad", "Stay away. Too many red flags"];
+      safety.score >= 75 ? ["good", "Cleaner than most: a normal small position with a stop loss"] : safety.score >= 50 ? ["warn", "Quick trades with a tight stop"] : ["bad", "High risk: scalp only, never hold"];
     return {
       tone,
       word: level,
@@ -92,10 +92,10 @@ export function outlook(risk: AiRisk | null, safety: Safety | null | undefined, 
   return null;
 }
 
-function Outlook({ risk, safety, num, sim, market }: { risk: AiRisk | null; safety: Safety | null | undefined; num?: Numbers; sim: Similar | undefined; market: MarketChances | null }) {
+function Outlook({ risk, safety, num, sim, market, scan = [] }: { risk: AiRisk | null; safety: Safety | null | undefined; num?: Numbers; sim: Similar | undefined; market: MarketChances | null; scan?: Finding[] }) {
   const o = outlook(risk, safety, num?.ageSecs ?? null);
   if (!o) return null;
-  const p = plan(o.tone, risk, safety, num, freshScore(num) ? scoreOf(sim) : null, market);
+  const p = plan(o.tone, risk, safety, num, freshScore(num) ? scoreOf(sim) : null, market, scan);
   const watching = !risk && num?.ageSecs != null && num.ageSecs < AI_WINDOW_S + 60;
   const reasons = plainReasons(safety, num);
   // "Out of 10 coins like this": past coins with the same AI scores when known, else the AI's own chances.
@@ -354,7 +354,7 @@ function BuyScore({ risk, sim, watching, fresh, ageSecs }: { risk: AiRisk | null
       </div>
     );
   }
-  const verdictText = score >= BUY_AT ? "Recommended: a small buy" : score < AVOID_UNDER ? "Avoid" : "Not recommended: no clear edge";
+  const verdictText = score >= 80 ? "Strong setup" : score >= BUY_AT ? "Good setup" : score < AVOID_UNDER ? "High risk: scalp only" : "No clear edge: quick trades only";
   const tone = score >= BUY_AT ? "text-positive border-positive/40" : score < AVOID_UNDER ? "text-negative border-negative/40" : "text-warning border-warning/40";
   const t = sim.similar.trade ?? 0;
   return (
@@ -372,7 +372,7 @@ function BuyScore({ risk, sim, watching, fresh, ageSecs }: { risk: AiRisk | null
       </div>
       <div className="mt-1 flex justify-between font-mono text-xs">
         <span className="text-positive">Buy {score}%</span>
-        <span className="text-negative">Avoid {100 - score}%</span>
+        <span className="text-negative">Risk {100 - score}%</span>
       </div>
       <p className="mt-2 text-sm font-medium">{verdictText}</p>
       <p className="mt-1 text-xs leading-5 text-text-2">
@@ -584,7 +584,18 @@ function Countdown({ launchedAt, ageSecs }: { launchedAt: number | null; ageSecs
 /** Kixo's plan for the coin in plain words, worked out in code from the same data as the
  *  outlook so it never contradicts it: buy or not, how much, where to get out, and what
  *  would change the picture. Market cap levels are the real numbers for this coin. */
-export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | undefined, n?: Numbers, buy: number | null = null, market: MarketChances | null = null) {
+export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | undefined, n?: Numbers, buy: number | null = null, market: MarketChances | null = null, scan: Finding[] = []) {
+  // Red flags the live check found just now (holders, the creator's wallet): good past odds
+  // never outweigh them.
+  const red = scan.filter((f) => f.tone === "bad");
+  const creatorOut = red.some((f) => /sold everything/i.test(f.text));
+  if (creatorOut && n) n = { ...n, devSoldAll: true };
+  type Plan = { tone: Tone; title: string; sub: string; stepsTitle: string; steps: string[]; watch: string };
+  const capped = (p: Plan, tier: "strong" | "good"): Plan => {
+    if (red.length >= 2) return quick(`${p.sub}, but the live check found ${red.length} red flags`);
+    if (red.length === 1 && tier === "strong") return { ...good, sub: `${p.sub}, but the live check found a red flag` };
+    return p;
+  };
   const mc = n?.mcUsd ?? null;
   const at = (x: number) => (mc ? ` (market cap ${usd(mc * x)})` : "");
   const young = n?.ageSecs != null && n.ageSecs < 120;
@@ -592,71 +603,98 @@ export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | un
   const falling = n?.change5m != null && n.change5m <= -30;
   const pumped = n?.change5m != null && n.change5m >= 100;
   const v = risk ? verdict(risk).key : null;
-  const watch = n?.devSoldAll ? "" : "if the creator starts selling, sell at once";
-  const ifBuy = (size: string, stop: number, take: number) => [
-    `Use only ${size}: money you are fine losing`,
-    `If it falls ${Math.round((1 - stop) * 100)}%, sell${at(stop)}`,
-    `If it reaches ${take}x, sell at least half${at(take)}`,
-  ];
+  const watch = n?.devSoldAll ? "it trades without its creator now: exits can get crowded, so stick to your stop" : "if the creator starts selling, sell at once";
+  const up = (x: number) => `+${Math.round((x - 1) * 100)}%`;
+  const down = (x: number) => `${Math.round((x - 1) * 100)}%`;
 
+  // Every coin gets a way to trade it, sized to its risk: memecoins are all risky, so the
+  // question is how much, where to take profit and where to get out, not only yes or no.
+  const strong = {
+    tone: "good" as Tone,
+    title: "Strong setup",
+    stepsTitle: "Trade plan",
+    steps: [
+      "Size: 3 to 5% of your balance",
+      `Take half at ${up(1.5)}${at(1.5)}, the rest at ${up(2)}${at(2)}`,
+      `Stop loss ${down(0.75)}${at(0.75)}`,
+    ],
+    watch,
+  };
+  const good = {
+    tone: "good" as Tone,
+    title: "Good setup",
+    stepsTitle: "Trade plan",
+    steps: [
+      "Size: 2 to 3% of your balance",
+      `Take half at ${up(1.3)}${at(1.3)}, the rest at ${up(1.6)}${at(1.6)}`,
+      `Stop loss ${down(0.8)}${at(0.8)}`,
+    ],
+    watch,
+  };
+  const quick = (sub: string) => ({
+    tone: "muted" as Tone,
+    title: "Quick trade only",
+    sub,
+    stepsTitle: "Trade plan",
+    steps: [
+      "Enter when Next minutes (top) reads Hot",
+      "Size: about 1% of your balance",
+      `Take profit at ${up(1.2)}${at(1.2)}, stop loss ${down(0.9)}${at(0.9)}`,
+      "Out within a few minutes, win or lose",
+    ],
+    watch,
+  });
+  const scalp = (sub: string) => ({
+    tone: "bad" as Tone,
+    title: "High risk: scalp only",
+    sub,
+    stepsTitle: "If you trade it",
+    steps: [
+      "Only on a Hot read in Next minutes (top), never to hold",
+      "Size: 0.5% of your balance at most",
+      `Take profit at ${up(1.15)}${at(1.15)}, stop loss ${down(0.92)}${at(0.92)}`,
+      "Sell within 2 minutes whatever happens. If you hold it now, sell on the next rise",
+    ],
+    watch,
+  });
+
+  // A coin that already lost nearly everything has nothing left to trade.
+  if (mc != null && mc < 1_000) {
+    return { tone: "bad" as Tone, title: "Dead coin: nothing to trade", sub: `Its market cap is ${usd(mc)}: almost all of its value is gone`, stepsTitle: "If you hold it", steps: ["What is left is usually worth less than the fee to sell it", "Look at coins that are trading now instead"], watch: "" };
+  }
   // Established coins: the next-hour forecast, tested on unseen days, decides when clear.
   if (market && marketCall(market) === "lean" && !n?.devSoldAll && tone !== "bad") {
-    return { tone: "muted" as Tone, title: "Leans up, but only a small edge", sub: `Kixo AI sees a ${pct(market.up10)} chance it rises 10%+ within the hour and ${pct(market.down10)} that it drops 10%+. On past days such calls made only about +0.6% a trade`, stepsTitle: "If you buy", steps: ifBuy("a small amount (1 to 3% of your balance)", 0.9, 1.1).map((x) => x.replace("If it reaches 1.1x, sell at least half", "If it rises 10%, take your profit")), watch };
+    return { ...good, title: "Leans up this hour", sub: `Kixo AI sees a ${pct(market.up10)} chance it rises 10%+ within the hour and ${pct(market.down10)} that it drops 10%+`, steps: ["Size: 2 to 3% of your balance", `Take profit at +10%${at(1.1)}`, `Stop loss -8%${at(0.92)}`] };
   }
   if (market && marketCall(market) === "avoid") {
-    return { tone: "bad" as Tone, title: "Don't buy now", sub: `Kixo AI sees a ${pct(market.down10)} chance it drops 10%+ within the hour`, stepsTitle: "If you already own it", steps: ["Think about selling or setting a stop loss now", "Open this again later: the forecast updates every minute"], watch };
+    return scalp(`Kixo AI sees a ${pct(market.down10)} chance it drops 10%+ within the hour. Not one to hold`);
   }
-  // The Kixo Buy Score, tested on thousands of past coins, decides when it is clear.
+  // The Kixo Buy Score, tested on thousands of past coins (66+ made +5.6% a trade).
+  if (buy != null && buy >= 80 && !n?.devSoldAll && v !== "danger") {
+    return capped({ ...strong, sub: `Buy Score ${buy}: past coins like this one made money on average, and few crashed` }, "strong");
+  }
   if (buy != null && buy >= BUY_AT && !n?.devSoldAll) {
-    return { tone: "good" as Tone, title: "Kixo recommends a small buy", sub: "Past coins like this one made money on average. Still a memecoin: only money you can lose", stepsTitle: "How to buy it", steps: ifBuy("a small amount (1 to 3% of your balance)", 0.6, 1.5), watch };
+    return capped({ ...good, sub: `Buy Score ${buy}: past coins like this one made money on average` }, "good");
   }
-  if (tone === "bad" || v === "danger" || n?.devSoldAll || (buy != null && buy < AVOID_UNDER)) {
-    return {
-      tone: "bad" as Tone,
-      title: "Don't buy",
-      sub: v === "danger" ? "High chance you lose most of your money within the hour" : "Too many warning signs on this coin",
-      stepsTitle: "If you already own it",
-      steps: ["Sell it, ideally on the next small rise", "Look for another coin: new ones launch every minute"],
-      watch,
-    };
-  }
+  if (v === "danger") return scalp("Kixo AI sees a high chance it loses most of its value within the hour");
+  if (n?.devSoldAll) return scalp("The creator already sold everything");
+  if (buy != null && buy < AVOID_UNDER) return scalp(`Buy Score ${buy}: past coins like this one lost money on average`);
+  if (tone === "bad") return scalp("Several warning signs on this coin");
   if (young || fewHolders) {
     return {
-      tone: "warn" as Tone,
-      title: "Wait, don't buy yet",
-      sub: young ? "It is too new: the next minutes show if it is safe" : "Too few people own it yet to tell",
-      stepsTitle: "What to do",
-      steps: ["Come back in a few minutes and open this again", "A good sign: 20+ people own it and the creator has not sold"],
-      watch,
+      ...quick(young ? "Brand new: Kixo AI gives its full read at 2 minutes" : "Few holders so far: price can swing hard either way"),
+      title: young ? "Early: quick trade only" : "Thin: quick trade only",
     };
   }
   if (falling) {
-    return {
-      tone: "warn" as Tone,
-      title: "Wait, it is falling",
-      sub: `Down ${Math.abs(n!.change5m!).toFixed(0)}% in 5 minutes. Buying a falling coin usually loses money`,
-      stepsTitle: "What to do",
-      steps: ["Wait until the price stops falling for a few minutes", "Then open this again"],
-      watch,
-    };
+    return { ...quick(`Down ${Math.abs(n!.change5m!).toFixed(0)}% in 5 minutes`), title: "Falling: wait for it to settle", steps: ["Wait until it stops falling and Next minutes (top) turns Hot", "Then a quick trade: about 1% of your balance", `Take profit at +20%, stop loss -10%`] };
   }
   if (pumped) {
-    return {
-      tone: "warn" as Tone,
-      title: "Too late for now",
-      sub: `It already went up ${n!.change5m!.toFixed(0)}% in 5 minutes. Buying now often means buying the top`,
-      stepsTitle: "What to do",
-      steps: ["Wait for the price to cool down", "If you own it, this is a good moment to take some profit"],
-      watch,
-    };
+    return { ...quick(`Already up ${n!.change5m!.toFixed(0)}% in 5 minutes`), title: "Pumped: don't chase", steps: ["Wait for a pullback before buying", "If you hold it, take some profit now", "A new entry only on a Hot read, about 1% of your balance"] };
   }
-  if (tone === "good") {
-    return { tone: "good" as Tone, title: "OK to try, with a small amount", sub: "Fewer warning signs than most coins. Still risky, like every memecoin", stepsTitle: "If you buy", steps: ifBuy("a small amount (1 to 3% of your balance)", 0.75, 2), watch };
-  }
-  if (tone === "warn") {
-    return { tone: "warn" as Tone, title: "Risky: a very small amount, or skip", sub: "Some warning signs. Real chance of losing money", stepsTitle: "If you buy anyway", steps: ifBuy("a very small amount (about 1% of your balance)", 0.8, 1.5), watch };
-  }
-  return { tone: "muted" as Tone, title: "Nothing special: better to skip", sub: "No strong reason to buy it", stepsTitle: "If you buy anyway", steps: ifBuy("a small amount", 0.8, 1.5), watch };
+  if (tone === "good") return capped({ ...good, sub: "Fewer warning signs than most coins" }, "good");
+  if (buy != null) return quick(`Buy Score ${buy}: no clear edge either way`);
+  return quick(tone === "warn" ? "Some warning signs" : "Nothing stands out either way");
 }
 
 /** The question sent to the model: the coin's live facts only, and the shape of the answer. */
@@ -788,7 +826,7 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
           <NextMinutes mint={input.mint} launchedAt={input.num?.launchedAt ?? null} />
           {/* Kixo's outlook and call for the hour, from the AI model or the safety checks */}
           {established ? <MarketForecast data={market.v} loading={!market.done} /> : <BuyScore risk={risk} sim={sim} watching={watching} fresh={freshScore(input.num)} ageSecs={input.num?.ageSecs ?? null} />}
-          <Outlook risk={risk} safety={input.safety} num={input.num} sim={sim} market={established ? market.v?.chances ?? null : null} />
+          <Outlook risk={risk} safety={input.safety} num={input.num} sim={sim} market={established ? market.v?.chances ?? null : null} scan={scan.status === "done" ? scan.findings : []} />
 
           {/* What Kixo AI found when it checked this coin just now, and its short read */}
           <ScanCard scan={scan} take={read === "loading" ? "loading" : Array.isArray(read) ? firstSentences(parseRead(read).take.join(" "), 2) : null} />
