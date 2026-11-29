@@ -319,12 +319,11 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
         <Heart key={liked ? "on" : "off"} size={17} strokeWidth={1.75} fill={liked ? "currentColor" : "none"} className={liked ? "pop" : ""} />
         {likes > 0 && likes}
       </button>
-      {post.views != null && (
-        <span className={`${btn} cursor-default`} title={`${post.views.toLocaleString()} view${post.views === 1 ? "" : "s"}`} aria-label={`${post.views} views`}>
-          <BarChart3 size={17} strokeWidth={1.75} />
-          {post.views > 0 && compact(post.views)}
-        </span>
-      )}
+      {/* Views, shown to everyone on every post. */}
+      <span className={`${btn} cursor-default`} title={`${(post.views ?? 0).toLocaleString()} view${post.views === 1 ? "" : "s"}`} aria-label={`${post.views ?? 0} views`}>
+        <BarChart3 size={17} strokeWidth={1.75} />
+        {compact(post.views ?? 0)}
+      </span>
       <button type="button" onClick={toggle("share")} aria-expanded={menu === "share"} className={`${btn} ${menu === "share" ? "bg-surface-3 text-text" : ""} hover:bg-surface-3 hover:text-text`} aria-label="Share" title="Share">
         <Share size={17} strokeWidth={1.75} />
       </button>
