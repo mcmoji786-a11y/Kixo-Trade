@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useFeatures } from "@/lib/features";
-import { AudioLines, Bot, Check, MessageCircle, ScanSearch, Sparkles, X } from "lucide-react";
+import { AudioLines, Bot, Check, MessageCircle, Radar, ScanSearch, Sparkles, X } from "lucide-react";
 import { GATEWAY_HTTP } from "@/lib/gateway";
 import { pct, verdict, VERDICTS, type AiRisk, type Verdict } from "@/lib/ai-risk";
 import { answer, type ChatReply } from "@/lib/ai-chat";
@@ -19,7 +19,7 @@ import { useRadarFeed } from "@/components/radar/use-radar-feed";
 import { Tick } from "@/components/token/tick";
 import { TokenCard } from "@/components/radar/token-card";
 import { fromMarket } from "@/components/radar/radar-board";
-import { newLaunchChecks } from "@/lib/risk";
+import { TradeLink } from "@/components/token/trade-link";
 import { useNow } from "@/components/radar/use-radar-feed";
 import { AiChatPanel } from "./ai-chat-panel";
 import { CopyAiCard } from "./copy-ai-card";
@@ -57,6 +57,7 @@ type Overview = {
   waiting?: number;
   riskiest?: Pick[];
   best?: Pick[];
+  latest?: Pick[];
   worth?: Pick[];
   strong?: { mint: string }[];
   ck_record?: { picks: number; hit_target: number; hit_stop: number; avg_result: number | null; ready: boolean };
@@ -78,7 +79,7 @@ const TABS: { key: Tab; label: string; icon: typeof Sparkles }[] = [
   { key: "voice", label: "Voice agent", icon: AudioLines },
 ];
 
-const POLL_MS = 10_000;
+const POLL_MS = 4_000;
 const riskOf = (p: { dump: number; pump: number; at: number }): AiRisk => ({ dump: p.dump, pump: p.pump, trades: 0, at: p.at });
 
 export function AiBoard() {
@@ -87,7 +88,6 @@ export function AiBoard() {
   const tabs = TABS.filter((t) => t.key !== "voice" || feats.voice_agent);
   const [data, setData] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
-  const [now, setNow] = useState(0);
   // /ai?tab=voice (the agent's settings link) opens that tab.
   const want = useSearchParams().get("tab");
   const [tab, setTab] = useState<Tab>(TABS.some((t) => t.key === want) ? (want as Tab) : "picks");
@@ -101,7 +101,6 @@ export function AiBoard() {
         if (!stop) {
           setData(v);
           setFailed(false);
-          setNow(Date.now());
         }
       } catch {
         if (!stop) setFailed(true);
@@ -118,8 +117,8 @@ export function AiBoard() {
   if (data && !data.on) return <p className="py-20 text-center text-sm text-text-2">Kixo AI is switched off right now</p>;
 
   return (
-    <section className="mx-auto flex w-full max-w-6xl flex-col gap-6">
-      <Hero data={data} failed={failed} />
+    <section className="flex w-full flex-col gap-4">
+      <CommandBar data={data} failed={failed} />
 
       {/* One thing at a time */}
       <div className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0" role="tablist" aria-label="Kixo AI">
@@ -141,7 +140,7 @@ export function AiBoard() {
         ))}
       </div>
 
-      {tab === "picks" && <Picks data={data} now={now} />}
+      {tab === "picks" && <Picks data={data} />}
       {tab === "check" && <CheckCoin />}
       {tab === "auto" && <CopyAiCard />}
       {tab === "ask" && <AiChatPanel overview={data} />}
@@ -150,59 +149,61 @@ export function AiBoard() {
   );
 }
 
-/** What it is, in one sentence, why to trust it, and the four words it answers in. */
-function Hero({ data, failed }: { data: Overview | null; failed: boolean }) {
-  const t = data?.model?.targets;
+/** The command bar: what the AI is doing right now in figures, why to trust it, and the
+ *  four words it answers in. */
+function CommandBar({ data, failed }: { data: Overview | null; failed: boolean }) {
   const tr = data?.track;
-  const liveDanger = tr && tr.high_dump.coins >= 20 && tr.high_dump.dumped != null ? tr.high_dump : null;
-  const testCoins = data?.model?.backtest?.["every coin"]?.trades;
-  const dangerRate = liveDanger ? liveDanger.dumped : (t?.dump.top10pct_rate ?? null);
-  const baseRate = liveDanger ? tr!.all.dumped : (t?.dump.base_rate ?? null);
   const live = data?.service && !failed;
-
+  const latest = data?.latest ?? [];
+  const good = latest.filter((p) => verdict(riskOf(p)).key === "good").length;
+  const danger = latest.filter((p) => verdict(riskOf(p)).key === "danger").length;
+  const dangerTrue = tr && tr.high_dump.coins >= 20 ? tr.high_dump.dumped : null;
   return (
-    <div className="flex flex-col gap-5">
-      <div>
+    <div className="rounded-2xl border border-border bg-surface">
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-4 px-5 py-4">
         <div className="flex items-center gap-3">
-          <h1 className="text-xl font-medium text-text">Kixo AI</h1>
-          <span className={`flex h-6 items-center gap-1.5 rounded-md border border-border px-2 font-mono text-xs ${live ? "text-emerald" : "text-muted"}`}>
-            <span className={`h-1.5 w-1.5 rounded-full ${live ? "bg-emerald" : failed ? "bg-negative" : "bg-muted"}`} />
-            {live ? "Watching" : failed ? "Offline" : "Starting"}
+          <span className={`grid size-11 place-items-center rounded-xl ${live ? "bg-emerald/12 text-emerald" : "bg-surface-3 text-text-2"}`}>
+            <Sparkles size={22} strokeWidth={1.75} />
           </span>
-        </div>
-        <p className="mt-1 max-w-2xl text-sm leading-6 text-text-2">
-          Kixo AI watches every new Solana coin for its first 2 minutes, then tells you in one word if it looks dangerous or promising
-        </p>
-      </div>
-
-      {/* Why trust it: one number, compared with normal */}
-      {dangerRate != null && baseRate != null && (
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-border bg-surface px-5 py-4">
-          <p className="text-sm text-text">
-            When Kixo AI said <span className="text-negative">Danger</span>, <span className="font-mono text-lg text-negative">{pct(dangerRate)}</span> of coins crashed within the hour.
-            Normally it is <span className="font-mono text-text">{pct(baseRate)}</span>
-          </p>
-          <span className="text-xs text-muted">
-            {liveDanger
-              ? `Live, last 24 hours, ${tr!.all.coins.toLocaleString()} coins`
-              : `Tested on ${testCoins ? testCoins.toLocaleString() : "thousands of"} coins it never saw${data?.model?.coins ? `, trained on ${data.model.coins.toLocaleString()}` : ""}`}
-          </span>
-        </div>
-      )}
-
-      {/* The four words */}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        {(Object.keys(VERDICTS) as Verdict["key"][]).map((k) => (
-          <div key={k} className="rounded-lg border border-border px-3 py-2.5">
-            <span className={`inline-flex h-6 items-center rounded-full border px-2 text-xs ${VERDICTS[k].className}`}>{VERDICTS[k].label}</span>
-            <p className="mt-1.5 text-xs leading-5 text-text-2">{VERDICTS[k].sentence}</p>
+          <div>
+            <h1 className="text-lg font-medium text-text">Kixo AI</h1>
+            <p className={`mt-0.5 flex items-center gap-1.5 text-xs ${live ? "text-emerald" : failed ? "text-negative" : "text-muted"}`}>
+              <span className={`size-1.5 rounded-full ${live ? "live-ring bg-emerald" : failed ? "bg-negative" : "bg-muted"}`} />
+              {live ? "Watching every new coin" : failed ? "Offline" : "Starting"}
+            </p>
           </div>
+        </div>
+        <dl className="grid w-full grid-cols-3 gap-x-4 gap-y-3 sm:flex sm:w-auto sm:flex-1 sm:flex-wrap sm:items-center sm:gap-x-8">
+          <Kpi label="Scored, last hour" value={data?.scored_1h != null ? data.scored_1h.toLocaleString() : "—"} />
+          <Kpi label="Being watched" value={data?.waiting != null ? String(data.waiting) : "—"} sub="first 2 minutes" />
+          <Kpi label="Good odds" value={String(good)} sub="last 30 min" tone={good ? "text-positive" : "text-text"} />
+          <Kpi label="Danger" value={String(danger)} sub="last 30 min" tone={danger ? "text-negative" : "text-text"} />
+          {dangerTrue != null && tr && <Kpi label="Danger came true" value={pct(dangerTrue)} sub={`normally ${pct(tr.all.dumped ?? 0)}`} tone="text-negative" />}
+        </dl>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-5 py-2.5 text-xs text-text-2">
+        <span>Judges every new Solana coin from its first 2 minutes, in one word:</span>
+        {(Object.keys(VERDICTS) as Verdict["key"][]).map((k) => (
+          <span key={k} className="flex items-center gap-1.5" title={VERDICTS[k].sentence}>
+            <span className={`size-1.5 rounded-full ${VERDICTS[k].dot}`} />
+            <span className="text-text">{VERDICTS[k].label}</span>
+            <span className="hidden text-muted xl:inline">{VERDICTS[k].sentence.toLowerCase()}</span>
+          </span>
         ))}
       </div>
     </div>
   );
 }
 
+function Kpi({ label, value, sub, tone = "text-text" }: { label: string; value: string; sub?: string; tone?: string }) {
+  return (
+    <div className="min-w-24">
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className={`font-mono text-base tabular-nums whitespace-nowrap ${tone}`}>{value}</dd>
+      {sub && <p className="text-[10px] text-muted">{sub}</p>}
+    </div>
+  );
+}
 
 function ago(now: number, at: number) {
   if (!now) return "";
@@ -210,137 +211,259 @@ function ago(now: number, at: number) {
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m` : `${Math.floor(s / 3600)}h`;
 }
 
-/** Tab 1: the coins to look at and the coins to avoid, then the AI's past calls. */
-function Picks({ data, now }: { data: Overview | null; now: number }) {
-  const good = (data?.best ?? []).filter((p) => verdict(riskOf(p)).key === "good");
-  return (
-    <div className="flex flex-col gap-4">
-      <CoinList tone="good" title="AI picks: second look" hint="Coins Kixo AI looked at again at 5, 15 or 30 minutes and picked: the best chance of +50% before -25% within the hour" picks={data ? (data.worth ?? []) : undefined} now={now} empty="No coin passed Kixo AI's second look in the last hour. It only picks when the odds are tested to be real" />
-      <SecondLookRecord data={data} />
-      <CoinList tone="good" title="Good odds now" hint="Low crash risk and a real chance to double, still trading near or above the call" picks={data ? good.filter((g) => !(data.worth ?? []).some((w) => w.mint === g.mint)) : undefined} now={now} empty="No coin has Good odds right now. That is normal: no trade is a fine trade" />
-      <StrongNow mints={data?.strong?.map((s) => s.mint)} />
-      <p className="-mt-2 text-xs text-muted">Kixo AI can be wrong and most new memecoins go to zero. These are coins worth a closer look, not a promise. Not financial advice</p>
-      <CoinList tone="bad" title="Danger now" hint="Best to stay away from these. See what happened since the call" picks={data?.riskiest?.filter((p) => p.dump >= 0.4)} now={now} empty="No coin marked Danger in the last 30 minutes" />
-      <Calls calls={data?.calls} now={now} />
-    </div>
-  );
-}
-
 const signedPct = (v: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(1)}%`;
-
-/** The second look's honest record: what its pick line did on days the model never saw
- *  (after 1% cost each side), and how its live picks did in the last 24 hours. */
-function SecondLookRecord({ data }: { data: Overview | null }) {
-  const m = data?.model?.checkpoint;
-  const live = data?.ck_record;
-  if (!m?.pick) return null;
-  const t = m.pick.check;
-  const all = m.every_alive_coin?.check;
-  return (
-    <div className="-mt-2 flex flex-col gap-1 rounded-xl border border-border bg-surface px-4 py-3 text-xs leading-5 text-text-2">
-      <p>
-        Tested on days it never saw: its picks reached +50% before -25% <span className="font-mono text-text">{((t.win_rate ?? 0) * 100).toFixed(0)}%</span> of the time
-        {all?.win_rate != null && <> (every coin alive at that minute: <span className="font-mono">{(all.win_rate * 100).toFixed(0)}%</span>)</>}, an average of{" "}
-        <span className={`font-mono ${(t.avg_return ?? 0) >= 0 ? "text-positive" : "text-negative"}`}>{signedPct(t.avg_return ?? 0)}</span> per trade after fees, over {t.trades} trades
-      </p>
-      {live && live.picks > 0 && (
-        <p>
-          Live, last 24 hours: {live.picks} picks, {live.hit_target} reached +50%, {live.hit_stop} fell 25% first
-          {live.avg_result != null && (
-            <>
-              , average <span className={`font-mono ${live.avg_result >= 0 ? "text-positive" : "text-negative"}`}>{signedPct(live.avg_result)}</span> after fees
-            </>
-          )}
-        </p>
-      )}
-      {!m.proven && <p className="text-muted">Not yet proven to make money after fees on both test halves. Treat picks as coins to study, not to buy blindly</p>}
-    </div>
-  );
-}
-
 /** Change since the call, as a signed percent. */
 const since = (x: number | null | undefined) => (x == null ? null : (x - 1) * 100);
 const pctText = (v: number | null) => (v == null ? "—" : `${v >= 0 ? "+" : ""}${Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(1)}%`);
 const pctTone = (v: number | null) => (v == null ? "text-muted" : v >= 0 ? "text-positive" : "text-negative");
+const money = (v: number | null | undefined) => (v == null ? "—" : v >= 1e6 ? `$${(v / 1e6).toFixed(2)}M` : v >= 1e3 ? `$${(v / 1e3).toFixed(1)}K` : `$${v.toFixed(0)}`);
 
-/** The AI's picks as the same live coin cards as Sol Radar (picture, market cap,
- *  holders, trades, curve, safety, the AI chip), each with a line on what happened since
- *  the call. Only coins still live on the radar get a card, so every figure is current;
- *  the ones that left are counted, not shown half empty. */
-function CoinList({ title, hint, picks, now: _now, empty, tone }: { title: string; hint: string; picks?: Pick[]; now: number; empty: string; tone: "good" | "bad" }) {
-  void _now;
-  const feed = useRadarFeed();
+/** Tab 1: the live feed of every coin the AI judged, the second-look picks, and its record. */
+function Picks({ data }: { data: Overview | null }) {
   const now = useNow();
-  const live = (picks ?? []).map((p) => ({ p, t: feed.tokens.find((t) => t.mint === p.mint) })).filter((x): x is { p: Pick; t: NonNullable<typeof x.t> } => !!x.t);
-  const gone = (picks?.length ?? 0) - live.length;
   return (
-    <section className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className={`h-2 w-2 rounded-full ${tone === "good" ? "bg-positive" : "bg-negative"}`} aria-hidden="true" />
-          <h2 className="text-base font-medium text-text">{title}</h2>
-          {picks && <span className="font-mono text-xs text-muted">{live.length}</span>}
+    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="flex min-w-0 flex-col gap-4">
+        {(data?.worth?.length ?? 0) > 0 && <SecondLook picks={data?.worth} now={now} record={data} />}
+        <LiveFeed data={data} now={now} />
+        {(data?.worth?.length ?? 0) === 0 && <SecondLook picks={data?.worth} now={now} record={data} />}
+        <StrongNow mints={data?.strong?.map((s) => s.mint)} />
+      </div>
+      <aside className="flex flex-col gap-4">
+        <TrackRecord data={data} />
+        <Calls calls={data?.calls} now={now} />
+        <p className="text-[11px] leading-4 text-muted">Kixo AI can be wrong and most new memecoins go to zero. These are coins worth a closer look, not a promise. Not financial advice</p>
+      </aside>
+    </div>
+  );
+}
+
+type FeedFilter = "all" | "good" | "danger" | "careful";
+
+/** Every coin the AI scored in the last 30 minutes, newest first, with its word, both
+ *  chances as bars and what the price did since. */
+function LiveFeed({ data, now }: { data: Overview | null; now: number }) {
+  const [filter, setFilter] = useState<FeedFilter>("all");
+  const all = data?.latest;
+  const rows = (all ?? []).filter((p) => filter === "all" || verdict(riskOf(p)).key === filter);
+  const count = (k: FeedFilter) => (all ?? []).filter((p) => k === "all" || verdict(riskOf(p)).key === k).length;
+  return (
+    <section className="flex min-w-0 flex-col overflow-hidden rounded-2xl border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <Radar size={16} strokeWidth={1.75} className="text-emerald" />
+          <span className="text-sm font-medium text-text">Live AI feed</span>
+          <span className="flex items-center gap-1.5 text-xs text-emerald">
+            <span className="live-ring size-1.5 rounded-full bg-emerald" />
+            live
+          </span>
+          <span className="hidden text-xs text-muted sm:inline">every coin it judged, newest first</span>
         </div>
-        <p className="text-xs text-muted">{hint}</p>
+        <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Show">
+          {(
+            [
+              ["all", "All"],
+              ["good", "Good odds"],
+              ["careful", "Careful"],
+              ["danger", "Danger"],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={filter === k} onClick={() => setFilter(k)} className={`flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs transition-colors ${filter === k ? "bg-surface-3 text-text" : "text-muted hover:text-text"}`}>
+              {label}
+              <span className="font-mono text-[10px] text-muted">{count(k)}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {!all ? (
+        <p className="px-6 py-14 text-center text-sm text-muted">Loading</p>
+      ) : rows.length === 0 ? (
+        <p className="px-6 py-14 text-center text-sm text-muted">{filter === "all" ? "Waiting for coins to reach 2 minutes. The AI judges each one then" : "No coin with this word in the last 30 minutes"}</p>
+      ) : (
+        <div className="max-h-[560px] overflow-auto">
+          <table className="w-full min-w-180 text-sm whitespace-nowrap">
+            <thead className="sticky top-0 z-10 bg-surface">
+              <tr className="h-9 border-b border-border text-left text-[11px] text-muted">
+                <th className="pl-4 font-normal">Coin</th>
+                <th className="px-3 font-normal">Kixo AI says</th>
+                <th className="px-3 font-normal">Crash risk</th>
+                <th className="px-3 font-normal">2x chance</th>
+                <th className="px-3 text-right font-normal">MC</th>
+                <th className="px-3 text-right font-normal">Since call</th>
+                <th className="px-3 text-right font-normal">Peak</th>
+                <th className="pr-4" />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => {
+                const v = verdict(riskOf(p));
+                const ch = since(p.now_x);
+                const peak = since(p.peak_x);
+                return (
+                  <tr key={p.mint} className={`row-in h-12 border-b border-border last:border-0 hover:bg-surface-2 ${v.key === "good" ? "bg-positive/5" : ""}`}>
+                    <td className="pl-4">
+                      <Link href={tokenHref(p.mint)} className="flex items-center gap-2.5">
+                        <TokenLogo src={p.image} symbol={p.symbol ?? "?"} size={26} />
+                        <span className="flex flex-col leading-4">
+                          <span className="max-w-32 truncate text-text hover:text-cyan">{p.symbol || p.mint.slice(0, 6)}</span>
+                          <span className="text-[10px] text-muted">
+                            {p.launchpad ?? "new"} · {ago(now, p.at)} ago
+                          </span>
+                        </span>
+                      </Link>
+                    </td>
+                    <td className="px-3">
+                      <span className={`inline-flex h-6 items-center rounded-full border px-2.5 text-xs ${v.className}`}>{v.label}</span>
+                    </td>
+                    <td className="px-3">
+                      <Meter value={p.dump} tone={p.dump >= 0.4 ? "bg-negative" : p.dump >= 0.2 ? "bg-warning" : "bg-text-2/50"} />
+                    </td>
+                    <td className="px-3">
+                      <Meter value={p.pump} tone={p.pump >= 0.15 ? "bg-positive" : "bg-text-2/50"} />
+                    </td>
+                    <td className="px-3 text-right font-mono text-xs text-text-2">{money(p.mc_usd)}</td>
+                    <td className={`px-3 text-right font-mono text-xs ${pctTone(ch)}`}>
+                      <Tick value={ch}>{pctText(ch)}</Tick>
+                    </td>
+                    <td className={`px-3 text-right font-mono text-xs ${pctTone(peak)}`}>{pctText(peak)}</td>
+                    <td className="pr-4 text-right">
+                      <TradeLink mint={p.mint} />
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A chance as a short bar with its number. */
+function Meter({ value, tone }: { value: number; tone: string }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span className="h-1.5 w-16 overflow-hidden rounded-full bg-surface-3">
+        <span className={`grow-x block h-full rounded-full ${tone}`} style={{ width: `${Math.max(2, Math.min(100, value * 100))}%` }} />
+      </span>
+      <span className="w-9 font-mono text-xs text-text-2">{pct(value)}</span>
+    </span>
+  );
+}
+
+/** The second look: coins re-checked at 5, 15 or 30 minutes and picked, as compact cards
+ *  that stay even after the coin leaves the radar, with the reasons. */
+function SecondLook({ picks, now, record }: { picks?: Pick[]; now: number; record: Overview | null }) {
+  const m = record?.model?.checkpoint;
+  const live = record?.ck_record;
+  return (
+    <section className="rounded-2xl border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <Sparkles size={16} strokeWidth={1.75} className="text-positive" />
+          <span className="text-sm font-medium text-text">AI picks: second look</span>
+          <span className="font-mono text-xs text-muted">{picks?.length ?? 0}</span>
+        </div>
+        <span className="text-xs text-muted">re-checked at 5, 15 or 30 min: the best chance of +50% before −25%</span>
       </div>
       {!picks ? (
-        <p className="rounded-xl border border-border bg-surface px-4 py-10 text-center text-sm text-muted">Loading</p>
-      ) : live.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-6 py-10 text-center text-sm text-muted">{picks.length ? `${empty}. ${gone} earlier ${gone === 1 ? "coin has" : "coins have"} gone quiet and left the radar` : empty}</p>
+        <p className="px-6 py-10 text-center text-sm text-muted">Loading</p>
+      ) : picks.length === 0 ? (
+        <p className="px-4 py-4 text-sm text-muted">No coin passed the second look in the last hour. It only picks when the tested odds are there</p>
       ) : (
-        <>
-          <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-            {live.map(({ p, t }) => {
-              const ch = since(p.now_x);
-              const peak = since(p.peak_x);
-              return (
-                <div key={p.mint} className="coin-in flex min-w-0 flex-col">
-                  <div className="flex items-center justify-between gap-3 whitespace-nowrap rounded-t-xl border border-b-0 border-border bg-surface-2 px-3 py-1.5 font-mono text-xs">
-                    <span className="text-muted">
-                      {p.ck ? `picked at ${Math.round(p.ck / 60)}m, ${ago(now, p.at)} ago · ${Math.round((p.win ?? 0) * 100)}% chance` : `called ${ago(now, p.at)} ago`}
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <span className="text-muted">
-                        since call{" "}
-                        <Tick value={ch} className={pctTone(ch)}>
-                          {pctText(ch)}
-                        </Tick>
-                      </span>
-                      <span className="text-muted">
-                        peak <span className={pctTone(peak)}>{pctText(peak)}</span>
-                      </span>
-                    </span>
+        <div className="grid gap-px bg-border sm:grid-cols-2">
+          {picks.map((p) => {
+            const ch = since(p.now_x);
+            const peak = since(p.peak_x);
+            return (
+              <div key={p.mint} className="coin-in flex flex-col gap-3 bg-surface p-4">
+                <div className="flex items-center gap-3">
+                  <TokenLogo src={p.image} symbol={p.symbol ?? "?"} size={36} />
+                  <div className="min-w-0 flex-1">
+                    <Link href={tokenHref(p.mint)} className="block truncate text-sm text-text hover:text-cyan">
+                      {p.symbol || p.mint.slice(0, 6)}
+                    </Link>
+                    <p className="font-mono text-[11px] text-muted">
+                      picked at {Math.round((p.ck ?? 0) / 60)}m · {ago(now, p.at)} ago · {money(p.mc_usd)}
+                    </p>
                   </div>
-                  {p.why && p.why.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 border border-y-0 border-border bg-surface-2 px-3 pb-2">
-                      {p.why.slice(0, 4).map((w) => (
-                        <span key={w} className="rounded-md border border-border bg-surface px-1.5 py-0.5 text-[11px] text-text-2">
-                          {w}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                  <div className="[&>*]:rounded-t-none">
-                    <TokenCard
-                      token={t}
-                      alt={feed.markets[t.mint] ?? null}
-                      smart={feed.smart[t.mint] ?? 0}
-                      checks={newLaunchChecks(t, feed.markets[t.mint] ?? null, false, Math.floor(now / 1000))}
-                      lowerRisk={false}
-                      original={null}
-                      sameSymbol={0}
-                      xShare={null}
-                      now={now}
-                      repeated={false}
-                    />
+                  <span className="rounded-full border border-positive/40 bg-positive/10 px-2.5 py-0.5 font-mono text-xs text-positive">{Math.round((p.win ?? 0) * 100)}%</span>
+                </div>
+                <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border font-mono text-xs tabular-nums">
+                  <div className="bg-surface px-3 py-1.5">
+                    <span className="block font-sans text-[10px] text-muted">Since pick</span>
+                    <Tick value={ch} className={pctTone(ch)}>
+                      {pctText(ch)}
+                    </Tick>
+                  </div>
+                  <div className="bg-surface px-3 py-1.5">
+                    <span className="block font-sans text-[10px] text-muted">Best since</span>
+                    <span className={pctTone(peak)}>{pctText(peak)}</span>
                   </div>
                 </div>
-              );
-            })}
-          </div>
-          {gone > 0 && <p className="text-xs text-muted">{gone} more {gone === 1 ? "coin" : "coins"} from the last 30 minutes went quiet and left the radar</p>}
-        </>
+                {p.why && (
+                  <ul className="flex flex-col gap-1 text-[11px] text-text-2">
+                    {p.why.slice(1, 5).map((w) => (
+                      <li key={w} className="flex items-center gap-1.5">
+                        <Check size={11} strokeWidth={2} className="shrink-0 text-positive" />
+                        {w}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-center gap-2">
+                  <QuickBuy mint={p.mint} symbol={p.symbol ?? ""} />
+                  <TradeLink mint={p.mint} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
       )}
+      {m?.pick && (
+        <p className="border-t border-border px-4 py-2.5 text-[11px] leading-4 text-muted">
+          On days it never saw, picks reached +50% before −25% {((m.pick.check.win_rate ?? 0) * 100).toFixed(0)}% of the time (every coin: {((m.every_alive_coin?.check.win_rate ?? 0) * 100).toFixed(0)}%), {signedPct(m.pick.check.avg_return ?? 0)} a trade after fees.
+          {live && live.picks > 0 && ` Live, 24 h: ${live.picks} picks, ${live.hit_target} reached +50%, ${live.hit_stop} fell 25% first${live.avg_result != null ? `, ${signedPct(live.avg_result)} average` : ""}.`}
+          {!m.proven && " Not yet proven to make money after fees: coins to study, not to buy blindly"}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** How often the AI's words came true in the last 24 hours, against every coin. */
+function TrackRecord({ data }: { data: Overview | null }) {
+  const tr = data?.track;
+  if (!tr) return null;
+  const rows = [
+    { label: "Said Danger, it crashed", hit: tr.high_dump.dumped, base: tr.all.dumped, n: tr.high_dump.coins, tone: "bg-negative" },
+    { label: "Said low crash risk, it crashed", hit: tr.low_dump.dumped, base: tr.all.dumped, n: tr.low_dump.coins, tone: "bg-text-2" },
+    { label: "Said 2x chance 20%+, it doubled", hit: tr.high_pump.doubled, base: tr.all.doubled, n: tr.high_pump.coins, tone: "bg-positive" },
+  ];
+  return (
+    <section className="rounded-2xl border border-border bg-surface p-5">
+      <div className="flex items-baseline justify-between">
+        <h2 className="text-sm font-medium text-text">Track record</h2>
+        <span className="font-mono text-xs text-muted">24 h · {tr.all.coins.toLocaleString()} coins</span>
+      </div>
+      <ul className="mt-4 flex flex-col gap-4">
+        {rows.map((r) => (
+          <li key={r.label}>
+            <div className="flex items-baseline justify-between text-xs">
+              <span className="text-text-2">{r.label}</span>
+              <span className="font-mono text-text">{r.hit != null ? pct(r.hit) : "—"}</span>
+            </div>
+            <div className="relative mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+              <span className={`grow-x absolute inset-y-0 left-0 rounded-full ${r.tone}`} style={{ width: `${(r.hit ?? 0) * 100}%` }} />
+              {r.base != null && <span className="absolute inset-y-0 w-0.5 bg-text" style={{ left: `${r.base * 100}%` }} title="Every coin" />}
+            </div>
+            <p className="mt-1 font-mono text-[10px] text-muted">
+              every coin {r.base != null ? pct(r.base) : "—"} · {r.n.toLocaleString()} calls
+            </p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -378,7 +501,7 @@ function StrongNow({ mints }: { mints?: string[] }) {
 function Calls({ calls, now }: { calls?: Call[]; now: number }) {
   const list = (calls ?? []).filter((c) => c.dump >= 0.4 || verdict(riskOf(c)).key === "good");
   return (
-    <section className="rounded-xl border border-border bg-surface">
+    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
       <div className="border-b border-border px-4 py-3">
         <h2 className="text-sm font-medium text-text">Was the AI right?</h2>
         <p className="mt-0.5 text-xs text-muted">Its recent calls, checked one hour later</p>
@@ -386,13 +509,13 @@ function Calls({ calls, now }: { calls?: Call[]; now: number }) {
       {list.length === 0 ? (
         <p className="px-6 py-10 text-center text-sm text-muted">Calls show here one hour after the AI makes them</p>
       ) : (
-        <ul className="grid divide-y divide-border md:grid-cols-2 md:divide-y-0">
+        <ul className="flex flex-col divide-y divide-border">
           {list.map((c) => {
             const danger = c.dump >= 0.4;
             const right = danger ? c.dumped : c.doubled;
             const happened = danger ? `it fell ${Math.round((1 - c.low_x) * 100)}%` : `it rose ${Math.max(0, Math.round((c.high_x - 1) * 100))}%`;
             return (
-              <li key={`${c.mint}${c.at}`} className="flex h-14 items-center gap-3 px-4 md:border-b md:border-border">
+              <li key={`${c.mint}${c.at}`} className="flex h-12 items-center gap-3 px-4">
                 <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${right ? "bg-positive/15 text-positive" : "bg-surface-3 text-muted"}`}>
                   {right ? <Check size={14} strokeWidth={1.5} aria-label="Right" /> : <X size={14} strokeWidth={1.5} aria-label="Not this time" />}
                 </span>

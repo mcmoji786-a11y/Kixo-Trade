@@ -59,6 +59,8 @@ pub struct Risk {
 
 /// The model's horizon: an outcome is known one hour after the score (train_rug.py).
 const HORIZON: i64 = 3600;
+/** Coins in the AI page's live feed (the newest scored in the last 30 minutes). */
+const LATEST_N: usize = 60;
 /// Outcomes kept for the track record.
 const TRACK_SECS: i64 = 48 * 3600;
 
@@ -542,7 +544,7 @@ pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
             "at": r.at,
         })
     };
-    let (riskiest, best) = {
+    let (riskiest, best, latest) = {
         let board = ctx.app.board.lock().expect("board lock");
         let mut by_dump: Vec<&(String, Risk)> = recent.iter().filter(|(_, r)| r.dump >= 0.2).collect();
         by_dump.sort_by(|a, b| b.1.dump.total_cmp(&a.1.dump));
@@ -550,9 +552,13 @@ pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
         let polite = |m: &str| board.tokens.get(m).map_or(true, |t| !crate::ai_chat::crude(&t.token.symbol, &t.token.name));
         let mut by_pump: Vec<&(String, Risk)> = recent.iter().filter(|(m, r)| r.dump < 0.2 && alive(r) && polite(m)).collect();
         by_pump.sort_by(|a, b| b.1.pump.total_cmp(&a.1.pump));
+        // Every coin the AI scored in the last 30 minutes, newest first: the live feed on
+        // the AI page, so it shows the AI at work and not only its few strongest calls.
+        let latest = recent.iter().filter(|(m, _)| polite(m)).take(LATEST_N).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>();
         (
-            by_dump.iter().take(8).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>(),
-            by_pump.iter().take(8).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>(),
+            by_dump.iter().take(12).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>(),
+            by_pump.iter().take(12).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>(),
+            latest,
         )
     };
     // The AI's second look (ai_ck.rs): coins it picked at 5, 15 or 30 minutes, with the
@@ -599,6 +605,7 @@ pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
         "waiting": waiting,
         "riskiest": riskiest,
         "best": best,
+        "latest": latest,
         "track": track,
         "calls": calls,
         "model": model.map(|m| json!({ "trained": m["trained"], "coins": m["coins"], "targets": m["targets"], "backtest": m["backtest"], "strategy": m["strategy"], "checkpoint": m["checkpoint"] })),
