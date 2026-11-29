@@ -50,7 +50,7 @@ const RULES = [
   "Holds a coin 1+ minute on average",
   "Under 12 trades a coin, 30 coins an hour",
   "Holds 10 or fewer coins at once",
-  "Traded in the last hour",
+  "Traded in the last day",
   "0.5+ SOL in the wallet now",
   "Human speed on chain",
   "Clone wallets merged",

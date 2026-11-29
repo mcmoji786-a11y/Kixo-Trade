@@ -198,8 +198,9 @@ const SMART_MAX_TRADES_PER_COIN: f64 = 12.0;
 const SMART_MAX_COINS_PER_HOUR: f64 = 30.0;
 /// Live coins a wallet has touched (bought, held or sold); bots touch dozens.
 const SMART_MAX_LIVE_TOUCHED: usize = 25;
-/// Listed only while active: a trade in the last hour.
-pub const SMART_ACTIVE_SECS: i64 = 3_600;
+/// Listed while active: a trade in the last day. An hour dropped good wallets whenever the
+/// live stream ran thin (a backup node sees fewer trades); the page marks who traded just now.
+pub const SMART_ACTIVE_SECS: i64 = 86_400;
 /// Records older than this are forgotten.
 const SMART_KEEP_SECS: i64 = 7 * 86_400;
 const MAX_WALLETS: usize = 300_000;

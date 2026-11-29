@@ -2499,7 +2499,17 @@ fn load_smart() -> devs::SmartMoney {
 
 fn save_smart(state: &AppState) {
     let json = {
+        // Results still in live books are saved too: a restart clears the live books, and
+        // without this every wallet's latest coins (the ones that keep it listed) were lost.
+        // Folding a coin replaces its earlier result, so nothing counts twice.
+        let live: Vec<(String, Vec<book::Position>)> = {
+            let books = state.books.lock().expect("books lock");
+            books.all_positions().map(|(m, ps)| (m.to_string(), ps.into_iter().cloned().collect())).collect()
+        };
         let mut smart = state.smart.lock().expect("smart lock");
+        for (m, ps) in &live {
+            smart.fold(m, ps.iter());
+        }
         smart.prune(now_unix());
         serde_json::to_vec(&*smart)
     };
