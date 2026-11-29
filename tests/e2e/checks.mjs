@@ -153,6 +153,106 @@ export const groups = {
     check("delete own post", r[0] === 200 && (await B(`/posts/${post?.id}`))[0] === 404);
   },
 
+  /* Security: every admin route closed without the key, user routes closed without a
+     login, one user never reaching another's chats, posts, orders or tickets, odd
+     handles and filters never reaching the database as code, unsafe links and outside
+     pictures refused, outside sites not allowed by CORS, and secrets never served. */
+  async security() {
+    const { env } = await import("./lib.mjs");
+    const SB_URL = env.SUPABASE_URL;
+    const fs = await import("node:fs");
+    const main = fs.readFileSync(new URL("../../services/gateway/src/main.rs", import.meta.url), "utf8");
+    const token = env.ADMIN_TOKEN;
+    const reset = () => (token ? fetch(`${GW}/admin/live`, { headers: { "x-admin-token": token } }) : null);
+
+    // 1. Admin routes: none answers without the key (the key check, then the lockout guard).
+    const routes = [...main.matchAll(/\.route\("(\/admin\/[^"]+)",\s*([^)]*\))/g)].map((m) => ({ path: m[1].replace(/\{[^}]+\}/g, "1"), methods: [...m[2].matchAll(/\b(get|post|put|delete|patch)\b/g)].map((x) => x[1].toUpperCase()) }));
+    let open = [];
+    let tried = 0;
+    for (const r of routes) {
+      for (const method of [...new Set(r.methods.length ? r.methods : ["GET"])]) {
+        const res = await fetch(`${GW}${r.path}`, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : "{}" });
+        if (res.status < 400 || res.status >= 500) open.push(`${method} ${r.path} ${res.status}`);
+        if (++tried % 3 === 0) await reset();
+      }
+    }
+    await reset();
+    check(`admin: all ${tried} admin calls refuse without the key`, open.length === 0 && tried > 20, open.join(", "));
+
+    // 2. User routes need a login.
+    const userRoutes = [["GET", "/social/me"], ["GET", "/dm"], ["GET", "/dm/unread"], ["GET", "/demo/account"], ["GET", "/account/settings"], ["GET", "/notes"], ["GET", "/social/me/insights"], ["POST", "/posts"], ["POST", "/stories"], ["POST", "/callouts"], ["POST", "/demo/order"], ["GET", "/kixo-wallet"], ["GET", "/trade/history"], ["POST", "/posts/seen"]];
+    open = [];
+    for (const [method, path] of userRoutes) {
+      // A well-formed body, so the login check (not the body's shape) answers.
+      const body = { body: "x", mint: BONK, note: "x", side: "buy", usd: 5, ids: [1] };
+      const res = await fetch(`${GW}${path}`, { method, headers: { "content-type": "application/json" }, body: method === "GET" ? undefined : JSON.stringify(body) });
+      if (res.status !== 401 && res.status !== 403) open.push(`${method} ${path} ${res.status}`);
+    }
+    check("user calls refuse without a login", open.length === 0, open.join(", "));
+    const forged = await fetch(`${GW}/social/me`, { headers: { authorization: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.forged" } });
+    check("a forged login token is refused", forged.status === 401 || forged.status === 403, forged.status);
+
+    // 3. One user never reaches another's things.
+    const [A, B, C] = [await tempUser("seca"), await tempUser("secb"), await tempUser("secc")];
+    for (const u of [A, B, C]) await u("/social/me");
+    const hb = json((await B("/social/me"))[1])?.profile?.handle;
+    const chat = json((await A(`/dm/to/${hb}`, "POST"))[1])?.id;
+    const msg = chat ? json((await A(`/dm/${chat}`, "POST", { body: "private" }))[1]) : null;
+    if (chat) {
+      check("another user cannot read a chat", (await C(`/dm/${chat}`))[0] === 404);
+      check("another user cannot write in a chat", (await C(`/dm/${chat}`, "POST", { body: "x" }))[0] === 404);
+      check("another user cannot unsend a message", [403, 404].includes((await C(`/dm/m/${msg?.id}`, "DELETE"))[0]));
+      check("another user cannot delete a chat", (await C(`/dm/${chat}`, "DELETE"))[0] === 404);
+    } else skip("chat isolation", "chat not set up");
+    const post = json((await A("/posts", "POST", { body: "mine" }))[1]);
+    if (post?.id) {
+      check("another user cannot delete a post", (await C(`/posts/${post.id}`, "DELETE"))[0] === 404 && (await C(`/posts/${post.id}`))[0] === 200);
+    }
+    const order = json((await A("/demo/orders", "POST", { mint: BONK, kind: "limit_buy", price_usd: 1e-12, usd: 5 }))[1]);
+    if (order?.id) check("another user cannot cancel an order", (await C(`/demo/orders/${order.id}/cancel`, "POST"))[0] >= 400 && (await A("/demo/orders"))[1].includes(String(order.id)));
+    const ticket = json((await A("/support/tickets", "POST", { category: "other", subject: "Security check", body: "A test ticket from the security checks", channel: "ticket" }))[1]);
+    const tid = ticket?.id ?? ticket?.ticket?.id;
+    if (tid) check("another user cannot read a support ticket", [403, 404].includes((await C(`/support/tickets/${tid}`))[0]));
+
+    // 4. Odd handles and filters stay text: no server errors, nothing extra returned.
+    const probes = ["/social/u/a,b", "/social/u/x)or(1=1", "/social/u/%2A", "/posts/u/a*b", "/callouts/u/x%26select%3D*", "/social/handle/%25%27", "/social/traders?q=*)(or", "/posts?tab=latest&before=1);drop", "/stories?handle=x,y", "/token/'or'1'='1/wallets", "/callouts/coin/abc'--"];
+    open = [];
+    for (const p of probes) {
+      const res = await B(p);
+      if (res[0] >= 500 || /user_id|service_role|stack|panicked/i.test(res[1])) open.push(`${p} ${res[0]}`);
+    }
+    check("odd handles and filters never reach the database as code", open.length === 0, open.join(", "));
+
+    // 5. Unsafe links and other people's pictures are refused.
+    const hA = json((await A("/social/me"))[1])?.profile?.handle;
+    let r = await A("/social/me", "PUT", { handle: hA, display_name: "x", bio: "", public: true, website: "javascript:alert(1)" });
+    check("a javascript: website is refused", r[0] === 400 || r[0] === 503, r[1]);
+    r = await A("/social/me", "PUT", { handle: hA, display_name: "x", bio: "", public: true, avatar_url: "https://evil.example/a.png" });
+    check("a picture from outside Kixo is refused", r[0] === 400, r[1]);
+    const bId = json((await B("/account/me"))[1])?.id;
+    if (SB_URL && bId) {
+      r = await A("/posts", "POST", { body: "x", image_url: `${SB_URL}/storage/v1/object/public/profile-media/${bId}/post-1.webp` });
+      check("another user's picture cannot be used", r[0] === 400, r[1]);
+    }
+    r = await A("/posts", "POST", { body: "a".repeat(5 * 1024 * 1024) });
+    check("a huge body is refused", r[0] === 413 || r[0] === 400, r[0]);
+
+    // 6. CORS, secrets and headers.
+    const cors = await fetch(`${GW}/social/me`, { method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
+    check("outside sites are not allowed by CORS", cors.headers.get("access-control-allow-origin") !== "https://evil.example" && cors.headers.get("access-control-allow-origin") !== "*");
+    for (const p of ["/.env", "/.env.local", "/.git/config", "/../.env"]) {
+      const res = await fetch(`http://localhost:3000${p}`);
+      check(`website does not serve ${p}`, res.status === 404 || res.status === 400, res.status);
+    }
+    const g = await fetch(`${GW}/.env`);
+    check("gateway does not serve .env", g.status === 404, g.status);
+    const page = await fetch("http://localhost:3000/");
+    const hd = (k) => page.headers.get(k) ?? "";
+    check("website security headers", /DENY/i.test(hd("x-frame-options")) && /nosniff/.test(hd("x-content-type-options")) && /frame-ancestors/.test(hd("content-security-policy")) && !!hd("strict-transport-security"), [...page.headers.keys()].join(","));
+    const html = await page.text();
+    check("no secret keys in the website", !/service_role|SUPABASE_SERVICE|ADMIN_TOKEN|sk_live|-----BEGIN/i.test(html));
+  },
+
   async adminControl() {
     const { env } = await import("./lib.mjs");
     const token = env.ADMIN_TOKEN;
