@@ -14,6 +14,9 @@ export type Scalp = {
   up20_2m: number;
   up50_5m: number;
   down15_2m: number;
+  /** The next 10 minutes: up 30%, and a fall to half (a rug). Missing before their first training. */
+  up30_10m?: number;
+  down50_10m?: number;
   /** The tested line: at or above it, a scalp is worth taking (null before training). */
   line: number | null;
   proven: boolean;

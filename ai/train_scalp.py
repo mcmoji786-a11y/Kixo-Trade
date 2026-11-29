@@ -33,7 +33,7 @@ from train_rug import OUT, compact, day_folders, day_start, read_kind  # noqa: E
 STEP = 15
 FIRST = 20
 LAST = 1800
-AFTER = 300
+AFTER = 600
 ALIVE = 30
 MAX_PER_COIN = 80
 SNIPE_S = 3

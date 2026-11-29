@@ -173,10 +173,12 @@ def load_scalp_models():
     try:
         from scalp import TARGETS as SCALP_TARGETS
 
-        stamp = max(os.path.getmtime(f"{MODELS}/scalp_{t}_latest.txt") for t in SCALP_TARGETS)
+        # Targets added later have no model until the next training: the others still load.
+        have = [t for t in SCALP_TARGETS if os.path.exists(f"{MODELS}/scalp_{t}_latest.txt")]
+        stamp = max(os.path.getmtime(f"{MODELS}/scalp_{t}_latest.txt") for t in have)
         if stamp <= scalp_loaded_at or time.time() - stamp < 10:
             return
-        fresh = {t: lgb.Booster(model_file=f"{MODELS}/scalp_{t}_latest.txt") for t in SCALP_TARGETS}
+        fresh = {t: lgb.Booster(model_file=f"{MODELS}/scalp_{t}_latest.txt") for t in have}
         try:
             rep_ = json.load(open(f"{MODELS}/scalp_report_latest.json"))
         except (OSError, ValueError):

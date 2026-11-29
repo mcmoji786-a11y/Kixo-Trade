@@ -75,10 +75,10 @@ def features(ts, price, sol, buy, wallet, dev, sniper, bundler, now, age_s, mc_s
 
 
 def outcome(later_ts, later_price, now, p):
-    """What followed a moment: the best and worst move within 1, 2 and 5 minutes, and the
+    """What followed a moment: the best and worst move within 1, 2, 5 and 10 minutes, and the
     scalp trade's result (TP first, SL first, or the price at 2 minutes), after costs."""
     o = {}
-    for secs, tag in ((60, "1m"), (120, "2m"), (300, "5m")):
+    for secs, tag in ((60, "1m"), (120, "2m"), (300, "5m"), (600, "10m")):
         m = later_ts <= now + secs
         seg = later_price[m]
         o[f"hi_{tag}"] = float(seg.max() / p) if len(seg) else 1.0
@@ -101,7 +101,10 @@ def outcome(later_ts, later_price, now, p):
     o["up20_2m"] = int(o["hi_2m"] >= 1.20)
     o["up50_5m"] = int(o["hi_5m"] >= 1.50)
     o["down15_2m"] = int(o["lo_2m"] <= 0.85)
+    # The next 10 minutes: a real move up, and a rug-like fall to half.
+    o["up30_10m"] = int(o["hi_10m"] >= 1.30)
+    o["down50_10m"] = int(o["lo_10m"] <= 0.50)
     return o
 
 
-TARGETS = ["scalp_win", "up10_1m", "up20_2m", "up50_5m", "down15_2m"]
+TARGETS = ["scalp_win", "up10_1m", "up20_2m", "up50_5m", "down15_2m", "up30_10m", "down50_10m"]
