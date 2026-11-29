@@ -223,6 +223,23 @@ body {
   transform-origin: bottom;
 }
 
+/* Someone is typing: three dots rise in turn. */
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.5;
+  }
+  30% {
+    transform: translateY(-3px);
+    opacity: 1;
+  }
+}
+.typing-dot {
+  animation: typing-dot 1.1s ease-in-out infinite;
+}
+
 /* A like: the heart grows a little and settles. */
 @keyframes pop {
   40% {

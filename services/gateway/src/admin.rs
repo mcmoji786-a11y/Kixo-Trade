@@ -224,6 +224,8 @@ pub struct FeatureFlags {
     pub profile_setup: bool,
     /// Posts and stories in Community: For You, replies, reposts, likes (posts.rs).
     pub posts: bool,
+    /// Chat between traders: messages, requests, blocking (messages.rs).
+    pub messages: bool,
 }
 
 impl Default for FeatureFlags {
@@ -295,6 +297,7 @@ impl Default for FeatureFlags {
             callouts: true,
             profile_setup: true,
             posts: true,
+            messages: true,
         }
     }
 }
@@ -487,6 +490,11 @@ impl AdminState {
 
     pub fn x_tracker(&self) -> bool {
         self.features.lock().expect("features lock").x_tracker
+    }
+
+    pub fn messages(&self) -> bool {
+        let f = self.features.lock().expect("features lock");
+        f.social && f.messages
     }
 
     pub fn posts(&self) -> bool {

@@ -153,6 +153,44 @@ export const groups = {
     check("delete own post", r[0] === 200 && (await B(`/posts/${post?.id}`))[0] === 404);
   },
 
+  async messages() {
+    const [A, B, C] = [await tempUser("dma"), await tempUser("dmb"), await tempUser("dmc")];
+    let r = await A("/dm/unread");
+    if (notSetUp(r[1])) return skip("messages", "run supabase/migrations/0026_messages.sql");
+    for (const u of [A, B, C]) await u("/social/me");
+    const hb = json((await B("/social/me"))[1])?.profile?.handle;
+    const ha = json((await A("/social/me"))[1])?.profile?.handle;
+    r = await A(`/dm/to/${hb}`, "POST");
+    const id = json(r[1])?.id;
+    check("a chat starts", r[0] === 200 && !!id, r[1]);
+    r = await A(`/dm/${id}`, "POST", { body: `gm, look at ${BONK}` });
+    const m1 = json(r[1]);
+    check("a message is sent, with its coin card", r[0] === 200 && m1?.mine === true && m1?.coin?.mint === BONK, r[1]);
+    r = await B("/dm?box=requests");
+    check("it waits in the receiver's requests", r[0] === 200 && json(r[1])?.items?.some((c) => c.id === id && c.request), r[1]);
+    r = await B("/dm/unread");
+    check("requests are counted", json(r[1])?.requests === 1, r[1]);
+    r = await B(`/dm/${id}`, "POST", { body: "gm", reply_to: m1?.id });
+    check("answering a request accepts it", r[0] === 200 && json(r[1])?.reply?.id === m1?.id, r[1]);
+    r = await B("/dm?box=inbox");
+    check("then it is a normal chat", json(r[1])?.items?.some((c) => c.id === id && !c.request), r[1]);
+    r = await B(`/dm/m/${m1?.id}/heart`, "POST", { on: true });
+    check("heart their message", r[0] === 200);
+    r = await A(`/dm/${id}`);
+    const t = json(r[1]);
+    check("thread: messages, heart and seen", r[0] === 200 && t?.messages?.length === 2 && t?.messages?.[0]?.hearted === true && t?.conversation?.seen_at > 0, r[1]);
+    r = await A(`/dm/m/${m1?.id}`, "DELETE");
+    check("unsend", r[0] === 200 && json((await B(`/dm/${id}`))[1])?.messages?.[0]?.unsent === true);
+    await B("/dm/settings", "PUT", { dm_from: "nobody" });
+    r = await C(`/dm/to/${hb}`, "POST");
+    check("nobody: new chats are refused", r[0] === 403, r[1]);
+    r = await A(`/dm/${id}`, "POST", { body: "still here" });
+    check("an accepted chat goes on", r[0] === 200, r[1]);
+    await B(`/block/${ha}`, "POST");
+    r = await A(`/dm/${id}`, "POST", { body: "hello?" });
+    check("blocked: messages are refused", r[0] === 403, r[1]);
+  },
+
   async alerts() {
     const A = await tempUser("al");
     let r = await A("/alerts/me");

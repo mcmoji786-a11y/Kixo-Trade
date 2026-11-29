@@ -29,6 +29,7 @@ mod notes;
 mod social;
 mod callouts;
 mod posts;
+mod messages;
 mod support;
 mod jupiter;
 mod metadata;
@@ -560,6 +561,19 @@ async fn main() -> Result<()> {
         .route("/stories", get(posts::stories).post(posts::story_create))
         .route("/stories/{id}", axum::routing::delete(posts::story_delete))
         .route("/stories/{id}/seen", axum::routing::post(posts::story_seen))
+        .route("/dm", get(messages::inbox))
+        .route("/dm/unread", get(messages::unread))
+        .route("/dm/settings", get(messages::settings).put(messages::save_settings))
+        .route("/dm/can/{handle}", get(messages::can))
+        .route("/dm/to/{handle}", axum::routing::post(messages::open))
+        .route("/dm/{id}", get(messages::thread).post(messages::send).delete(messages::clear))
+        .route("/dm/{id}/accept", axum::routing::post(messages::accept))
+        .route("/dm/{id}/typing", axum::routing::post(messages::set_typing))
+        .route("/dm/m/{id}", axum::routing::delete(messages::unsend))
+        .route("/dm/m/{id}/heart", axum::routing::post(messages::heart))
+        .route("/dm/m/{id}/report", axum::routing::post(messages::report))
+        .route("/block/{handle}", axum::routing::post(messages::block).delete(messages::unblock))
+        .route("/admin/dm/reports", get(messages::admin_reports))
         .with_state(call_ctx);
 
     let limits_routes: Router<Arc<AppState>> = Router::new()

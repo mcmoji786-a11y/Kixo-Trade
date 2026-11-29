@@ -1,6 +1,7 @@
 "use client";
 
 import { KixoMark } from "@/components/brand";
+import { useUnreadDm } from "@/lib/messages";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { NAV_GROUPS } from "@/lib/nav";
@@ -14,6 +15,8 @@ export function NavList({ onNavigate, rail = false }: { onNavigate?: () => void;
   const label = rail ? "opacity-0 transition-opacity duration-150 group-hover/side:opacity-100 group-has-[:focus-visible]/side:opacity-100" : "";
   const pathname = usePathname();
   const unread = useSupportUnread();
+  const dm = useUnreadDm();
+  const dmCount = dm.chats + dm.requests;
   const news = useNews(false);
   return (
     <nav className="flex flex-col gap-2.5 px-1.5 py-2" aria-label="Main">
@@ -55,12 +58,14 @@ export function NavList({ onNavigate, rail = false }: { onNavigate?: () => void;
                     {active && <span className="absolute top-1 bottom-1 left-0 w-0.5 rounded-full bg-emerald" aria-hidden="true" />}
                     {/* New support replies: a count on Support (a dot on the collapsed rail). */}
                     {item.slug === "support" && unread > 0 && rail && <span className="absolute top-1.5 left-7 h-1.5 w-1.5 rounded-full bg-emerald group-hover/side:hidden" aria-label={`${unread} new replies`} />}
+                    {item.slug === "messages" && dmCount > 0 && rail && <span className="absolute top-1.5 left-7 h-1.5 w-1.5 rounded-full bg-emerald group-hover/side:hidden" aria-label={`${dmCount} new chats`} />}
                     <Icon size={18} strokeWidth={1.5} className={`shrink-0 ${active ? "text-emerald" : item.live ? "text-text-2" : "text-muted/70"}`} />
                     <span className={`flex min-w-0 flex-1 items-center gap-2 ${label}`}>
                       <>
                         <span className="flex-1 truncate">{item.label}</span>
                         {panel && news.unread > 0 && !news.open && <span className="rounded-full bg-surface-3 px-1.5 font-mono text-[10px] leading-4 text-text-2" aria-label={`${news.unread} new stories`}>{news.unread > 99 ? "99+" : news.unread}</span>}
                         {item.slug === "support" && unread > 0 && <span className="rounded-full bg-emerald px-1.5 font-mono text-[10px] leading-4 text-bg" aria-label={`${unread} new replies`}>{unread}</span>}
+                        {item.slug === "messages" && dmCount > 0 && <span className="rounded-full bg-emerald px-1.5 font-mono text-[10px] leading-4 text-bg" aria-label={`${dmCount} new chats`}>{dmCount > 99 ? "99+" : dmCount}</span>}
                         {/* Built sections need no badge; only the ones still coming say so. */}
                         {!item.live && <span className="rounded border border-border px-1.5 py-px text-[10px] leading-4 text-muted">Soon</span>}
                       </>

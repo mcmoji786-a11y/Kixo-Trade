@@ -24,6 +24,7 @@ import { RankChip } from "./posts/post-card";
 import { CallCard, CallTable } from "@/components/callouts/call-card";
 import { RecordCard } from "@/components/callouts/callouts-board";
 import { UserPosts } from "./posts/posts-feed";
+import { MessageButton } from "@/components/messages/message-button";
 import { StoryViewer, useStories } from "./posts/stories";
 
 type ProfileTab = "posts" | "replies" | "overview" | "calls" | "positions" | "history";
@@ -123,6 +124,7 @@ export function TraderView() {
                 </button>
               ) : (
                 <>
+                  <MessageButton handle={p.handle} />
                   <CopyTrader handle={p.handle} />
                   <FollowButton handle={p.handle} initial={t.i_follow} onChange={(on) => setT({ ...t, i_follow: on, followers: t.followers + (on ? 1 : -1) })} />
                 </>

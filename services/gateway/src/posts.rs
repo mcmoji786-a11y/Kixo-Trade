@@ -48,7 +48,7 @@ fn ts(v: &Value) -> i64 {
     v.as_str().map(crate::ops::parse_ts).unwrap_or(0)
 }
 
-fn is_mint(s: &str) -> bool {
+pub(crate) fn is_mint(s: &str) -> bool {
     (32..=44).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() && !b"0OIl".contains(&b))
 }
 
@@ -59,7 +59,7 @@ fn pace() -> &'static Mutex<HashMap<String, VecDeque<i64>>> {
 }
 
 /// Whether `user` may post now under `per_minute` and `per_hour`; records the post if so.
-fn take_slot(key: &str, per_minute: usize, per_hour: usize, window_hour: i64) -> Result<(), ApiErr> {
+pub(crate) fn take_slot(key: &str, per_minute: usize, per_hour: usize, window_hour: i64) -> Result<(), ApiErr> {
     let t = now();
     let mut m = pace().lock().expect("pace lock");
     let q = m.entry(key.to_string()).or_default();
@@ -77,11 +77,11 @@ fn take_slot(key: &str, per_minute: usize, per_hour: usize, window_hour: i64) ->
 }
 
 /// Links in a text: http(s) addresses and bare domains with a path.
-fn link_count(s: &str) -> usize {
+pub(crate) fn link_count(s: &str) -> usize {
     s.split_whitespace().filter(|w| w.starts_with("http://") || w.starts_with("https://") || w.starts_with("www.") || w.contains(".com/") || w.contains(".io/") || w.contains(".xyz/")).count()
 }
 
-fn clean(s: &str, max: usize) -> String {
+pub(crate) fn clean(s: &str, max: usize) -> String {
     let t: String = s.chars().filter(|c| !c.is_control() || *c == '\n').collect();
     // At most two blank lines in a row, trimmed, cut to `max` characters.
     let mut out = String::new();
@@ -105,7 +105,7 @@ fn clean(s: &str, max: usize) -> String {
 
 /// The coin a post is about: a contract address in it, or a $SYMBOL Kixo knows (the
 /// biggest coin with that symbol).
-fn coin_in(c: &CallCtx, body: &str) -> Option<String> {
+pub(crate) fn coin_in(c: &CallCtx, body: &str) -> Option<String> {
     if let Some(m) = body.split(|ch: char| !ch.is_ascii_alphanumeric()).find(|w| is_mint(w)) {
         return Some(m.to_string());
     }
@@ -131,7 +131,7 @@ fn coin_in(c: &CallCtx, body: &str) -> Option<String> {
 
 /// A coin as a card: symbol, picture and market cap now, with the 1 hour change when the
 /// market board has it.
-fn coin_card(c: &CallCtx, mint: &str) -> Value {
+pub(crate) fn coin_card(c: &CallCtx, mint: &str) -> Value {
     let change = c.app.board.lock().expect("board lock").markets.get(mint).and_then(|m| m.change_1h_pct);
     json!({
         "mint": mint,
@@ -195,7 +195,7 @@ fn id_list(ids: impl IntoIterator<Item = i64>) -> String {
 
 /// Rows of `posts` as the site shows them: author (with caller rank), coin card, call,
 /// the reposted or quoted post (one level), counts, and what the viewer did.
-async fn hydrate(c: &CallCtx, rows: Vec<Value>, me: Option<&str>) -> Vec<Value> {
+pub(crate) async fn hydrate(c: &CallCtx, rows: Vec<Value>, me: Option<&str>) -> Vec<Value> {
     if rows.is_empty() {
         return Vec::new();
     }

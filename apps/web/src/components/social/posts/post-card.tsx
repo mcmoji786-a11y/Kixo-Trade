@@ -6,8 +6,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, ExternalLink, Flag, Heart, Link2, MessageCircle, MoreHorizontal, PenLine, Repeat2, Share, Trash2, UserRound } from "lucide-react";
+import { Copy, ExternalLink, Flag, Heart, Link2, MessageCircle, MoreHorizontal, PenLine, Repeat2, Send, Share, Trash2, UserRound } from "lucide-react";
 import { ConfirmDialog, MenuItem, MenuLine, Popover, ReportDialog } from "./menu";
+import { ShareToChat } from "@/components/messages/share-dialog";
+import { useFeatures } from "@/lib/features";
 import { useAccount, openLogin } from "@/lib/account";
 import { ago, deletePost, likePost, reportPost, undoRepost, createPost, type CoinCard, type Post, type CallerRank } from "@/lib/posts";
 import { usd } from "@/lib/gateway";
@@ -215,7 +217,8 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
   const menu = open?.kind ?? null;
   const setMenu = (k: null) => setOpen(k);
   const toggle = (kind: "repost" | "more") => (e: React.MouseEvent<HTMLButtonElement>) => setOpen(open?.kind === kind ? null : { kind, at: e.currentTarget });
-  const [dialog, setDialog] = useState<null | "delete" | "report">(null);
+  const [dialog, setDialog] = useState<null | "delete" | "report" | "share">(null);
+  const chatOn = useFeatures().messages;
   const need = () => {
     if (signedIn) return true;
     openLogin("/community");
@@ -314,6 +317,7 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
         <Popover anchor={open?.at ?? null} onClose={() => setMenu(null)} align="right" label="More">
           <MenuItem icon={<ExternalLink size={17} strokeWidth={1.75} />} label="Open post" hint="The post with all its replies" onClick={() => (setMenu(null), router.push(`/post/${post.id}`))} />
           <MenuItem icon={<Link2 size={17} strokeWidth={1.75} />} label="Copy link" onClick={() => void copy(link, "Link copied")} />
+          {chatOn && <MenuItem icon={<Send size={17} strokeWidth={1.75} />} label="Send in a message" hint="Share it in a chat" onClick={() => (setMenu(null), need() && setDialog("share"))} />}
           {post.coin && <MenuItem icon={<Copy size={17} strokeWidth={1.75} />} label={`Copy ${post.coin.symbol} address`} onClick={() => void copy(post.coin!.mint, "Coin address copied")} />}
           {!post.own && <MenuItem icon={<UserRound size={17} strokeWidth={1.75} />} label={`View @${post.author.handle}`} hint="Their profile, posts and calls" onClick={() => (setMenu(null), router.push(`/u/${post.author.handle}`))} />}
           <MenuLine />
@@ -341,6 +345,7 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
           }}
         />
       )}
+      {dialog === "share" && <ShareToChat postId={post.id} onClose={() => setDialog(null)} />}
       {dialog === "report" && (
         <ReportDialog
           onClose={() => setDialog(null)}

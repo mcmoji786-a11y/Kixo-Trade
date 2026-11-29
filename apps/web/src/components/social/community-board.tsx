@@ -8,18 +8,19 @@
    posts.rs). */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Activity, ArrowRight, Clock3, Globe2, Megaphone, MessagesSquare, PenSquare, Trophy, UserCheck, UserRound, Users, Copy as CopyIcon } from "lucide-react";
+import { MessageCircle, Activity, ArrowRight, ChevronRight, Clock3, Globe2, Medal, Megaphone, MessagesSquare, PenSquare, Trophy, UserCheck, UserRound, Users, Copy as CopyIcon } from "lucide-react";
 import { useAccount, openLogin } from "@/lib/account";
 import { useFeatures } from "@/lib/features";
 import { getFeed, getLeaders, getMe, getTrader, getTraders, money, PROFILE_EVENT, type Leader, type SocialTrade, type TraderProfile, type TraderRow, type TraderStats } from "@/lib/social";
 import { getFeed as getCalls, getLeaders as getCallLeaders, getMine, rankOf, type Callout, type CallerRecord, type Leader as CallLeader } from "@/lib/callouts";
 import { FollowButton, TradeLine, TraderAvatar } from "./social-bits";
-import { GenBanner } from "./gen-art";
-import { EditProfileDialog, ProfileLinks } from "./profile-links";
-import { FollowCounts, TradersTab } from "./people";
+
+import { EditProfileDialog } from "./profile-links";
+import { TradersTab } from "./people";
 import { ChainTrades } from "./chain-trades";
 import { CallCard } from "@/components/callouts/call-card";
 import { PostsFeed } from "./posts/posts-feed";
+import { useUnreadDm } from "@/lib/messages";
 import { RankChip } from "./posts/post-card";
 
 type Me = { profile: TraderProfile | null; followers: number; following: number; following_handles: string[] };
@@ -66,6 +67,8 @@ export function CommunityBoard() {
   const [tab, setTab] = useState<Tab | null>(null);
   const postsOn = useFeatures().posts;
   const calloutsOn = useFeatures().callouts;
+  const chatOn = useFeatures().messages;
+  const dm = useUnreadDm();
   const mine = useMine(me?.profile?.handle);
 
   const loadMe = useCallback(() => {
@@ -84,6 +87,23 @@ export function CommunityBoard() {
   const postTab = tab === "foryou" || tab === "following" || tab === "latest";
   const shown: Tab = (postTab && !postsOn) || (tab === "calls" && !calloutsOn) ? "traders" : (tab ?? (postsOn ? "foryou" : me && me.following > 0 ? "feed" : "traders"));
   const following = new Set(me?.following_handles ?? []);
+  const pickTab = (k: Tab) => (k === "following" && !signedIn ? openLogin("/community") : (setTab(k), window.scrollTo({ top: 0, behavior: "smooth" })));
+  const handle = me?.profile?.handle;
+  const navItems: NavItem[] = [
+    ...(postsOn
+      ? [
+          { label: "For you", Icon: MessagesSquare, tab: "foryou" as Tab },
+          { label: "Following", Icon: UserCheck, tab: "following" as Tab },
+        ]
+      : []),
+    ...(chatOn && signedIn ? [{ label: "Messages", Icon: MessageCircle, href: "/messages", badge: dm.chats + dm.requests }] : []),
+    ...(calloutsOn ? [{ label: "Callouts", Icon: Megaphone, tab: "calls" as Tab }] : []),
+    { label: "Leaderboard", Icon: Trophy, tab: "leaders" },
+    { label: "Traders", Icon: Users, tab: "traders" },
+    ...(handle ? [{ label: "Profile", Icon: UserRound, href: `/u/${handle}` }] : []),
+    { label: "Competition", Icon: Medal, href: "/competition" },
+    { label: "Copy trading", Icon: CopyIcon, href: "/smart-money" },
+  ];
   const write = () => {
     if (!signedIn) return openLogin("/community");
     setTab("foryou");
@@ -115,16 +135,16 @@ export function CommunityBoard() {
       {me?.profile && editing && <EditProfileDialog profile={me.profile} onClose={() => setEditing(false)} onSaved={() => (setEditing(false), loadMe())} />}
 
       <div className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[300px_minmax(0,1fr)_340px]">
-        {/* Left: you (wide screens) */}
-        <aside className="hidden flex-col gap-4 xl:sticky xl:top-16 xl:flex xl:self-start">
-          <YouCard signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} onEdit={() => setEditing(true)} />
-          <Shortcuts handle={me?.profile?.handle} />
+        {/* Left: you in one line, then the menu (wide screens) */}
+        <aside className="hidden flex-col gap-3 xl:sticky xl:top-16 xl:flex xl:self-start">
+          <MeRow signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} />
+          <SideNav items={navItems} shown={shown} onTab={pickTab} onPost={write} postsOn={postsOn} />
         </aside>
 
         {/* Middle: the sections */}
         <div className="flex min-w-0 flex-col gap-4">
           <div className="xl:hidden">
-            <YouHero signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} onEdit={() => setEditing(true)} />
+            <MeRow signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} />
           </div>
           <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1" role="tablist" aria-label="Community">
             {TABS.filter((t) => (!t.posts || postsOn) && (!t.calls || calloutsOn)).map(({ key, label, Icon }) => (
@@ -163,181 +183,76 @@ export function CommunityBoard() {
   );
 }
 
-function stat(mine: Mine | null) {
-  const st = mine?.stats ?? null;
-  const pnl = st?.realized_usd ?? null;
-  const active = !!st && st.trades > 0;
-  return {
-    pnl: active ? (pnl != null ? signedMoney(pnl) : "Hidden") : "—",
-    pnlTone: !active || pnl == null ? "" : pnl >= 0 ? "text-positive" : "text-negative",
-    won: active ? `${st!.win_rate}%` : "—",
-    trades: st ? String(st.trades) : "—",
-    score: mine?.record && mine.record.calls > 0 ? String(mine.record.score) : "—",
-    tone: (active && pnl != null ? (pnl >= 0 ? "up" : "down") : null) as "up" | "down" | null,
-  };
-}
-
-function JoinCard({ compact = false }: { compact?: boolean }) {
-  return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
-      <div className={compact ? "h-24" : "h-28 sm:h-36"}>
-        <GenBanner seed="kixo-community" />
-      </div>
-      <div className={`flex gap-4 p-5 ${compact ? "flex-col" : "flex-col sm:flex-row sm:items-center sm:justify-between"}`}>
-        <div>
-          <p className="text-lg font-medium text-text">Join the Kixo community</p>
-          <p className="mt-1 text-sm text-text-2">Your own profile, posts and stories. Follow traders, call coins and copy the ones who win on demo</p>
-        </div>
-        <button type="button" onClick={() => openLogin("/community")} className="h-10 shrink-0 rounded-full bg-text px-5 text-sm font-medium text-bg hover:opacity-90">
-          Sign in
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/** You in the left column: banner, picture, name, bio, links, your month and score. */
-function YouCard({ signedIn, me, mine, setupErr, onEdit }: { signedIn: boolean; me: Me | null; mine: Mine | null; setupErr: string | null; onEdit: () => void }) {
-  const calloutsOn = useFeatures().callouts;
-  if (!signedIn) return <JoinCard compact />;
-  if (setupErr) return <p className="rounded-2xl border border-border bg-surface p-5 text-sm text-text-2">{/not set up/i.test(setupErr) ? "Community opens soon" : setupErr}</p>;
-  if (!me?.profile) return <div className="h-96 animate-pulse rounded-2xl border border-border bg-surface" />;
+/** You, in one line: picture, name and handle. A click opens your profile. */
+function MeRow({ signedIn, me, mine, setupErr }: { signedIn: boolean; me: Me | null; mine: Mine | null; setupErr: string | null }) {
+  if (!signedIn)
+    return (
+      <button type="button" onClick={() => openLogin("/community")} className="flex w-full items-center gap-3 rounded-2xl border border-border bg-surface p-3 text-left transition-colors hover:bg-surface-2">
+        <span className="flex size-11 items-center justify-center rounded-full bg-surface-3 text-text-2">
+          <UserRound size={20} strokeWidth={1.75} />
+        </span>
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-text">Sign in</span>
+          <span className="block text-xs text-text-2">Your profile, posts and chats</span>
+        </span>
+      </button>
+    );
+  if (setupErr) return <p className="rounded-2xl border border-border bg-surface p-3 text-sm text-text-2">{/not set up/i.test(setupErr) ? "Community opens soon" : setupErr}</p>;
+  if (!me?.profile) return <div className="h-[70px] animate-pulse rounded-2xl border border-border bg-surface" />;
   const p = me.profile;
-  const s = stat(mine);
+  const st = mine?.stats;
+  const tone = st && st.trades > 0 && st.realized_usd != null ? (st.realized_usd >= 0 ? "up" : "down") : null;
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
-      <div className="h-24 bg-surface-2">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
-      </div>
-      <div className="px-5 pb-5">
-        <Link href={`/u/${p.handle}`} className="-mt-10 inline-block rounded-full ring-4 ring-surface transition-transform duration-200 hover:scale-[1.03]">
-          <TraderAvatar handle={p.handle} src={p.avatar_url} size={80} tone={s.tone} />
-        </Link>
-        <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
-          <Link href={`/u/${p.handle}`} className="truncate text-lg font-semibold text-text hover:underline">
-            {p.display_name || `@${p.handle}`}
-          </Link>
+    <Link href={`/u/${p.handle}`} className="group flex items-center gap-3 rounded-2xl border border-border bg-surface p-3 transition-colors hover:bg-surface-2" title="Open your profile">
+      <TraderAvatar handle={p.handle} src={p.avatar_url} size={44} tone={tone} />
+      <span className="min-w-0 flex-1">
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-sm font-semibold text-text">{p.display_name || `@${p.handle}`}</span>
           <RankChip rank={rankOf(mine?.all)} />
-        </div>
-        <p className="font-mono text-sm text-muted">
-          @{p.handle}
-          {!p.public && " · private"}
-        </p>
-        {p.bio && <p className="mt-2 line-clamp-4 text-sm whitespace-pre-line text-text-2">{p.bio}</p>}
-        <p className="mt-2 text-sm text-text-2">
-          <FollowCounts handle={p.handle} followers={me.followers} following={me.following} />
-        </p>
-        <div className="mt-3">
-          <ProfileLinks p={p} />
-        </div>
-        <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border font-mono tabular-nums">
-          <Cell k="30 days" v={s.pnl} tone={s.pnlTone} />
-          <Cell k="Won" v={s.won} />
-          <Cell k="Closed trades" v={s.trades} />
-          {calloutsOn ? <Cell k="Caller Score" v={s.score} /> : <Cell k="Followers" v={String(me.followers)} />}
-        </dl>
-        <div className="mt-4 grid grid-cols-2 gap-2">
-          <Link href={`/u/${p.handle}`} className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-text text-sm font-medium text-bg hover:opacity-90">
-            <UserRound size={15} strokeWidth={1.75} />
-            View profile
+        </span>
+        <span className="block truncate font-mono text-xs text-muted">@{p.handle}</span>
+      </span>
+      <ChevronRight size={16} strokeWidth={1.75} className="shrink-0 text-muted transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-text" />
+    </Link>
+  );
+}
+
+type NavItem = { label: string; Icon: typeof Users; tab?: Tab; href?: string; badge?: number };
+
+/** The left column, like a social app's menu: the feeds and places a trader uses most,
+ *  and a large Post button. */
+function SideNav({ items, shown, onTab, onPost, postsOn }: { items: NavItem[]; shown: Tab; onTab: (t: Tab) => void; onPost: () => void; postsOn: boolean }) {
+  const row = (on: boolean) =>
+    `group relative flex h-11 w-full items-center gap-3.5 rounded-xl px-3.5 text-[15px] transition-colors ${on ? "bg-surface-2 font-medium text-text" : "text-text-2 hover:bg-surface-2/60 hover:text-text"}`;
+  return (
+    <nav className="flex flex-col gap-0.5 rounded-2xl border border-border bg-surface p-2" aria-label="Community menu">
+      {items.map(({ label, Icon, tab, href, badge }) => {
+        const on = !!tab && shown === tab;
+        const inner = (
+          <>
+            {on && <span className="absolute top-2.5 bottom-2.5 left-0 w-0.5 rounded-full bg-emerald" aria-hidden="true" />}
+            <Icon size={20} strokeWidth={on ? 2 : 1.75} className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${on ? "text-emerald" : ""}`} />
+            <span className="truncate">{label}</span>
+            {!!badge && <span className="ml-auto min-w-5 rounded-full bg-emerald px-1.5 text-center font-mono text-[11px] leading-5 text-bg">{badge > 99 ? "99+" : badge}</span>}
+          </>
+        );
+        return href ? (
+          <Link key={label} href={href} className={row(false)}>
+            {inner}
           </Link>
-          <button type="button" onClick={onEdit} className="h-10 rounded-full border border-border text-sm text-text transition-colors hover:bg-surface-2">
-            Edit profile
+        ) : (
+          <button key={label} type="button" onClick={() => tab && onTab(tab)} aria-current={on ? "page" : undefined} className={row(on)}>
+            {inner}
           </button>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function Cell({ k, v, tone = "" }: { k: string; v: string; tone?: string }) {
-  return (
-    <div className="bg-surface px-3 py-2.5">
-      <dt className="font-sans text-[11px] text-muted">{k}</dt>
-      <dd className={`mt-0.5 truncate text-base ${tone || "text-text"}`}>{v}</dd>
-    </div>
-  );
-}
-
-/** Quick ways to the places a trader uses most. */
-function Shortcuts({ handle }: { handle?: string }) {
-  const items = [
-    ...(handle ? [{ href: `/u/${handle}`, label: "Your profile", Icon: UserRound }] : []),
-    { href: "/callouts", label: "Callouts", Icon: Megaphone },
-    { href: "/competition", label: "Competition", Icon: Trophy },
-    { href: "/smart-money", label: "Copy trading", Icon: CopyIcon },
-  ];
-  return (
-    <nav className="rounded-2xl border border-border bg-surface p-2" aria-label="Shortcuts">
-      {items.map(({ href, label, Icon }) => (
-        <Link key={href} href={href} className="group flex h-10 items-center gap-3 rounded-lg px-3 text-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text">
-          <Icon size={17} strokeWidth={1.75} className="transition-transform duration-200 group-hover:scale-110" />
-          {label}
-        </Link>
-      ))}
+        );
+      })}
+      {postsOn && (
+        <button type="button" onClick={onPost} className="mt-2 flex h-11 items-center justify-center gap-2 rounded-full bg-text text-[15px] font-medium text-bg transition-transform hover:opacity-90 active:scale-[0.98]">
+          <PenSquare size={17} strokeWidth={1.75} />
+          Post
+        </button>
+      )}
     </nav>
-  );
-}
-
-/** You above the feed on narrower screens: the wide profile header. */
-function YouHero({ signedIn, me, mine, setupErr, onEdit }: { signedIn: boolean; me: Me | null; mine: Mine | null; setupErr: string | null; onEdit: () => void }) {
-  const calloutsOn = useFeatures().callouts;
-  if (!signedIn) return <JoinCard />;
-  if (setupErr) return <p className="rounded-2xl border border-border bg-surface p-5 text-sm text-text-2">{/not set up/i.test(setupErr) ? "Community opens soon" : setupErr}</p>;
-  if (!me?.profile) return <div className="h-56 animate-pulse rounded-2xl border border-border bg-surface" />;
-  const p = me.profile;
-  const s = stat(mine);
-  return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
-      <div className="relative h-24 bg-surface-2 sm:h-32">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
-      </div>
-      <div className="flex flex-col gap-4 px-5 pb-5 md:flex-row md:items-end md:justify-between">
-        <div className="min-w-0">
-          <span className="-mt-11 inline-block rounded-full ring-4 ring-surface">
-            <TraderAvatar handle={p.handle} src={p.avatar_url} size={88} tone={s.tone} />
-          </span>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-xl font-semibold text-text">{p.display_name || `@${p.handle}`}</h2>
-            <RankChip rank={rankOf(mine?.all)} />
-          </div>
-          <p className="font-mono text-sm text-muted">@{p.handle}</p>
-          <p className="mt-1.5 text-sm text-text-2">
-            <FollowCounts handle={p.handle} followers={me.followers} following={me.following} />
-          </p>
-          <div className="mt-3">
-            <ProfileLinks p={p} />
-          </div>
-        </div>
-        <div className="flex flex-col gap-3 md:items-end">
-          <dl className="flex gap-5 font-mono tabular-nums">
-            <HeroStat k="30 days" v={s.pnl} tone={s.pnlTone} />
-            <HeroStat k="Won" v={s.won} />
-            {calloutsOn && <HeroStat k="Caller Score" v={s.score} />}
-          </dl>
-          <div className="flex gap-2">
-            <Link href={`/u/${p.handle}`} className="flex h-9 items-center gap-1.5 rounded-full bg-text px-4 text-sm font-medium text-bg hover:opacity-90">
-              <UserRound size={15} strokeWidth={1.75} />
-              View profile
-            </Link>
-            <button type="button" onClick={onEdit} className="h-9 rounded-full border border-border px-4 text-sm text-text hover:bg-surface-2">
-              Edit profile
-            </button>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function HeroStat({ k, v, tone = "" }: { k: string; v: string; tone?: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="font-sans text-xs text-muted">{k}</dt>
-      <dd className={`mt-0.5 text-lg ${tone || "text-text"}`}>{v}</dd>
-    </div>
   );
 }
 
