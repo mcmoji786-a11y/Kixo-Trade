@@ -441,7 +441,7 @@ impl ApplicationIn {
 
 pub struct AdminState {
     rewards: Mutex<RewardsConfig>,
-    features: Mutex<FeatureFlags>,
+    pub(crate) features: Mutex<FeatureFlags>,
     applications: Mutex<Vec<Application>>,
     /// Applications per IP in the last hour (spam guard).
     recent: Mutex<HashMap<std::net::IpAddr, Vec<Instant>>>,

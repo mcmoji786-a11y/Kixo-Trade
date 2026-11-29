@@ -208,6 +208,26 @@ impl AccountState {
         Ok(res.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit('/').next()).and_then(|n| n.parse().ok()).unwrap_or(0))
     }
 
+    /// How many rows match, counted by the database (no rows are sent). None when the
+    /// table is missing or the database cannot be reached.
+    pub(crate) async fn count_exact(&self, path: &str) -> Option<u64> {
+        let res = self
+            .http
+            .head(format!("{}/rest/v1/{path}", self.url))
+            .header("apikey", &self.service)
+            .bearer_auth(&self.service)
+            .header("Prefer", "count=exact")
+            .header("Range", "0-0")
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+            .ok()?;
+        if !res.status().is_success() && res.status().as_u16() != 206 {
+            return None;
+        }
+        res.headers().get("content-range")?.to_str().ok()?.rsplit('/').next()?.parse().ok()
+    }
+
     pub(crate) async fn rest(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Result<Value, (StatusCode, String)> {
         let mut req = self
             .http

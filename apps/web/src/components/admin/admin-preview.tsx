@@ -15,6 +15,8 @@ import { SupportInbox } from "./support-inbox";
 import { KolsAdmin } from "./kols-admin";
 import { PostsAdmin } from "./posts-admin";
 import { ControlCenter } from "./control-center";
+import { LiveBoard } from "./live-board";
+import { Radio } from "lucide-react";
 import { MessageSquareWarning } from "lucide-react";
 import { EmailsAdmin } from "./emails-admin";
 import { Mail } from "lucide-react";
@@ -23,9 +25,10 @@ import { FlaskConical } from "lucide-react";
 import { BadgeCheck } from "lucide-react";
 import { FALLBACK_CONFIG, type GatewayTier, type RewardsConfig } from "@/lib/rewards";
 
-type View = "posts" | "emails" | "strategies" | "kols" | "system" | "overview" | "users" | "earnings" | "marketing" | "live" | "features" | "platform" | "keys" | "review" | "rewards" | "creators" | "approvals" | "audit" | "team" | "support";
+type View = "live-board" | "posts" | "emails" | "strategies" | "kols" | "system" | "overview" | "users" | "earnings" | "marketing" | "live" | "features" | "platform" | "keys" | "review" | "rewards" | "creators" | "approvals" | "audit" | "team" | "support";
 /** `preview`: a design only, nothing on it saves yet. */
 const NAV: { key: View; label: string; icon: typeof Gauge; preview?: boolean }[] = [
+  { key: "live-board", label: "Live", icon: Radio },
   { key: "overview", label: "Dashboard", icon: Gauge },
   { key: "users", label: "Users", icon: UserRound },
   { key: "earnings", label: "Earnings", icon: Coins },
@@ -59,7 +62,7 @@ export function AdminPreview() {
 }
 
 function AdminApp() {
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>("live-board");
   const [live, setLive] = useState<RewardsConfig>(FALLBACK_CONFIG);
   useEffect(() => {
     fetch(`${GATEWAY_HTTP}/rewards/config`, { cache: "no-store" })
@@ -129,6 +132,7 @@ function AdminApp() {
             </>
           )}
           {view === "features" && <FeaturesEditor />}
+          {view === "live-board" && <LiveBoard go={(v) => setView(v as View)} />}
           {view === "kols" && <KolsAdmin />}
           {view === "posts" && <PostsAdmin />}
           {view === "emails" && <EmailsAdmin />}

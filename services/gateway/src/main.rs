@@ -30,6 +30,7 @@ mod social;
 mod callouts;
 mod posts;
 mod messages;
+mod admin_live;
 mod support;
 mod jupiter;
 mod metadata;
@@ -579,6 +580,7 @@ async fn main() -> Result<()> {
         .route("/dm/m/{id}/report", axum::routing::post(messages::report))
         .route("/block/{handle}", axum::routing::post(messages::block).delete(messages::unblock))
         .route("/admin/dm/reports", get(messages::admin_reports))
+        .route("/admin/live", get(admin_live::live))
         .with_state(call_ctx);
 
     let limits_routes: Router<Arc<AppState>> = Router::new()

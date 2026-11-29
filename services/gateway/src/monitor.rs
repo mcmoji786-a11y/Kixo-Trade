@@ -115,6 +115,20 @@ pub fn record(source: &'static str, level: &'static str, target: &str, message: 
     s.groups.insert(key, Group { source, level, target: truncate(target), message, count: 1, first: t, last: t });
 }
 
+/// Health in a few lines for the admin's live dashboard: uptime over the last day, the
+/// latest check, and the error groups (newest first, five shown).
+pub(crate) fn brief() -> serde_json::Value {
+    let list: Vec<Sample> = samples().lock().expect("samples lock").iter().copied().collect();
+    let g = groups();
+    serde_json::json!({
+        "uptime_24h": uptime(&list, Sample::ok),
+        "last": list.last(),
+        "error_groups": g.len(),
+        "errors_last_hour": g.iter().filter(|x| now() - x.last < 3600).map(|x| x.count).sum::<u64>(),
+        "recent": g.iter().take(5).map(|x| serde_json::json!({ "level": x.level, "source": x.source, "message": x.message, "count": x.count, "last": x.last })).collect::<Vec<_>>(),
+    })
+}
+
 fn groups() -> Vec<Group> {
     let mut v: Vec<Group> = store().lock().expect("monitor lock").groups.values().cloned().collect();
     v.sort_by(|a, b| b.last.cmp(&a.last));

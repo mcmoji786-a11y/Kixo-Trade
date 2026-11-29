@@ -172,6 +172,10 @@ export const groups = {
     check("admin: back on", r.status === 200 && (await A("/notes"))[0] !== 503);
     r = await put({ ...live, maintenance_features: ["not_a_feature"] });
     check("admin: unknown features are refused", r.status === 400);
+    r = await fetch(`${GW}/admin/live`, { headers: h });
+    const live2 = r.status === 200 ? await r.json() : null;
+    check("admin live dashboard answers with every section", !!live2 && ["people", "trading", "community", "moderation", "engine", "system", "features"].every((k) => k in live2) && live2.people.accounts > 0, r.status);
+    check("admin live dashboard is closed without the token", (await fetch(`${GW}/admin/live`)).status === 403);
   },
 
   async views() {
