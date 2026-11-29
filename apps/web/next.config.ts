@@ -19,6 +19,8 @@ const SECURITY_HEADERS = [
 ];
 
 const nextConfig: NextConfig = {
+  // The public demo is a second build next to the local one (scripts/kixo-demo.ps1).
+  distDir: process.env.NEXT_DIST_DIR || ".next",
   cacheComponents: true,
   partialPrefetching: true,
   // Do not announce the framework to scanners.

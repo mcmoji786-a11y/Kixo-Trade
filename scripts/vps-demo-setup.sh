@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Kixo public demo on the VPS: nginx on 127.0.0.1:3190 serves demo.kixo.trade from the
+# founder's PC (an SSH tunnel brings the site to :3102 and the gateway to :3108), and sends
+# kixo.trade/demo there. The Cloudflare Tunnel routes demo.kixo.trade and kixo.trade/demo to
+# nginx; everything else stays as it was (the waitlist on :3100).
+set -euo pipefail
+
+sudo tee /etc/nginx/sites-available/kixo-demo >/dev/null <<'NGX'
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
+server {
+    listen 127.0.0.1:3190;
+    server_name demo.kixo.trade;
+    client_max_body_size 5m;
+
+    # The gateway (API and live sockets), without the /gw prefix.
+    location /gw/ {
+        proxy_pass http://127.0.0.1:3108/;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+        proxy_buffering off;
+    }
+    location / {
+        proxy_pass http://127.0.0.1:3102;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 120s;
+    }
+}
+
+# kixo.trade/demo: the demo lives on its own address.
+server {
+    listen 127.0.0.1:3190;
+    server_name kixo.trade www.kixo.trade;
+    location / {
+        return 302 https://demo.kixo.trade/discover;
+    }
+}
+NGX
+sudo ln -sf /etc/nginx/sites-available/kixo-demo /etc/nginx/sites-enabled/kixo-demo
+sudo nginx -t
+sudo systemctl enable nginx >/dev/null 2>&1; sudo systemctl restart nginx
+
+# Cloudflare Tunnel: the demo before the waitlist's catch-all rules.
+CFG=/etc/cloudflared/config.yml
+sudo cp "$CFG" "$CFG.bak-$(date +%Y%m%d%H%M%S)"
+TUNNEL=$(sudo awk '/^tunnel:/{print $2}' "$CFG")
+CREDS=$(sudo awk '/^credentials-file:/{print $2}' "$CFG")
+sudo tee "$CFG" >/dev/null <<YML
+tunnel: $TUNNEL
+credentials-file: $CREDS
+ingress:
+  - hostname: demo.kixo.trade
+    service: http://127.0.0.1:3190
+  - hostname: kixo.trade
+    path: ^/demo(/.*)?$
+    service: http://127.0.0.1:3190
+  - hostname: kixo.trade
+    service: http://127.0.0.1:3100
+  - hostname: www.kixo.trade
+    service: http://127.0.0.1:3100
+  - service: http_status:404
+YML
+sudo cloudflared tunnel ingress validate --config "$CFG"
+cloudflared tunnel route dns kixo-waitlist demo.kixo.trade || true
+sudo systemctl restart cloudflared
+sleep 6
+systemctl is-active cloudflared

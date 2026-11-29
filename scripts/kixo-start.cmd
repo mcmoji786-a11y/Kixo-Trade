@@ -61,4 +61,12 @@ if errorlevel 1 (
 echo.
 echo Kixo is starting. Website: http://localhost:3000
 echo Data is saved to E:\KixoData  (see E:\KixoData\status.json)
+
+rem The public demo (demo.kixo.trade): its website and the tunnel to the VPS (kixo-demo.ps1).
+powershell -NoProfile -Command "if (-not (Get-CimInstance Win32_Process -Filter \"Name='powershell.exe'\" | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -match 'kixo-demo.ps1' })) { exit 1 }"
+if errorlevel 1 (
+  echo Starting the Kixo public demo...
+  start "Kixo demo" /MIN powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%ROOT%\scripts\kixo-demo.ps1"
+)
+
 endlocal
