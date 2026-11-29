@@ -12,9 +12,8 @@ import { useDemo } from "@/lib/demo";
 import { pct } from "@/lib/ai-risk";
 import { pushToast } from "@/lib/toast";
 import { tokenHref } from "@/lib/open-token";
-import { useTokenBook } from "@/components/trade/use-token-book";
-import { scalpRead, useScalp, type Scalp } from "@/lib/agent/scalp";
-import { liveMove } from "@/components/token/next-minutes";
+import { scalpRead, type Scalp } from "@/lib/agent/scalp";
+import { liveMove, useNextMinutes } from "@/components/token/next-minutes";
 
 /** At most this many held coins are watched at once (each keeps a live trade stream). */
 const MAX_HELD = 6;
@@ -66,9 +65,7 @@ export function AiAlertEngine() {
 }
 
 function CoinWatch({ mint, symbol, held }: { mint: string; symbol: string; held: boolean }) {
-  const book = useTokenBook(mint);
-  const launchTs = book.status === "live" ? (book.candles[0]?.t ?? null) : null;
-  const s = useScalp(mint, book, launchTs, mint.endsWith("pump") ? "pump.fun" : null, true);
+  const { book, s } = useNextMinutes(mint, null);
   const seen = useRef(0);
   // The live tape, as each trade arrives: a fast move, the creator or a whale selling.
   useEffect(() => {

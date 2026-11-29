@@ -19,9 +19,18 @@ const READ = {
 /** The coin's live next-minute read: its trade book and the latest reading. */
 export function useNextMinutes(mint: string, launchedAt: number | null) {
   const book = useTokenBook(mint);
-  const s = useScalp(mint, book, launchedAt, mint.endsWith("pump") ? "pump.fun" : null, true);
-  return { mint, book, s, curve: book.status === "live" && book.source === "curve" };
+  const onCurve = book.status === "live" && book.source === "curve";
+  // A young coin trading in a pool (graduated, or another launchpad) gets an estimate from
+  // its live trades too; older pool coins use the market forecast.
+  const start = launchedAt ?? (book.status === "live" ? (book.candles[0]?.t ?? null) : null);
+  const [born] = useState(() => Date.now() / 1000);
+  const young = start != null && born - start < POOL_MAX_AGE_S;
+  const pool = book.status === "live" && !onCurve && young;
+  const s = useScalp(mint, book, start, mint.endsWith("pump") ? "pump.fun" : null, true, pool);
+  return { mint, book, s, curve: onCurve || pool, estimate: pool };
 }
+/** Pool coins younger than this get the next-minutes read as an estimate. */
+const POOL_MAX_AGE_S = 3600;
 export type NextMinutesState = ReturnType<typeof useNextMinutes>;
 
 export function nextRead(nm: NextMinutesState) {
@@ -104,14 +113,17 @@ export function NextMinutes({ nm }: { nm: NextMinutesState }) {
 
 /** One horizon in plain words: which way it leans and how sure. `strong` and `lean` are
  *  the chances at which a side is called likely or leaning. */
-export type Lean = { word: string; dir: "up" | "down" | "flat" | "none"; detail: string };
-export function lean(up: number | null | undefined, down: number | null | undefined, upSays: string, downSays: string, strong = 0.5, soft = 0.35): Lean {
+export type Lean = { word: string; dir: "up" | "down" | "flat" | "both" | "none"; detail: string };
+/** Checked against what coins really did (ai/check_next_minutes.py): when both chances are
+ *  high the coin swings hard both ways, so that is said as one warning, not as up or down. */
+export function lean(up: number | null | undefined, down: number | null | undefined, upSays: string, downSays: string, strong = 0.5, soft = 0.35, wild = 0.4): Lean {
   if (up == null || down == null) return { word: "—", dir: "none", detail: "" };
+  if (up >= wild && down >= wild) return { word: "Wild: big swings both ways", dir: "both", detail: `${pct(up)} up · ${pct(down)} down` };
   if (down >= strong && down >= up) return { word: "Likely to fall", dir: "down", detail: `${pct(down)} chance ${downSays}` };
   if (up >= strong && up > down) return { word: "Likely to rise", dir: "up", detail: `${pct(up)} chance ${upSays}` };
   if (down >= soft && down > up) return { word: "Leans down", dir: "down", detail: `${pct(down)} chance ${downSays}` };
   if (up >= soft && up > down) return { word: "Leans up", dir: "up", detail: `${pct(up)} chance ${upSays}` };
-  return { word: "No clear move", dir: "flat", detail: `${pct(up)} up · ${pct(down)} down` };
+  return { word: "Calm", dir: "flat", detail: `${pct(up)} up · ${pct(down)} down` };
 }
 
 /** What is happening in the last 10 seconds of trades: a fast move, the creator selling, or

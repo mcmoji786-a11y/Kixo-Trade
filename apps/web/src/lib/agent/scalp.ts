@@ -24,17 +24,19 @@ export type Scalp = {
   at: number;
 };
 
-const EVERY_MS = 4000;
+const EVERY_MS = 3000;
 /** pump.fun curves start at about 28 SOL of market cap. */
 const PUMP_START_MC = 27.96;
 
-export function useScalp(mint: string, book: BookState, launchTs: number | null, launchpad: string | null, enabled: boolean): Scalp | null {
+/** `pool`: also read a coin trading in a DEX pool (graduated or another launchpad) from its live
+ *  trades. The model learned on launch curves, so such a read is an estimate. */
+export function useScalp(mint: string, book: BookState, launchTs: number | null, launchpad: string | null, enabled: boolean, pool = false): Scalp | null {
   const [v, setV] = useState<{ mint: string; s: Scalp | null }>({ mint, s: null });
   const bookRef = useRef(book);
   useEffect(() => {
     bookRef.current = book;
   });
-  const live = enabled && book.status === "live" && book.source === "curve";
+  const live = enabled && book.status === "live" && (book.source === "curve" || pool);
   useEffect(() => {
     if (!live) return;
     let alive = true;

@@ -645,8 +645,9 @@ pub async fn market(State(ctx): State<AiCtx>, Query(q): Query<MarketQuery>) -> J
     if !ctx.admin.ai_risk() || !crate::account::is_solana_address(&q.mint) {
         return Json(Value::Null);
     }
+    // 15 s: the next-minute chances (train_market_short.py) move with the price.
     if let Some((at, v)) = cache.lock().expect("market ai cache").get(&q.mint) {
-        if at.elapsed() < Duration::from_secs(60) {
+        if at.elapsed() < Duration::from_secs(15) {
             return Json(v.clone());
         }
     }

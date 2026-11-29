@@ -7,7 +7,7 @@ import { useFeatures } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
 import { lean, liveMove, NextMinutes, rugRisk, RugRiskCard, useNextMinutes, type Lean, type LiveMove, type Rug } from "./next-minutes";
 import Link from "next/link";
-import { ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, Loader2, Minus, Radio, Sparkle, X } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpRight, Check, ChevronDown, Loader2, Minus, Radio, Sparkle, X } from "lucide-react";
 import { analyze, type AnalysisInput, type AnalysisResult, type Numbers } from "@/lib/ai";
 import { GATEWAY_HTTP, usd } from "@/lib/gateway";
 import { askModel, looksSecret, plain, SECRET_REPLY } from "@/lib/ai-chat";
@@ -387,7 +387,7 @@ function BuyScore({ risk, sim, watching, fresh, ageSecs }: { risk: AiRisk | null
 
 /** Kixo AI's next-hour chances for an established coin (gateway /ai/market, trained by
  *  ai/train_market.py on the market board's minute-by-minute history). */
-export type MarketChances = { up10: number; up20: number; down10: number; down20: number; green: number };
+export type MarketChances = { up10: number; up20: number; down10: number; down20: number; green: number; up2_1m?: number; down2_1m?: number; up5_10m?: number; down5_10m?: number };
 type MarketForecastData = { chances: MarketChances; tested: { targets?: Record<string, { base_rate: number; auc: number }>; backtest?: Record<string, { trades: number; avg: number; win_rate: number }> } | null } | null;
 
 export function useMarketForecast(mint: string, enabled: boolean) {
@@ -395,12 +395,17 @@ export function useMarketForecast(mint: string, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
     let alive = true;
-    fetch(`${GATEWAY_HTTP}/ai/market?mint=${encodeURIComponent(mint)}`)
-      .then((r) => (r.ok ? (r.json() as Promise<MarketForecastData>) : null))
-      .then((v) => alive && setState({ mint, v, done: true }))
-      .catch(() => alive && setState({ mint, v: null, done: true }));
+    // Asked again every 15 s while open: the next-minute chances move.
+    const ask = () =>
+      fetch(`${GATEWAY_HTTP}/ai/market?mint=${encodeURIComponent(mint)}`)
+        .then((r) => (r.ok ? (r.json() as Promise<MarketForecastData>) : null))
+        .then((v) => alive && setState((s) => ({ mint, v: v ?? (s.mint === mint ? s.v : null), done: true })))
+        .catch(() => alive && setState((s) => ({ mint, v: s.mint === mint ? s.v : null, done: true })));
+    void ask();
+    const id = setInterval(ask, 15_000);
     return () => {
       alive = false;
+      clearInterval(id);
     };
   }, [mint, enabled]);
   if (!enabled) return { v: null, done: true };
@@ -774,8 +779,8 @@ function Decision({ call, rug, timeline, live, buy, safety }: { call: ReturnType
       <p className="mt-3 text-xs text-muted">What happens next</p>
       <ul className="mt-1.5 flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
         {timeline.map(([label, l]) => {
-          const Icon = l.dir === "up" ? ArrowUpRight : l.dir === "down" ? ArrowDownRight : l.dir === "flat" ? ArrowRight : Minus;
-          const cls = l.dir === "up" ? "text-positive" : l.dir === "down" ? "text-negative" : l.dir === "flat" ? "text-text" : "text-muted";
+          const Icon = l.dir === "up" ? ArrowUpRight : l.dir === "down" ? ArrowDownRight : l.dir === "both" ? ArrowUpDown : l.dir === "flat" ? ArrowRight : Minus;
+          const cls = l.dir === "up" ? "text-positive" : l.dir === "down" ? "text-negative" : l.dir === "both" ? "text-warning" : l.dir === "flat" ? "text-text" : "text-muted";
           return (
             <li key={label} className="flex items-center gap-2.5 px-3 py-2">
               <span className="w-28 shrink-0 text-xs text-text-2">{label}</span>
@@ -833,8 +838,23 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   const why = nm.book.status === "loading" ? "connecting to live trades" : nm.curve ? "no trades in the last 2 minutes" : "made for new coins";
   const none = (detail: string): Lean => ({ word: "No read yet", dir: "none", detail });
   const timeline: [string, Lean][] = [
-    ["Next 1 minute", sc ? lean(sc.up10_1m, sc.down15_2m, "of +10%", "of -15% within 2 min") : none(why)],
-    ["Next 10 minutes", sc && sc.up30_10m != null && sc.down50_10m != null ? lean(sc.up30_10m, sc.down50_10m, "of +30%", "of falling to half", 0.4, 0.25) : none(nm.curve ? "model being trained" : why)],
+    [
+      "Next 1 minute",
+      sc
+        ? lean(sc.up10_1m, sc.down15_2m, "of +10%", "of -15% within 2 min")
+        : marketChances?.up2_1m != null && marketChances.down2_1m != null
+          ? // Established coins move less (about 8% of minutes see a 2% move): lines to match.
+          lean(marketChances.up2_1m, marketChances.down2_1m, "of +2%", "of -2%", 0.3, 0.18, 0.25)
+          : none(established && !market.done ? "working it out" : why),
+    ],
+    [
+      "Next 10 minutes",
+      sc && sc.up30_10m != null && sc.down50_10m != null
+        ? lean(sc.up30_10m, sc.down50_10m, "of +30%", "of falling to half", 0.4, 0.25, 0.35)
+        : marketChances?.up5_10m != null && marketChances.down5_10m != null
+          ? lean(marketChances.up5_10m, marketChances.down5_10m, "of +5%", "of -5%", 0.4, 0.25, 0.3)
+          : none(established && !market.done ? "working it out" : why),
+    ],
     [
       "Next hour",
       established
@@ -852,6 +872,8 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
     return () => clearInterval(id);
   }, []);
   const live = tick ? liveMove(nm.book, tick) : null;
+  // Reads from a pool coin's trades are estimates: the model learned on launch curves.
+  if (nm.estimate) for (const row of timeline.slice(0, 2)) if (row[1].dir !== "none") row[1] = { ...row[1], detail: `${row[1].detail} · estimate` };
   const [rules, setRules] = useState<AnalysisResult | null>(null);
   const [read, setRead] = useState<string[] | null | "loading">("loading");
   const [turns, setTurns] = useState<Turn[]>([]);

@@ -107,7 +107,33 @@ def predict_market(body):
     ps = np.array([v[1] for v in sorted(per_min.values())], dtype=np.float64)
     f = {**market_features(m), **series_features(ts, ps, len(ts) - 1)}
     x = np.array([[f[k] for k in MARKET_FEATURES]])
-    return {k: round(float(b.predict(x)[0]), 4) for k, b in market_boosters.items()}
+    out = {k: round(float(b.predict(x)[0]), 4) for k, b in market_boosters.items()}
+    # The next minute and 10 minutes (train_market_short.py), when trained.
+    out.update({k: round(float(b.predict(x)[0]), 4) for k, b in market_short_boosters.items()})
+    return out
+
+
+market_short_boosters = {}
+market_short_loaded_at = 0.0
+
+
+def load_market_short_models():
+    """The established-coin next-minute and 10-minute models, when they exist."""
+    global market_short_boosters, market_short_loaded_at
+    try:
+        from train_market_short import SHORT_TARGETS
+
+        have = [t for t in SHORT_TARGETS if os.path.exists(f"{MODELS}/market_{t}_latest.txt")]
+        if not have:
+            return
+        stamp = max(os.path.getmtime(f"{MODELS}/market_{t}_latest.txt") for t in have)
+        if stamp <= market_short_loaded_at or time.time() - stamp < 10:
+            return
+        market_short_boosters = {t: lgb.Booster(model_file=f"{MODELS}/market_{t}_latest.txt") for t in have}
+        market_short_loaded_at = stamp
+        print(f"market short models loaded ({', '.join(have)})", flush=True)
+    except Exception as e:
+        print(f"market short models not loaded: {e}", flush=True)
 
 
 ck_boosters = {}
@@ -230,12 +256,14 @@ def maybe_reload():
             checked_at = time.time()
             load_models()
             load_market_models()
+            load_market_short_models()
             load_ck_models()
             load_scalp_models()
 
 
 load_models()
 load_market_models()
+load_market_short_models()
 load_ck_models()
 load_scalp_models()
 if not boosters:
