@@ -72,6 +72,49 @@ export async function askModel(message: string, history: { role: "user" | "assis
   }
 }
 
+export type StreamEnd = { ok: true; provider: string } | { refused: true } | { fallback: true };
+
+/** Asks Kixo AI and hands each piece of the answer to `onText` as it is written (gateway
+ *  /ai/chat/stream). Ends with ok, refused (a secret was pasted) or fallback (no model
+ *  answered: use Kixo's own answer). */
+export async function streamModel(message: string, history: { role: "user" | "assistant"; content: string }[], onText: (piece: string) => void, signal: AbortSignal): Promise<StreamEnd> {
+  try {
+    const r = await fetch(`${GATEWAY_HTTP}/ai/chat/stream`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ message, history }),
+      signal,
+    });
+    if (!r.ok || !r.body) return { fallback: true };
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "";
+    let wrote = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        const v = JSON.parse(line) as { t?: string; done?: boolean; provider?: string; refused?: string; fallback?: boolean };
+        if (v.t) {
+          wrote = true;
+          onText(v.t);
+        } else if (v.done) return { ok: true, provider: v.provider ?? "" };
+        else if (v.refused) return { refused: true };
+        else if (v.fallback) return { fallback: true };
+      }
+    }
+    return wrote ? { ok: true, provider: "" } : { fallback: true };
+  } catch {
+    // Stopped by the user keeps what was written; anything else falls back.
+    return signal.aborted ? { ok: true, provider: "" } : { fallback: true };
+  }
+}
+
 export const STARTERS =["Best coins right now", "Which coins may rug?", "Is the AI accurate?", "What are bundles?", "Copy Kixo AI kya hai?"];
 
 const MINT = /[1-9A-HJ-NP-Za-km-z]{32,44}/;

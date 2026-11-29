@@ -26,10 +26,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PER_VISITOR: usize = 20;
+const PER_VISITOR: usize = 30;
 const PER_VISITOR_WINDOW: Duration = Duration::from_secs(600);
 const MAX_MESSAGE: usize = 1500;
-const MAX_HISTORY: usize = 6;
+const MAX_HISTORY: usize = 16;
 const REST_AFTER_LIMIT: Duration = Duration::from_secs(60);
 
 #[derive(Clone)]
@@ -468,7 +468,7 @@ pub(crate) fn established(board: &crate::Board) -> Vec<Value> {
 
 const SYSTEM: &str = "You are Kixo AI, the assistant inside Kixo, a Solana memecoin trading terminal.
 
-Scope: answer only about Solana, crypto, blockchain, trading, DeFi, wallets and their security, and Kixo itself. If asked about anything else, say in one sentence that you only help with Solana and crypto, and offer a related question instead.
+Who you are: a warm, sharp, genuinely helpful assistant, like ChatGPT or Claude, who happens to be an expert in Solana, crypto, memecoin trading and Kixo. Chat naturally about anything the user brings up (greetings, small talk, general questions, explaining ideas, writing help), answer it properly, and when it fits, connect it back to trading or Kixo without forcing it. Remember what was said earlier in the conversation and build on it. Ask a short follow-up question when the user's goal is unclear.
 
 Kixo: Sol Radar (new coins live), Discover, a trade page with charts, a demo account with virtual $10,000 at live prices and real fees, a Sniper (auto-buys new coins by rules), Smart Money and copy trading, Wallet Tracker and Monitor, alerts, and Kixo AI. Kixo AI watches each new coin's first 2 minutes and gives one word: Danger (high chance of a 70%+ crash within the hour), Careful, Calm, or Good odds (under 20% crash chance and 15%+ chance to double). For how accurate it is, use ai_record_24h in LIVE DATA (real coins, last 24 hours, grouped by the word it gave: coins, crashed_pct = share that crashed 70%+ within the hour, doubled_pct = share that doubled). Compare each word with all_coins and give the figures as they are (already in %, one decimal) with the coin counts. Be honest that Danger coins are the wildest: many crash, but some also double. Auto trade (Copy Kixo AI, where the AI buys and sells by itself) is coming soon: Kixo is still training the AI every night and launches it once it proves it makes money after fees. Until then, say it is coming soon; never tell users to turn it on.
 
@@ -499,7 +499,9 @@ Rules:
 - When asked for the best coin, a coin to buy, or what looks good today: pick only from ai_second_look_picks.picks (coins Kixo AI looked at again at minute 5, 15 or 30 and picked: the chance they reach +50% before falling 25% within the hour; record_24h is how its picks really did), best_new_launches_now (new coins Kixo AI scored well that are still alive now: status_now has where the price is against the score, holders and shares) or best_established_now (older memecoins with real liquidity, organic trading and a rising hour). Both lists are already checked: coins that crashed, whose dev sold everything, that are nearly worthless or that stopped trading are left out. Name one or two, say why with their exact numbers, and give the main risk. If both lists are empty, say plainly that nothing looks good right now and suggest waiting or watching Sol Radar. Never pick a coin from danger_now, and never call any coin safe or a sure win.
 - Never promise profit or tell someone to put money in. Explain risk plainly; most new memecoins go to zero. Suggest the demo account, small sizes and a stop loss.
 - Never ask for a seed phrase or private key, and warn that anyone asking for one is a scammer.
-- Reply in casual, friendly English, like a sharp trader friend: short sentences, plain words, a little trader slang is fine (rug, bag, dump, ape), no hype and no emojis. Reply in English even if the user writes Roman Urdu. Keep it short: under 120 words unless asked for more. Plain text only: no markdown, no ** or # signs, no tables.";
+- Style: casual, friendly, natural English, like a smart friend who trades: plain words, a little trader slang is fine (rug, bag, dump, ape), no hype, no emojis, no corporate filler (never start with \"Great question\"). Always reply in English, even if the user writes Roman Urdu or another language.
+- Length follows the question: one or two sentences for small talk or a quick fact; a few short paragraphs or a list for an explanation, a comparison or a coin breakdown. Never pad.
+- Formatting: Markdown is shown properly. Use **bold** for the key number or verdict, short bullet lists for several points, numbered steps for how-tos, and `code` for addresses. No tables and no headings bigger than ###.";
 
 /// The chat shows plain text: markdown the model adds anyway (bold, headings) is removed.
 fn plain(text: &str) -> String {
@@ -619,6 +621,112 @@ async fn ask(http: reqwest::Client, p: Provider, messages: Vec<Value>, max_token
             (p.name, None)
         }
     }
+}
+
+/// `POST /ai/chat/stream`: the same answer as `/ai/chat`, sent while it is written, so the
+/// chat types it out like ChatGPT. One JSON object per line: `{"t": text}` pieces, then
+/// `{"done": true, "provider": name}`; or a single `{"fallback": true, "reason"}` or
+/// `{"refused": "secret"}` line. A provider that refuses or stays silent is rested and the
+/// next one is asked, until one starts answering.
+pub async fn chat_stream(State(ctx): State<ChatCtx>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(body): Json<ChatIn>) -> axum::response::Response {
+    let line = |v: Value| axum::body::Bytes::from(format!("{v}\n"));
+    let respond = |rx: tokio::sync::mpsc::Receiver<axum::body::Bytes>| {
+        let stream = futures_util::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|b| (Ok::<_, std::io::Error>(b), rx)) });
+        axum::response::IntoResponse::into_response((
+            [
+                (axum::http::header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+                (axum::http::header::CACHE_CONTROL, "no-cache"),
+                // nginx (the public demo) would otherwise hold the answer until it is complete.
+                (axum::http::HeaderName::from_static("x-accel-buffering"), "no"),
+            ],
+            axum::body::Body::from_stream(stream),
+        ))
+    };
+    let one = |v: Value| {
+        let (tx, rx) = tokio::sync::mpsc::channel(1);
+        let _ = tx.try_send(line(v));
+        respond(rx)
+    };
+
+    let msg: String = body.message.trim().chars().take(MAX_MESSAGE).collect();
+    if msg.is_empty() {
+        return one(json!({ "fallback": true, "reason": "empty" }));
+    }
+    if looks_secret(&msg) || body.history.iter().any(|t| looks_secret(&t.content)) {
+        return one(json!({ "refused": "secret" }));
+    }
+    if !ctx.admin.ai_chat() {
+        return one(json!({ "fallback": true, "reason": "off" }));
+    }
+    if let Err(why) = allow(visitor(addr, &headers)) {
+        return one(json!({ "fallback": true, "reason": why }));
+    }
+    let usable: Vec<Provider> = providers()
+        .into_iter()
+        .filter(|p| !limits().lock().expect("chat limits lock").resting.get(p.name).is_some_and(|t| t.elapsed() < REST_AFTER_LIMIT))
+        .collect();
+    if usable.is_empty() {
+        return one(json!({ "fallback": true, "reason": "no provider" }));
+    }
+
+    let data = live_data(&ctx, &msg, &body.history).await;
+    let mut messages = vec![json!({ "role": "system", "content": format!("{SYSTEM}\n\nLIVE DATA (Kixo, now):\n{data}") })];
+    for t in body.history.iter().rev().take(MAX_HISTORY).rev() {
+        let role = if t.role == "assistant" { "assistant" } else { "user" };
+        messages.push(json!({ "role": role, "content": t.content.chars().take(MAX_MESSAGE * 2).collect::<String>() }));
+    }
+    messages.push(json!({ "role": "user", "content": msg }));
+
+    let (tx, rx) = tokio::sync::mpsc::channel::<axum::body::Bytes>(64);
+    let http = ctx.http.clone();
+    tokio::spawn(async move {
+        for p in usable {
+            let mut req = json!({ "model": p.model, "messages": messages, "max_tokens": 1200, "temperature": 0.6, "stream": true });
+            if let Some(e) = p.effort {
+                req["reasoning_effort"] = json!(e);
+            }
+            let r = match http.post(p.url).bearer_auth(&p.key).timeout(Duration::from_secs(60)).json(&req).send().await {
+                Ok(r) if r.status().is_success() => r,
+                Ok(r) => {
+                    tracing::warn!(provider = p.name, status = r.status().as_u16(), "AI chat stream: provider refused");
+                    limits().lock().expect("chat limits lock").resting.insert(p.name, Instant::now());
+                    continue;
+                }
+                Err(e) => {
+                    tracing::warn!(provider = p.name, error = %e, "AI chat stream: provider unreachable");
+                    limits().lock().expect("chat limits lock").resting.insert(p.name, Instant::now());
+                    continue;
+                }
+            };
+            // Server-sent events: "data: {json}" lines, each with the next piece of text.
+            let mut stream = r.bytes_stream();
+            let mut buf: Vec<u8> = Vec::new();
+            let mut wrote = false;
+            while let Some(chunk) = futures_util::StreamExt::next(&mut stream).await {
+                let Ok(chunk) = chunk else { break };
+                buf.extend_from_slice(&chunk);
+                while let Some(i) = buf.iter().position(|b| *b == b'\n') {
+                    let raw: Vec<u8> = buf.drain(..=i).collect();
+                    let text = String::from_utf8_lossy(&raw);
+                    let Some(d) = text.trim().strip_prefix("data:") else { continue };
+                    let Ok(v) = serde_json::from_str::<Value>(d.trim()) else { continue };
+                    if let Some(piece) = v["choices"][0]["delta"]["content"].as_str().filter(|t| !t.is_empty()) {
+                        wrote = true;
+                        if tx.send(line(json!({ "t": piece }))).await.is_err() {
+                            return; // the reader closed the chat
+                        }
+                    }
+                }
+            }
+            if wrote {
+                let _ = tx.send(line(json!({ "done": true, "provider": p.name }))).await;
+                return;
+            }
+            limits().lock().expect("chat limits lock").resting.insert(p.name, Instant::now());
+        }
+        let _ = tx.send(line(json!({ "fallback": true, "reason": "providers busy" }))).await;
+    });
+    respond(rx)
 }
 
 /* ---------------- Kixo Agent's brain ---------------- */
