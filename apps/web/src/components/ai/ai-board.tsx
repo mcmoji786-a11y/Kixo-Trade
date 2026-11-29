@@ -497,38 +497,81 @@ function StrongNow({ mints }: { mints?: string[] }) {
   );
 }
 
-/** The AI's past calls in plain sentences, checked an hour later. */
+/** The AI's recent strong calls, each checked one hour later, in plain words: what it said,
+ *  how low and how high the coin went in the next hour, and whether the call came true. */
 function Calls({ calls, now }: { calls?: Call[]; now: number }) {
   const list = (calls ?? []).filter((c) => c.dump >= 0.4 || verdict(riskOf(c)).key === "good");
+  const danger = list.filter((c) => c.dump >= 0.4);
+  const good = list.filter((c) => c.dump < 0.4);
+  const right = (c: Call) => (c.dump >= 0.4 ? c.dumped : c.doubled);
+  // Cut toward zero, so a fall of 69.6% reads −69% (not −70%, which would look like a hit).
+  const move = (x: number) => {
+    const v = Math.trunc((x - 1) * 100);
+    return v === 0 ? "0%" : `${v > 0 ? "+" : "−"}${Math.abs(v)}%`;
+  };
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-surface">
       <div className="border-b border-border px-4 py-3">
         <h2 className="text-sm font-medium text-text">Was the AI right?</h2>
-        <p className="mt-0.5 text-xs text-muted">Its recent calls, checked one hour later</p>
+        <p className="mt-0.5 text-xs text-muted">Its strong calls, checked one hour later</p>
       </div>
+
+      {list.length > 0 && (
+        <div className="flex flex-col gap-3 border-b border-border px-4 py-3">
+          {danger.length > 0 && <Score label="Danger calls" right={danger.filter(right).length} of={danger.length} tone="bg-negative" />}
+          {good.length > 0 && <Score label="Good odds calls" right={good.filter(right).length} of={good.length} tone="bg-positive" />}
+          <p className="text-[11px] leading-4 text-muted">
+            <span className="text-negative">Danger</span> is right when the coin fell 70% or more within the hour. <span className="text-positive">Good odds</span> is right when it doubled
+          </p>
+        </div>
+      )}
+
       {list.length === 0 ? (
         <p className="px-6 py-10 text-center text-sm text-muted">Calls show here one hour after the AI makes them</p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {list.map((c) => {
-            const danger = c.dump >= 0.4;
-            const right = danger ? c.dumped : c.doubled;
-            const happened = danger ? `it fell ${Math.round((1 - c.low_x) * 100)}%` : `it rose ${Math.max(0, Math.round((c.high_x - 1) * 100))}%`;
+            const isDanger = c.dump >= 0.4;
+            const ok = right(c);
             return (
-              <li key={`${c.mint}${c.at}`} className="flex h-12 items-center gap-3 px-4">
-                <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${right ? "bg-positive/15 text-positive" : "bg-surface-3 text-muted"}`}>
-                  {right ? <Check size={14} strokeWidth={1.5} aria-label="Right" /> : <X size={14} strokeWidth={1.5} aria-label="Not this time" />}
+              <li key={`${c.mint}${c.at}`} className="flex items-center gap-3 px-4 py-2.5">
+                <span className={`grid size-7 shrink-0 place-items-center rounded-full ${ok ? "bg-positive/15 text-positive" : "bg-negative/10 text-negative"}`}>
+                  {ok ? <Check size={14} strokeWidth={2} /> : <X size={14} strokeWidth={2} />}
                 </span>
-                <Link href={tokenHref(c.mint)} className="min-w-0 flex-1 truncate text-sm text-text-2 hover:text-text">
-                  <span className="text-text">{c.symbol || c.mint.slice(0, 6)}</span>: said <span className={danger ? "text-negative" : "text-positive"}>{danger ? "Danger" : "Good odds"}</span>, {happened}
-                </Link>
-                <span className="shrink-0 font-mono text-[11px] text-muted">{ago(now, c.at)}</span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <Link href={tokenHref(c.mint)} className="truncate text-sm text-text hover:text-cyan">
+                      {c.symbol || c.mint.slice(0, 6)}
+                    </Link>
+                    <span className={`shrink-0 rounded-full border px-1.5 text-[10px] ${isDanger ? "border-negative/40 text-negative" : "border-positive/40 text-positive"}`}>said {isDanger ? "Danger" : "Good odds"}</span>
+                  </div>
+                  <p className="mt-0.5 font-mono text-[11px] text-muted">
+                    next hour: low <span className={c.low_x < 1 ? "text-negative" : "text-text-2"}>{move(c.low_x)}</span> · high <span className={c.high_x > 1 ? "text-positive" : "text-text-2"}>{move(c.high_x)}</span> · {ago(now, c.at)} ago
+                  </p>
+                </div>
+                <span className={`shrink-0 text-xs font-medium ${ok ? "text-positive" : "text-negative"}`}>{ok ? "Right" : "Wrong"}</span>
               </li>
             );
           })}
         </ul>
       )}
     </section>
+  );
+}
+
+function Score({ label, right, of, tone }: { label: string; right: number; of: number; tone: string }) {
+  return (
+    <div>
+      <div className="flex items-baseline justify-between text-xs">
+        <span className="text-text-2">{label}</span>
+        <span className="font-mono text-text">
+          {right} of {of} right
+        </span>
+      </div>
+      <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-surface-3">
+        <span className={`grow-x block h-full rounded-full ${tone}`} style={{ width: `${(right / of) * 100}%` }} />
+      </div>
+    </div>
   );
 }
 
