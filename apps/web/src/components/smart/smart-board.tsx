@@ -5,7 +5,10 @@ import { CopyButton, CopyTrades } from "./copy-trading";
 
 import { openWalletTracker } from "@/lib/tracker";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Brain, Check, Plus } from "lucide-react";
+import { Activity, Brain, Check, ChevronDown, Flame, Plus, Search } from "lucide-react";
+import Link from "next/link";
+import { tokenHref } from "@/lib/open-token";
+import { TradeLink } from "@/components/token/trade-link";
 import { GATEWAY_HTTP, GATEWAY_WS, sol, type TradeRow } from "@/lib/gateway";
 import { Move } from "@/components/discover/token-table";
 import { formatAge, useNow } from "@/components/radar/use-radar-feed";
@@ -60,8 +63,10 @@ const hold = (s: number) =>
       ? `${Math.round(s / 60)}m`
       : `${s}s`;
 
-/** Smart Money: wallets that keep taking profit on new Solana coins, from Kixo's own
- *  decoded trades. Selected automatically; bots that scalp every launch are left out. */
+/** Smart Money, laid out like a terminal: what these wallets did in figures, every wallet in
+ *  one sortable, searchable board (a row opens its trades and holdings), and on the right
+ *  what they are buying now and their trades as they happen. Wallets are picked
+ *  automatically from Kixo's own decoded trades; bots that scalp every launch are left out. */
 export function SmartMoneyBoard() {
   const [data, setData] = useState<Board | null>(null);
   const [failed, setFailed] = useState(false);
@@ -70,9 +75,7 @@ export function SmartMoneyBoard() {
     let alive = true;
     const load = async () => {
       try {
-        const res = await fetch(`${GATEWAY_HTTP}/smart-money`, {
-          cache: "no-store",
-        });
+        const res = await fetch(`${GATEWAY_HTTP}/smart-money`, { cache: "no-store" });
         const body = (await res.json()) as Board;
         if (alive) {
           setData(body);
@@ -90,323 +93,295 @@ export function SmartMoneyBoard() {
     };
   }, []);
 
-  const [sort, setSort] = useState<"profit" | "copy">("profit");
-  const leaders = sortLeaders(data?.leaders ?? [], sort);
+  const [sort, setSort] = useState<SortKey>("profit");
+  const [q, setQ] = useState("");
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const all = data?.leaders ?? [];
+  const ranked = sortLeaders(all, "profit");
+  const rankOf = new Map(ranked.map((l, i) => [l.wallet, i + 1]));
+  const leaders = sortLeaders(all, sort).filter((l) => !q.trim() || l.wallet.toLowerCase().includes(q.trim().toLowerCase()));
   const now = useNow();
-  const moves = useRankMoves(leaders.map((l) => l.wallet));
-  const live = useLeaderTrades(leaders.slice(0, 50).map((l) => l.wallet));
-  // One wallet open at a time; its trades show under it.
+  const moves = useRankMoves(ranked.map((l) => l.wallet));
+  const live = useLeaderTrades(ranked.slice(0, 50).map((l) => l.wallet));
   const [open, setOpen] = useState<string | null>(null);
   const toggle = (w: string) => setOpen((o) => (o === w ? null : w));
   const tradesOf = (w: string) => live.filter((t) => t.trade.wallet === w);
-  const openTop = open && leaders.slice(0, 3).some((l) => l.wallet === open);
   const hours = data ? data.tracking_secs / 3600 : 0;
-  const watched = data
-    ? hours >= 1
-      ? `${hours.toFixed(1)}h`
-      : `${Math.round(hours * 60)}m`
-    : "—";
-  const total = leaders.reduce((s, l) => s + l.realized_sol, 0);
-  const avgWin = leaders.length
-    ? leaders.reduce((s, l) => s + l.win_rate, 0) / leaders.length
-    : null;
+  const watched = data ? (hours >= 1 ? `${hours.toFixed(1)}h` : `${Math.round(hours * 60)}m`) : "—";
+  const total = all.reduce((s, l) => s + l.realized_sol, 0);
+  const avgWin = all.length ? all.reduce((s, l) => s + l.win_rate, 0) / all.length : null;
+  const copyable = all.filter((l) => l.copy_return_pct != null);
+  const bestCopy = copyable.length ? Math.max(...copyable.map((l) => l.copy_return_pct!)) : null;
+  const activeNow = now ? all.filter((l) => now / 1000 - l.last_trade < 600).length : 0;
 
   return (
-    <section className="flex flex-col gap-6">
-      {/* Title and key numbers */}
-      <div className="flex flex-wrap items-end justify-between gap-6">
-        <div>
+    <section className="flex flex-col gap-4">
+      {/* Command bar */}
+      <div className="rounded-2xl border border-border bg-surface">
+        <div className="flex flex-wrap items-center gap-x-8 gap-y-4 px-5 py-4">
           <div className="flex items-center gap-3">
-            <h1 className="text-xl font-medium text-text">Smart Money</h1>
-            <span className="flex items-center gap-1.5 rounded-md border border-border px-2 py-0.5 font-mono text-xs text-text-2">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${failed ? "bg-warning" : "live-ring bg-emerald"}`}
-              />
-              {failed ? "Offline" : "Live"}
+            <span className="grid size-11 place-items-center rounded-xl bg-emerald/12 text-emerald">
+              <Brain size={22} strokeWidth={1.75} />
             </span>
+            <div>
+              <h1 className="text-lg font-medium text-text">Smart Money</h1>
+              <p className={`mt-0.5 flex items-center gap-1.5 text-xs ${failed ? "text-warning" : "text-emerald"}`}>
+                <span className={`size-1.5 rounded-full ${failed ? "bg-warning" : "live-ring bg-emerald"}`} />
+                {failed ? "Offline, retrying" : `Live · watching for ${watched}`}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">
-            Real traders who keep taking profit on new Solana coins, picked
-            automatically from on-chain trades
-          </p>
+          <dl className="grid w-full grid-cols-3 gap-x-4 gap-y-3 sm:flex sm:w-auto sm:flex-1 sm:flex-wrap sm:items-center sm:gap-x-8">
+            <Kpi label="Smart wallets" value={data ? String(all.length) : "—"} raw={all.length} />
+            <Kpi label="Active, last 10 min" value={data ? String(activeNow) : "—"} />
+            <Kpi label="Realised by them" value={data ? `+${sol(total)}` : "—"} raw={total} tone="text-positive" />
+            <Kpi label="Average win rate" value={avgWin != null ? `${avgWin.toFixed(0)}%` : "—"} raw={avgWin} />
+            <Kpi label="Best copy score" value={bestCopy != null ? `${bestCopy >= 0 ? "+" : "−"}${Math.abs(bestCopy).toFixed(1)}%` : "—"} tone={bestCopy != null && bestCopy > 0 ? "text-positive" : "text-text"} />
+          </dl>
         </div>
-        <dl className="flex flex-wrap gap-x-10 gap-y-4">
-          <Stat
-            label="Smart wallets"
-            value={data ? String(leaders.length) : "—"}
-            raw={leaders.length}
-          />
-          <Stat
-            label="Realised by them"
-            value={data ? sol(total) : "—"}
-            raw={total}
-            tone="text-positive"
-          />
-          <Stat
-            label="Average win rate"
-            value={avgWin != null ? `${avgWin.toFixed(0)}%` : "—"}
-            raw={avgWin}
-          />
-          <Stat label="Watching for" value={watched} />
-        </dl>
-      </div>
-
-      {/* What qualifies a wallet */}
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface px-4 py-3">
-        <span className="mr-1 text-xs text-muted">
-          Every wallet here passed
-        </span>
-        {RULES.map((r) => (
-          <span
-            key={r}
-            className="flex h-6 items-center gap-1 rounded-full border border-border px-2 text-[11px] text-text-2"
-          >
-            <Check size={11} strokeWidth={1.5} className="text-positive" />
-            {r}
-          </span>
-        ))}
-      </div>
-
-      {!data && (
-        <p className="rounded-2xl border border-border bg-surface px-8 py-16 text-center text-sm text-muted">
-          {failed ? "Gateway offline. Retrying" : "Loading"}
-        </p>
-      )}
-
-      {data && leaders.length === 0 && <Scanning hours={hours} />}
-
-      {leaders.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex gap-1 rounded-lg border border-border bg-surface p-1" role="group" aria-label="Sort wallets">
-            {(
-              [
-                ["profit", "Most profit"],
-                ["copy", "Best to copy"],
-              ] as const
-            ).map(([k, label]) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={sort === k}
-                onClick={() => setSort(k)}
-                className={`h-8 rounded-md px-3 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-emerald ${sort === k ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`}
-              >
-                {label}
-              </button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-5 py-2.5 text-xs text-text-2">
+          <span>Real traders who keep taking profit on new Solana coins, picked automatically from on-chain trades.</span>
+          <button type="button" onClick={() => setRulesOpen(!rulesOpen)} aria-expanded={rulesOpen} className="ml-auto flex items-center gap-1 text-text-2 hover:text-text">
+            How wallets are picked
+            <ChevronDown size={13} strokeWidth={1.75} className={`transition-transform ${rulesOpen ? "rotate-180" : ""}`} />
+          </button>
+        </div>
+        {rulesOpen && (
+          <div className="flex flex-wrap gap-1.5 border-t border-border px-5 py-3">
+            {RULES.map((r) => (
+              <span key={r} className="flex h-6 items-center gap-1 rounded-full border border-border px-2 text-[11px] text-text-2">
+                <Check size={11} strokeWidth={1.75} className="text-positive" />
+                {r}
+              </span>
             ))}
           </div>
-          <p className="max-w-xl text-xs text-muted">
-            Copy score: what you would have made copying each trade 3 seconds late, after
-            0.5% fees each way. A wallet can win while its copiers lose
-          </p>
-        </div>
-      )}
+        )}
+      </div>
 
-      <CopyTrades leaders={leaders} />
+      <CopyTrades leaders={all} />
 
-      {/* Top three */}
-      {leaders.length > 0 && (
-        <div className="grid gap-3 lg:grid-cols-3">
-          {leaders.slice(0, 3).map((l, i) => (
-            <Podium
-              key={l.wallet}
-              leader={l}
-              rank={i + 1}
-              delay={i * 80}
-              move={moves.get(l.wallet)}
-              now={now}
-              open={open === l.wallet}
-              trades={tradesOf(l.wallet).length}
-              onToggle={() => toggle(l.wallet)}
-            />
-          ))}
-        </div>
-      )}
-      {openTop && (
-        <div className="overflow-hidden rounded-2xl border border-cyan/30 bg-surface">
-          <p className="flex items-center gap-2 px-4 pt-3 text-sm text-text">
-            <WalletDot address={open!} size={16} />
-            Wallet #{leaders.findIndex((l) => l.wallet === open) + 1}
-          </p>
-          <LeaderDetail wallet={open!} live={tradesOf(open!)} now={now} />
-        </div>
-      )}
-
-      {/* Everyone else */}
-      {leaders.length > 3 && (
-        <div className="overflow-x-auto rounded-2xl border border-border bg-surface">
-          <table className="w-full min-w-220 text-sm whitespace-nowrap">
-            <thead>
-              <tr className="h-10 border-b border-border text-left text-xs text-muted">
-                <th className="w-12 pl-5 font-normal">#</th>
-                <th className="font-normal">Wallet</th>
-                <th className="px-3 text-right font-normal">Realised profit</th>
-                <th className="w-48 px-3 font-normal">Win rate</th>
-                <th className="px-3 text-right font-normal">Avg hold</th>
-                <th className="px-3 text-right font-normal">Last trade</th>
-                <th className="px-3 text-right font-normal">Copy score</th>
-                <th className="px-3 text-right font-normal">SOL now</th>
-                <th className="pr-5" />
-              </tr>
-            </thead>
-            <tbody>
-              {leaders.slice(3).map((l, i) => (
-                <Fragment key={l.wallet}>
-                  <tr
-                    onClick={() => toggle(l.wallet)}
-                    className={`fade-up h-12 cursor-pointer border-b border-border hover:bg-surface-2 ${open === l.wallet ? "bg-surface-2" : ""}`}
-                    style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
-                  >
-                    <td className="pl-5 font-mono text-xs text-muted">
-                      <span className="flex flex-col leading-4">
-                        {i + 4}
-                        <Move by={moves.get(l.wallet)} />
-                      </span>
-                    </td>
-                    <td>
-                      <span className="flex items-center gap-2">
-                        <WalletDot address={l.wallet} />
-                        <WalletLink address={l.wallet} badges={false} />
-                        <PortfolioLink wallet={l.wallet} />
-                        <CopyButton leader={l} />
-                      </span>
-                    </td>
-                    <td className="px-3 text-right font-mono text-positive">
-                      <Tick value={l.realized_sol}>+{sol(l.realized_sol)}</Tick>
-                    </td>
-                    <td className="px-3">
-                      <WinBar rate={l.win_rate} wins={l.wins} coins={l.coins} />
-                    </td>
-                    <td className="px-3 text-right font-mono text-text-2">
-                      {hold(l.avg_hold_secs)}
-                    </td>
-                    <td className="px-3 text-right font-mono text-xs text-text-2">
-                      {now
-                        ? `${formatAge(now / 1000 - l.last_trade)} ago`
-                        : "—"}
-                    </td>
-                    <td className="px-3 text-right font-mono">
-                      <CopyScore l={l} />
-                    </td>
-                    <td className="px-3 text-right font-mono text-text-2">
-                      {l.sol_balance != null ? sol(l.sol_balance) : "—"}
-                    </td>
-                    <td className="pr-5 text-right">
-                      <span className="inline-flex items-center gap-2">
-                        <TradesToggle
-                          open={open === l.wallet}
-                          count={tradesOf(l.wallet).length}
-                          onClick={() => toggle(l.wallet)}
-                        />
-                        <MonitorButton wallet={l.wallet} rank={i + 4} />
-                      </span>
-                    </td>
-                  </tr>
-                  {open === l.wallet && (
-                    <tr className="border-b border-border">
-                      <td colSpan={8} className="p-0">
-                        <LeaderDetail wallet={l.wallet} live={tradesOf(l.wallet)} now={now} />
-                      </td>
-                    </tr>
-                  )}
-                </Fragment>
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        {/* The board */}
+        <div className="min-w-0 overflow-hidden rounded-2xl border border-border bg-surface">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+            <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Sort wallets">
+              {SORTS.map(([k, label]) => (
+                <button key={k} type="button" aria-pressed={sort === k} onClick={() => setSort(k)} className={`h-7 rounded-md px-3 text-xs transition-colors ${sort === k ? "bg-surface-3 text-text" : "text-muted hover:text-text"}`}>
+                  {label}
+                </button>
               ))}
-            </tbody>
-          </table>
+            </div>
+            <label className="flex h-8 w-full items-center gap-2 rounded-lg border border-border bg-bg px-2.5 sm:w-56">
+              <Search size={13} strokeWidth={1.75} className="text-muted" />
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a wallet" aria-label="Find a wallet" className="min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-muted" />
+            </label>
+          </div>
+
+          {!data ? (
+            <p className="px-8 py-16 text-center text-sm text-muted">{failed ? "Gateway offline. Retrying" : "Loading"}</p>
+          ) : all.length === 0 ? (
+            <Scanning hours={hours} />
+          ) : leaders.length === 0 ? (
+            <p className="px-8 py-12 text-center text-sm text-muted">No wallet matches</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-230 text-sm whitespace-nowrap">
+                <thead className="sticky top-0 z-10 bg-surface">
+                  <tr className="h-9 border-b border-border text-left text-[11px] text-muted">
+                    <th className="w-12 pl-4 font-normal">#</th>
+                    <th className="font-normal">Wallet</th>
+                    <th className="px-3 text-right font-normal">Realised</th>
+                    <th className="w-44 px-3 font-normal">Win rate</th>
+                    <th className="px-3 text-right font-normal">Avg hold</th>
+                    <th className="px-3 text-right font-normal">Last trade</th>
+                    <th className="px-3 text-right font-normal" title="What copying each trade 3 seconds late made, after 0.5% fees each way">
+                      Copy score
+                    </th>
+                    <th className="px-3 text-right font-normal">SOL now</th>
+                    <th className="pr-4" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {leaders.map((l, i) => {
+                    const rank = rankOf.get(l.wallet) ?? i + 1;
+                    const recent = now > 0 && now / 1000 - l.last_trade < 120;
+                    return (
+                      <Fragment key={l.wallet}>
+                        <tr onClick={() => toggle(l.wallet)} className={`row-in h-12 cursor-pointer border-b border-border hover:bg-surface-2 ${open === l.wallet ? "bg-surface-2" : ""}`}>
+                          <td className="pl-4 font-mono text-xs">
+                            <span className="flex flex-col leading-4">
+                              <span className={rank <= 3 ? "text-emerald" : "text-muted"}>{rank}</span>
+                              <Move by={moves.get(l.wallet)} />
+                            </span>
+                          </td>
+                          <td>
+                            <span className="flex items-center gap-2">
+                              <WalletDot address={l.wallet} size={22} />
+                              <WalletLink address={l.wallet} badges={false} />
+                              {recent && <span className="size-1.5 rounded-full bg-emerald live-ring" title="Traded in the last 2 minutes" />}
+                            </span>
+                          </td>
+                          <td className="px-3 text-right font-mono text-positive">
+                            <Tick value={l.realized_sol}>+{sol(l.realized_sol)}</Tick>
+                          </td>
+                          <td className="px-3">
+                            <WinBar rate={l.win_rate} wins={l.wins} coins={l.coins} />
+                          </td>
+                          <td className="px-3 text-right font-mono text-xs text-text-2">{hold(l.avg_hold_secs)}</td>
+                          <td className={`px-3 text-right font-mono text-xs ${recent ? "text-emerald" : "text-text-2"}`}>{now ? `${formatAge(now / 1000 - l.last_trade)} ago` : "—"}</td>
+                          <td className="px-3 text-right font-mono">
+                            <CopyScore l={l} />
+                          </td>
+                          <td className="px-3 text-right font-mono text-xs text-text-2">{l.sol_balance != null ? sol(l.sol_balance) : "—"}</td>
+                          <td className="pr-4 text-right">
+                            <span className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                              <CopyButton leader={l} />
+                              <PortfolioLink wallet={l.wallet} />
+                              <MonitorButton wallet={l.wallet} rank={rank} />
+                              <TradesToggle open={open === l.wallet} count={tradesOf(l.wallet).length} onClick={() => toggle(l.wallet)} />
+                            </span>
+                          </td>
+                        </tr>
+                        {open === l.wallet && (
+                          <tr className="border-b border-border bg-bg/40">
+                            <td colSpan={9} className="p-0">
+                              <div className="flex flex-wrap items-center gap-3 px-4 pt-3 text-xs text-text-2">
+                                Holding now: <TopHoldings wallet={l.wallet} />
+                              </div>
+                              <LeaderDetail wallet={l.wallet} live={tradesOf(l.wallet)} now={now} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
-      )}
+
+        {/* What they do now */}
+        <aside className="flex flex-col gap-4">
+          <BuyingNow live={live} now={now} />
+          <LiveFeed live={live} now={now} rankOf={rankOf} />
+        </aside>
+      </div>
 
       <p className="max-w-3xl text-xs leading-5 text-muted">
-        Profit is realised on sells only, from trades Kixo decoded since it
-        started watching. Past results do not predict future ones, and following
-        a wallet is not a recommendation.
+        Profit is realised on sells only, from trades Kixo decoded since it started watching. The copy score is what copying each trade 3 seconds late made after 0.5% fees each way: a wallet can win while its copiers lose. Past results do not predict future ones, and following a wallet is not a recommendation.
       </p>
     </section>
   );
 }
 
-function Podium({
-  leader: l,
-  rank,
-  delay,
-  move,
-  now,
-  open,
-  trades,
-  onToggle,
-}: {
-  leader: Leader;
-  rank: number;
-  delay: number;
-  move?: number;
-  now: number;
-  open: boolean;
-  trades: number;
-  onToggle: () => void;
-}) {
+type SortKey = "profit" | "copy" | "win" | "recent";
+const SORTS: [SortKey, string][] = [
+  ["profit", "Most profit"],
+  ["copy", "Best to copy"],
+  ["win", "Win rate"],
+  ["recent", "Most recent"],
+];
+
+function Kpi({ label, value, raw, tone = "text-text" }: { label: string; value: string; raw?: number | null; tone?: string }) {
   return (
-    <article
-      onClick={onToggle}
-      className={`fade-up flex cursor-pointer flex-col gap-4 rounded-2xl border bg-surface p-5 transition-colors hover:bg-surface-2 ${open ? "border-cyan/40" : "border-border"}`}
-      style={{ animationDelay: `${delay}ms` }}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <span className="flex min-w-0 items-center gap-2">
-          <WalletDot address={l.wallet} size={28} />
-          <WalletLink address={l.wallet} badges={false} />
-          <PortfolioLink wallet={l.wallet} />
-                        <CopyButton leader={l} />
-        </span>
-        <span className="flex items-center gap-2 font-mono text-xs text-muted">
-          <Move by={move} />#{rank}
+    <div className="min-w-24">
+      <dt className="text-[11px] text-muted">{label}</dt>
+      <dd className={`font-mono text-base tabular-nums whitespace-nowrap ${tone}`}>
+        <Tick value={raw ?? null}>{value}</Tick>
+      </dd>
+    </div>
+  );
+}
+
+/** The coins several smart wallets bought in the last 30 minutes, most wallets first. */
+function BuyingNow({ live, now }: { live: LiveTrade[]; now: number }) {
+  const since = now / 1000 - 1800;
+  const by = new Map<string, { mint: string; symbol: string | null; wallets: Set<string>; sol: number; last: number }>();
+  for (const t of live) {
+    if (!t.trade.is_buy || t.trade.ts < since) continue;
+    const e = by.get(t.mint) ?? { mint: t.mint, symbol: t.symbol, wallets: new Set<string>(), sol: 0, last: 0 };
+    e.wallets.add(t.trade.wallet);
+    e.sol += t.trade.sol;
+    e.last = Math.max(e.last, t.trade.ts);
+    by.set(t.mint, e);
+  }
+  const list = [...by.values()].sort((a, b) => b.wallets.size - a.wallets.size || b.sol - a.sol).slice(0, 8);
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+      <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
+        <h2 className="flex items-center gap-2 text-sm font-medium text-text">
+          <Flame size={15} strokeWidth={1.75} className="text-emerald" />
+          Smart money is buying
+        </h2>
+        <span className="text-[11px] text-muted">last 30 min</span>
+      </div>
+      {list.length === 0 ? (
+        <p className="px-4 py-8 text-center text-xs text-muted">No buys by these wallets in the last 30 minutes</p>
+      ) : (
+        <ul className="divide-y divide-border">
+          {list.map((c) => (
+            <li key={c.mint} className="flex items-center gap-3 px-4 py-2.5">
+              <Link href={tokenHref(c.mint)} className="min-w-0 flex-1">
+                <span className="block truncate text-sm text-text hover:text-cyan">{c.symbol || `${c.mint.slice(0, 4)}…`}</span>
+                <span className="font-mono text-[11px] text-muted">
+                  {sol(c.sol)} bought · {formatAge(now / 1000 - c.last)} ago
+                </span>
+              </Link>
+              <span className={`rounded-full px-2 py-0.5 font-mono text-xs ${c.wallets.size >= 2 ? "bg-emerald/15 text-emerald" : "bg-surface-3 text-text-2"}`} title="Smart wallets that bought it">
+                {c.wallets.size} wallet{c.wallets.size === 1 ? "" : "s"}
+              </span>
+              <TradeLink mint={c.mint} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+/** Every trade by the listed wallets as it happens. */
+function LiveFeed({ live, now, rankOf }: { live: LiveTrade[]; now: number; rankOf: Map<string, number> }) {
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+      <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
+        <h2 className="flex items-center gap-2 text-sm font-medium text-text">
+          <Activity size={15} strokeWidth={1.75} className="text-text-2" />
+          Live trades
+        </h2>
+        <span className="flex items-center gap-1.5 text-[11px] text-emerald">
+          <span className="live-ring size-1.5 rounded-full bg-emerald" />
+          live
         </span>
       </div>
-      <div className="flex items-baseline gap-2">
-        <Tick
-          value={l.realized_sol}
-          className="font-mono text-2xl text-positive"
-        >
-          +{sol(l.realized_sol)}
-        </Tick>
-        <span className="text-xs text-muted">realised</span>
-      </div>
-      <WinBar rate={l.win_rate} wins={l.wins} coins={l.coins} />
-      <dl className="grid grid-cols-4 gap-2 border-t border-border pt-3 font-mono text-xs">
-        <div>
-          <dt className="font-sans text-[11px] text-muted">Coins sold</dt>
-          <dd className="mt-0.5 text-text">{l.coins}</dd>
-        </div>
-        <div>
-          <dt className="font-sans text-[11px] text-muted">Avg hold</dt>
-          <dd className="mt-0.5 text-text">{hold(l.avg_hold_secs)}</dd>
-        </div>
-        <div>
-          <dt className="font-sans text-[11px] text-muted">Last trade</dt>
-          <dd className="mt-0.5 text-text">
-            {now ? `${formatAge(now / 1000 - l.last_trade)} ago` : "—"}
-          </dd>
-        </div>
-        <div>
-          <dt className="font-sans text-[11px] text-muted">Copy score</dt>
-          <dd className="mt-0.5">
-            <CopyScore l={l} />
-          </dd>
-        </div>
-      </dl>
-      <div className="flex items-center justify-between gap-3">
-        <TopHoldings wallet={l.wallet} />
-        <span className="flex items-center gap-2">
-          <TradesToggle open={open} count={trades} onClick={onToggle} />
-          <MonitorButton wallet={l.wallet} rank={rank} />
-        </span>
-      </div>
-    </article>
+      {live.length === 0 ? (
+        <p className="px-4 py-8 text-center text-xs text-muted">Their trades show here as they happen</p>
+      ) : (
+        <ul className="max-h-[520px] divide-y divide-border overflow-y-auto">
+          {live.slice(0, 40).map((t) => (
+            <li key={t.trade.signature} className="row-in flex items-center gap-2.5 px-4 py-2 text-xs">
+              <span className={`w-9 shrink-0 rounded px-1 text-center font-medium ${t.trade.is_buy ? "bg-positive/12 text-positive" : "bg-negative/12 text-negative"}`}>{t.trade.is_buy ? "Buy" : "Sell"}</span>
+              <Link href={tokenHref(t.mint)} className="min-w-0 flex-1 truncate text-text hover:text-cyan">
+                {t.symbol || `${t.mint.slice(0, 4)}…`}
+              </Link>
+              <span className="font-mono text-text-2">{sol(t.trade.sol)}</span>
+              <span className="flex w-16 shrink-0 items-center justify-end gap-1 font-mono text-muted" title={t.trade.wallet}>
+                <WalletDot address={t.trade.wallet} size={12} />#{rankOf.get(t.trade.wallet) ?? "?"}
+              </span>
+              <span className="w-10 shrink-0 text-right font-mono text-muted">{now ? formatAge(now / 1000 - t.trade.ts) : ""}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
 /** Wallets with a measured copy return first, best first; the rest by profit. */
-function sortLeaders(list: Leader[], by: "profit" | "copy") {
+function sortLeaders(list: Leader[], by: SortKey) {
   if (by === "profit") return list;
+  if (by === "win") return [...list].sort((a, b) => b.win_rate - a.win_rate || b.coins - a.coins);
+  if (by === "recent") return [...list].sort((a, b) => b.last_trade - a.last_trade);
   return [...list].sort((a, b) => (b.copy_return_pct ?? -Infinity) - (a.copy_return_pct ?? -Infinity) || b.realized_sol - a.realized_sol);
 }
 
@@ -488,27 +463,6 @@ function Scanning({ hours }: { hours: number }) {
   );
 }
 
-function Stat({
-  label,
-  value,
-  raw,
-  tone = "text-text",
-}: {
-  label: string;
-  value: string;
-  raw?: number | null;
-  tone?: string;
-}) {
-  return (
-    <div>
-      <dt className="text-xs text-muted">{label}</dt>
-      <dd className={`mt-1 font-mono text-xl ${tone}`}>
-        <Tick value={raw}>{value}</Tick>
-      </dd>
-    </div>
-  );
-}
-
 /** Sends a smart wallet to the user's Wallet Monitor. */
 function MonitorButton({ wallet, rank }: { wallet: string; rank: number }) {
   const m = useMonitor();
@@ -574,13 +528,13 @@ function useLeaderTrades(wallets: string[]) {
     );
     ws.onmessage = (e) => {
       const msg = JSON.parse(e.data);
-      if (msg.type === "history") setTrades(msg.trades.slice(0, 30));
+      if (msg.type === "history") setTrades(msg.trades.slice(0, 120));
       if (msg.type === "trade")
         setTrades((cur) =>
           [
             { mint: msg.mint, symbol: msg.symbol, trade: msg.trade },
             ...cur,
-          ].slice(0, 30),
+          ].slice(0, 120),
         );
     };
     return () => {
