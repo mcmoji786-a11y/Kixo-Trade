@@ -299,6 +299,8 @@ function LiveFeed({ data, now }: { data: Overview | null; now: number }) {
                 const v = verdict(riskOf(p));
                 const ch = since(p.now_x);
                 const peak = since(p.peak_x);
+                // Under a minute since the call and no move yet: nothing to show.
+                const fresh = now > 0 && now / 1000 - p.at < 60 && Math.abs(ch ?? 0) < 0.05;
                 return (
                   <tr key={p.mint} className={`row-in h-12 border-b border-border last:border-0 hover:bg-surface-2 ${v.key === "good" ? "bg-positive/5" : ""}`}>
                     <td className="pl-4">
@@ -322,8 +324,8 @@ function LiveFeed({ data, now }: { data: Overview | null; now: number }) {
                       <Meter value={p.pump} tone={p.pump >= 0.15 ? "bg-positive" : "bg-text-2/50"} />
                     </td>
                     <td className="px-3 text-right font-mono text-xs text-text-2">{money(p.mc_usd)}</td>
-                    <td className={`px-3 text-right font-mono text-xs ${pctTone(ch)}`}>
-                      <Tick value={ch}>{pctText(ch)}</Tick>
+                    <td className={`px-3 text-right font-mono text-xs ${fresh ? "text-muted" : pctTone(ch)}`}>
+                      {fresh ? "just called" : <Tick value={ch}>{pctText(ch)}</Tick>}
                     </td>
                     <td className={`px-3 text-right font-mono text-xs ${pctTone(peak)}`}>{pctText(peak)}</td>
                     <td className="pr-4 text-right">

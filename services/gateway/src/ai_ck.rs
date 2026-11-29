@@ -72,6 +72,46 @@ pub struct Look {
     pub top10_held: f64,
     #[serde(default)]
     pub dev_sold_frac: f64,
+    /// Why a coin the model liked was still not picked (a plain red flag), if so.
+    #[serde(default)]
+    pub veto: Option<String>,
+}
+
+/// Fewest wallets a pick must have, the most the top 10 may hold of what wallets hold, the
+/// most bundles or early snipers may hold of the supply, and the smallest market cap.
+const MIN_HOLDERS: u64 = 20;
+const MAX_TOP10_HELD: f64 = 0.5;
+const MAX_GROUP_PCT: f64 = 30.0;
+const MIN_MC_USD: f64 = 5_000.0;
+
+/// Plain red flags that rule a coin out whatever the model says. A model trained on numbers
+/// can like a coin with four holders because "every first buyer still holds", or one whose
+/// creator rugged before; no pick should ever look like that.
+fn veto(l: &Look, ft: Option<&crate::FeedToken>) -> Option<String> {
+    if l.holders < MIN_HOLDERS {
+        return Some(format!("only {} wallets hold it", l.holders));
+    }
+    if l.top10_held > MAX_TOP10_HELD {
+        return Some(format!("top 10 wallets hold {:.0}% of what wallets hold", l.top10_held * 100.0));
+    }
+    let ft = ft?;
+    if let Some(d) = &ft.dev_report {
+        if d.rugged >= 2 || (d.coins >= 2 && d.rugged * 2 >= d.coins) {
+            return Some(format!("creator rugged {} of {} earlier coins", d.rugged, d.coins));
+        }
+    }
+    if let Some(m) = &ft.market {
+        if m.bundle_pct > MAX_GROUP_PCT {
+            return Some(format!("bundles hold {:.0}% of the supply", m.bundle_pct));
+        }
+        if m.sniper_pct > MAX_GROUP_PCT {
+            return Some(format!("early snipers hold {:.0}% of the supply", m.sniper_pct));
+        }
+        if m.mc_usd.is_some_and(|mc| mc < MIN_MC_USD) {
+            return Some("market cap under $5K".to_string());
+        }
+    }
+    None
 }
 
 impl Look {
@@ -234,13 +274,13 @@ pub async fn run(ctx: crate::ai_risk::AiCtx) {
             let Some(v) = v else { continue };
             let win = v["win"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0);
             let line = v["line"].as_f64();
-            let passed = line.is_some_and(|l| win >= l) && p0 > 0.0;
-            let look = Look {
+            let model_pass = line.is_some_and(|l| win >= l) && p0 > 0.0;
+            let mut look = Look {
                 ck,
                 win,
                 crash: v["crash"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
                 line,
-                passed,
+                passed: model_pass,
                 at: now(),
                 p0,
                 lo: p0,
@@ -253,7 +293,13 @@ pub async fn run(ctx: crate::ai_risk::AiCtx) {
                 early_still: v["early_still"].as_f64().unwrap_or(0.0),
                 top10_held: v["top10_held"].as_f64().unwrap_or(0.0),
                 dev_sold_frac: v["dev_sold_frac"].as_f64().unwrap_or(0.0),
+                veto: None,
             };
+            if model_pass {
+                let board = ctx.app.board.lock().expect("board lock");
+                look.veto = veto(&look, board.tokens.get(&mint));
+                look.passed = look.veto.is_none();
+            }
             let mut s = store().lock().expect("ck store lock");
             s.ready = true;
             // A picked coin keeps the look that picked it: that is the trade on record.
@@ -333,6 +379,8 @@ pub fn picks(board: &crate::Board, t: i64) -> (Vec<(String, Look)>, Value) {
                 && l.at >= t - HOLD
                 && l.hit != Some(false)
                 && board.tokens.get(*m).is_some_and(|ft| !crate::ai_chat::crude(&ft.token.symbol, &ft.token.name))
+                // Picks made before the red-flag check, or whose flags showed up later.
+                && veto(l, board.tokens.get(*m)).is_none()
         })
         .map(|(m, l)| (m.clone(), l.clone()))
         .collect();
@@ -376,7 +424,7 @@ mod tests {
     }
 
     fn look(p0: f64) -> Look {
-        Look { ck: 900, win: 0.4, crash: 0.1, line: Some(0.3), passed: true, at: now(), p0, lo: p0, hi: p0, last: p0, hit: None, resolved: false, symbol: "S".into(), holders: 50, early_still: 0.4, top10_held: 0.3, dev_sold_frac: 0.0 }
+        Look { ck: 900, win: 0.4, crash: 0.1, line: Some(0.3), passed: true, at: now(), p0, lo: p0, hi: p0, last: p0, hit: None, resolved: false, symbol: "S".into(), holders: 50, early_still: 0.4, top10_held: 0.3, dev_sold_frac: 0.0, veto: None }
     }
 
     #[test]
@@ -412,5 +460,17 @@ mod tests {
         l.hit = None;
         l.last = 1.0;
         assert!(l.result() < 0.0, "flat after an hour still loses the fees");
+    }
+
+    #[test]
+    fn red_flags_veto_a_pick_whatever_the_model_says() {
+        let mut thin = look(1.0);
+        thin.holders = 4;
+        thin.top10_held = 1.0;
+        assert_eq!(veto(&thin, None).as_deref(), Some("only 4 wallets hold it"));
+        let mut held = look(1.0);
+        held.top10_held = 0.8;
+        assert!(veto(&held, None).is_some_and(|v| v.starts_with("top 10")));
+        assert_eq!(veto(&look(1.0), None), None);
     }
 }

@@ -554,7 +554,14 @@ pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
         by_pump.sort_by(|a, b| b.1.pump.total_cmp(&a.1.pump));
         // Every coin the AI scored in the last 30 minutes, newest first: the live feed on
         // the AI page, so it shows the AI at work and not only its few strongest calls.
-        let latest = recent.iter().filter(|(m, _)| polite(m)).take(LATEST_N).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>();
+        // Coins already dead by the call (under $1K) say nothing about the AI and only crowd it.
+        let latest = recent
+            .iter()
+            .filter(|(m, _)| polite(m))
+            .map(|(m, r)| card(m, r, &board))
+            .filter(|c| c["mc_usd"].as_f64().is_none_or(|mc| mc >= 1_000.0))
+            .take(LATEST_N)
+            .collect::<Vec<_>>();
         (
             by_dump.iter().take(12).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>(),
             by_pump.iter().take(12).map(|(m, r)| card(m, r, &board)).collect::<Vec<_>>(),
