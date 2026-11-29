@@ -136,6 +136,11 @@ export type SnipePosition = {
   sellSig?: string;
   /** Why an order failed, shown in the history. */
   error?: string;
+  /** Real snipes whose sell has not landed yet: the engine tries again (with more slippage
+   *  each time) until it sells, the tokens are gone, or the tries run out. */
+  sellPending?: boolean;
+  sellTries?: number;
+  sellTryAt?: number;
 };
 
 type State = { settings: SniperSettings; positions: SnipePosition[] };
@@ -186,6 +191,24 @@ function set(next: State) {
   listeners.forEach((l) => l());
 }
 const get = () => (load(), state);
+
+// Another tab of Kixo changed the sniper (rules, a buy, a sell): read it again, so every tab
+// shows the same snipes and the tab that runs the engine trades on the latest state.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (e) => {
+    if (loadedFor === undefined || e.key !== keyFor(loadedFor) || !e.newValue) return;
+    try {
+      const s = JSON.parse(e.newValue) as Partial<State>;
+      state = { settings: { ...DEFAULT_SNIPER, ...s.settings }, positions: s.positions ?? [] };
+      listeners.forEach((l) => l());
+    } catch {
+      // Unreadable: keep what this tab has.
+    }
+  });
+}
+
+/** The snipes right now, for the engine (outside React). */
+export const sniperPositions = () => get().positions;
 const subscribe = (l: () => void) => (listeners.add(l), () => listeners.delete(l));
 
 export function useSniper() {
