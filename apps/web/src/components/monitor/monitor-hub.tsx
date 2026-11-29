@@ -12,8 +12,8 @@ import { XTracker } from "@/components/xtrack/x-tracker";
 type Tab = "wallets" | "kols" | "calls";
 const TABS: { key: Tab; label: string; hint: string; flag: keyof Features }[] = [
   { key: "wallets", label: "Wallets", hint: "Wallets you follow", flag: "wallet_monitor" },
-  { key: "kols", label: "KOLs", hint: "Well-known traders", flag: "kol_tracker" },
-  { key: "calls", label: "Calls", hint: "Coins posted on X", flag: "x_tracker" },
+  { key: "kols", label: "Traders", hint: "KOLs on X and Kixo traders", flag: "kol_tracker" },
+  { key: "calls", label: "Calls on X", hint: "Coins posted on X", flag: "x_tracker" },
 ];
 
 export function MonitorHub() {
@@ -30,7 +30,7 @@ export function MonitorHub() {
       <header className="flex flex-col gap-4">
         <div>
           <h1 className="text-xl font-medium text-text">Wallet Monitor</h1>
-          <p className="mt-1 max-w-2xl text-sm text-text-2">Follow wallets, well-known traders and coin calls on X. Their buys, sells and posts land here as they happen, and alerts reach you when Kixo is closed</p>
+          <p className="mt-1 max-w-2xl text-sm text-text-2">Follow wallets, well-known traders, Kixo traders and coin calls on X. Their trades land here as they happen, alerts reach you even when Kixo is closed, and any of them can be copied in one click</p>
         </div>
         {tabs.length > 1 && (
           <div role="tablist" aria-label="Monitor" className="flex gap-1 border-b border-border">

@@ -10,6 +10,10 @@ import { tokenHref } from "@/lib/open-token";
 import { useMonitor } from "@/lib/prefs";
 import { TokenLogo } from "@/components/token/token-bits";
 import { formatAge, useNow } from "@/components/radar/use-radar-feed";
+import { getFeed, getLeaders, timeAgo, type Leader, type SocialTrade } from "@/lib/social";
+import { TraderAvatar } from "@/components/social/social-bits";
+import { CopyTrader } from "@/components/social/trader-view";
+import { CopyButton } from "@/components/smart/copy-trading";
 
 type Row = { key: string; mint: string; symbol: string | null; image: string | null; trade: TradeRow; usd: number | null; kol: KolName | null };
 
@@ -18,6 +22,8 @@ export function KolBoard() {
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [only, setOnly] = useState<string | null>(null);
+  // Well-known traders on X, or Kixo's own traders (demo account, public profiles).
+  const [who, setWho] = useState<"x" | "kixo">("x");
   const rows = useKolTrades();
   const now = useNow();
   const monitor = useMonitor();
@@ -44,10 +50,28 @@ export function KolBoard() {
 
   return (
     <section className="flex flex-col gap-4">
-      <p className="max-w-2xl text-sm text-text-2">Well-known traders, named with their X accounts, and every trade they make on new Solana coins. Coins they bought show a KOL badge across Kixo. The bell sends a KOL&apos;s trades to your alerts</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-2xl text-sm text-text-2">{who === "x" ? "Well-known traders, named with their X accounts, and every trade they make on new Solana coins. The bell sends their trades to your alerts; Copy follows their buys and sells" : "Kixo's own traders, ranked by what they made on the demo account this week. Copy one and their new buys and sells are made on your demo account too"}</p>
+        <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Who">
+          {(
+            [
+              ["x", "KOLs on X"],
+              ["kixo", "Kixo traders"],
+            ] as const
+          ).map(([k, label]) => (
+            <button key={k} type="button" aria-pressed={who === k} onClick={() => setWho(k)} className={`h-8 rounded-md px-3 text-sm transition-colors ${who === k ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="grid gap-4 lg:grid-cols-[340px_minmax(0,1fr)]">
-        <section className="flex max-h-180 flex-col rounded-xl border border-border bg-surface">
+        <section className="flex max-h-180 flex-col rounded-2xl border border-border bg-surface">
+          {who === "kixo" ? (
+            <KixoTraders />
+          ) : (
+          <>
           <label className="flex h-11 items-center gap-2 border-b border-border px-3">
             <Search size={14} strokeWidth={1.5} className="text-muted" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search KOLs" aria-label="Search KOLs" className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted" />
@@ -78,6 +102,7 @@ export function KolBoard() {
                         <ExternalLink size={13} strokeWidth={1.5} />
                       </a>
                     )}
+                    <CopyButton leader={{ wallet: k.address, coins: 0, win_rate: 0, realized_sol: 0, copy_coins: 0, copy_return_pct: null }} />
                     <button
                       type="button"
                       onClick={() => (watched ? monitor.remove(k.address) : monitor.add(k.address, k.name))}
@@ -92,18 +117,22 @@ export function KolBoard() {
               })}
             </ul>
           )}
+          </>
+          )}
         </section>
 
-        <section className="rounded-xl border border-border bg-surface">
+        <section className="rounded-2xl border border-border bg-surface">
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <p className="text-sm text-text">{only ? `Trades by ${kols?.find((k) => k.address === only)?.name ?? "this KOL"}` : "Live KOL trades"}</p>
-            {only && (
+            <p className="text-sm text-text">{who === "kixo" ? "Kixo traders, live" : only ? `Trades by ${kols?.find((k) => k.address === only)?.name ?? "this KOL"}` : "Live KOL trades"}</p>
+            {who === "x" && only && (
               <button type="button" onClick={() => setOnly(null)} className="text-xs text-text-2 hover:text-text">
                 Show all
               </button>
             )}
           </div>
-          {shown.length === 0 ? (
+          {who === "kixo" ? (
+            <KixoTrades />
+          ) : shown.length === 0 ? (
             <p className="px-6 py-12 text-center text-sm text-muted">{kols?.length ? "No KOL trades in the last while. New ones appear here the moment they confirm" : "Trades appear here once KOLs are listed"}</p>
           ) : (
             <ul className="max-h-168 divide-y divide-border overflow-y-auto">
@@ -167,4 +196,96 @@ function useKolTrades() {
     };
   }, []);
   return rows;
+}
+
+/** Kixo's own traders: the best of the last 7 days on the demo account, to follow and copy. */
+function KixoTraders() {
+  const [rows, setRows] = useState<Leader[] | null>(null);
+  const [q, setQ] = useState("");
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      getLeaders("7d")
+        .then(async (r) => (r.leaders.length ? r : getLeaders("all")))
+        .then((r) => alive && setRows(r.leaders))
+        .catch(() => alive && setRows([]));
+    void load();
+    const id = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+  const list = (rows ?? []).filter((l) => !q || `${l.display_name} ${l.handle}`.toLowerCase().includes(q.toLowerCase()));
+  return (
+    <>
+      <label className="flex h-11 items-center gap-2 border-b border-border px-3">
+        <Search size={14} strokeWidth={1.5} className="text-muted" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Kixo traders" aria-label="Search Kixo traders" className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-muted" />
+      </label>
+      {!rows ? (
+        <p className="px-4 py-8 text-sm text-muted">Loading</p>
+      ) : list.length === 0 ? (
+        <p className="px-4 py-8 text-sm leading-6 text-text-2">No Kixo traders ranked yet. Traders show here once they close demo trades with a public profile</p>
+      ) : (
+        <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto">
+          {list.map((l) => (
+            <li key={l.handle} className="flex items-center gap-3 px-3 py-2.5">
+              <Link href={`/u/${l.handle}`} className="flex min-w-0 flex-1 items-center gap-3">
+                <TraderAvatar handle={l.handle} src={l.avatar_url} size={32} />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm text-text">{l.display_name || l.handle}</span>
+                  <span className="block truncate font-mono text-[11px] text-muted">
+                    <span className={(l.realized_usd ?? 0) >= 0 ? "text-positive" : "text-negative"}>{l.realized_usd == null ? "hidden" : `${l.realized_usd >= 0 ? "+" : "−"}$${Math.abs(l.realized_usd).toFixed(0)}`}</span> · {Math.round(l.win_rate)}% won · {l.trades} trades
+                  </span>
+                </span>
+              </Link>
+              <CopyTrader handle={l.handle} compact />
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** Kixo traders' demo trades as they happen (the public community feed). */
+function KixoTrades() {
+  const [items, setItems] = useState<SocialTrade[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      getFeed("everyone")
+        .then((r) => alive && setItems(r.items))
+        .catch(() => alive && setItems((cur) => cur ?? []));
+    void load();
+    const id = setInterval(load, 15_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, []);
+  if (!items) return <p className="px-6 py-12 text-center text-sm text-muted">Loading</p>;
+  if (!items.length) return <p className="px-6 py-12 text-center text-sm text-muted">No trades by Kixo traders yet</p>;
+  return (
+    <ul className="max-h-168 divide-y divide-border overflow-y-auto">
+      {items.slice(0, 80).map((t) => (
+        <li key={t.id} className="row-in flex min-h-12 items-center gap-3 px-4 py-2 text-sm">
+          <Link href={t.handle ? `/u/${t.handle}` : "#"} className="flex w-32 shrink-0 items-center gap-2 truncate text-text hover:text-cyan">
+            {t.handle && <TraderAvatar handle={t.handle} src={t.avatar_url} size={20} />}
+            <span className="truncate">{t.display_name || t.handle || "Trader"}</span>
+          </Link>
+          <span className={`w-9 shrink-0 text-xs ${t.side === "buy" ? "text-positive" : "text-negative"}`}>{t.side === "buy" ? "Buy" : "Sell"}</span>
+          <Link href={tokenHref(t.mint)} className="min-w-0 flex-1 truncate text-text hover:underline">
+            {t.symbol || `${t.mint.slice(0, 4)}…`}
+          </Link>
+          <span className="w-24 text-right font-mono text-xs text-text">
+            {t.usd != null ? `$${t.usd.toFixed(t.usd >= 100 ? 0 : 2)}` : "—"}
+            {t.side === "sell" && t.realized_pct != null && <span className={`block text-[11px] ${t.realized_pct >= 0 ? "text-positive" : "text-negative"}`}>{`${t.realized_pct >= 0 ? "+" : ""}${t.realized_pct.toFixed(0)}%`}</span>}
+          </span>
+          <span className="w-12 text-right font-mono text-xs text-muted">{timeAgo(t.ts)}</span>
+        </li>
+      ))}
+    </ul>
+  );
 }

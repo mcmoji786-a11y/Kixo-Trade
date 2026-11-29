@@ -443,7 +443,7 @@ function Stats({ s }: { s: TraderStats }) {
 
 /** One tap to copy: an amount per trade, then every new trade of this trader is copied on
  *  the demo account (lib/copy.ts, components/smart/copy-engine.tsx). */
-function CopyTrader({ handle }: { handle: string }) {
+export function CopyTrader({ handle, compact = false }: { handle: string; compact?: boolean }) {
   const auth = useAccount();
   const copies = useCopies();
   const mine = copies.find((c) => c.leader === `@${handle}`);
@@ -452,7 +452,7 @@ function CopyTrader({ handle }: { handle: string }) {
 
   if (mine) {
     return (
-      <button type="button" onClick={() => removeCopy(mine.id)} className="flex h-9 items-center gap-2 rounded-lg border border-emerald/40 bg-emerald/10 px-4 text-sm text-emerald" title="Stop copying">
+      <button type="button" onClick={() => removeCopy(mine.id)} className={`flex items-center gap-2 rounded-lg border border-emerald/40 bg-emerald/10 text-emerald ${compact ? "h-7 px-2.5 text-xs" : "h-9 px-4 text-sm"}`} title="Stop copying">
         <CopyIcon size={14} strokeWidth={1.5} />
         Copying
       </button>
@@ -469,7 +469,7 @@ function CopyTrader({ handle }: { handle: string }) {
       <button
         type="button"
         onClick={() => (auth.status === "signed-in" ? setOpen(!open) : openLogin(`/u/${handle}`))}
-        className="flex h-9 items-center gap-2 rounded-lg border border-border px-4 text-sm text-text hover:bg-surface-2"
+        className={`flex items-center gap-2 rounded-lg border border-border text-text hover:bg-surface-2 ${compact ? "h-7 px-2.5 text-xs" : "h-9 px-4 text-sm"}`}
       >
         <CopyIcon size={14} strokeWidth={1.5} />
         Copy
@@ -488,7 +488,7 @@ function CopyTrader({ handle }: { handle: string }) {
           <button type="button" onClick={start} className="mt-3 h-10 w-full rounded-lg bg-emerald text-sm font-medium text-bg hover:opacity-90">
             Start copying
           </button>
-          <p className="mt-2 text-[11px] text-muted">Runs while Kixo is open. Manage it under Smart Money, Copy trading</p>
+          <p className="mt-2 text-[11px] text-muted">Runs while Kixo is open. Manage it under Wallet Monitor or Smart Money</p>
         </div>
       )}
     </div>
