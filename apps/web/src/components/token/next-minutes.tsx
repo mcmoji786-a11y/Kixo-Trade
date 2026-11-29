@@ -1,0 +1,123 @@
+"use client";
+/* Kixo AI's next minutes in the analysis popup: the scalp model (ai/scalp.py, trained by
+   ai/train_scalp.py) read from the coin's live trades every few seconds, while the popup is
+   open. It answers what happens in the next 1, 2 and 5 minutes, and keeps the readings so
+   the trend is visible. Only for coins on their launch curve, the market it learned on. */
+import { useEffect, useState } from "react";
+import { Zap } from "lucide-react";
+import { useTokenBook } from "@/components/trade/use-token-book";
+import { scalpRead, useScalp, type Scalp } from "@/lib/agent/scalp";
+import { pct } from "@/lib/ai-risk";
+
+const READ = {
+  hot: { word: "Hot", tone: "text-positive", line: "Buyers are in control: a real chance of a quick move up in the next couple of minutes", timing: "Timing: a good moment to enter, if the hour outlook below agrees" },
+  mixed: { word: "Mixed", tone: "text-text", line: "No clear edge in the next couple of minutes", timing: "Timing: no edge either way right now" },
+  weak: { word: "Weak", tone: "text-negative", line: "Momentum is fading: a dip is more likely than a pop in the next couple of minutes", timing: "Timing: wait. Even on a coin worth buying, a better entry usually comes in the next minutes" },
+} as const;
+
+export function NextMinutes({ mint, launchedAt }: { mint: string; launchedAt: number | null }) {
+  const book = useTokenBook(mint);
+  const launchpad = mint.endsWith("pump") ? "pump.fun" : null;
+  const s = useScalp(mint, book, launchedAt, launchpad, true);
+  const [seen, setSeen] = useState<{ mint: string; list: Scalp[] }>({ mint, list: [] });
+  const [now, setNow] = useState(0);
+
+  // Every reading, so the popup shows where the chances are heading.
+  if (s && (seen.mint !== mint || seen.list[seen.list.length - 1]?.at !== s.at)) {
+    setSeen({ mint, list: [...(seen.mint === mint ? seen.list : []), s].slice(-40) });
+  }
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const curve = book.status === "live" && book.source === "curve";
+  const read = scalpRead(s);
+  const age = s && now ? Math.max(0, Math.round((now - s.at) / 1000)) : null;
+
+  return (
+    <section className="mb-3 rounded-xl border border-border bg-bg/60 p-4">
+      <div className="flex items-center gap-2">
+        <Zap size={14} strokeWidth={1.75} className="text-cyan" />
+        <span className="text-sm font-medium text-text">Next minutes</span>
+        {curve && (
+          <span className="flex items-center gap-1.5 text-xs text-emerald">
+            <span className="live-ring size-1.5 rounded-full bg-emerald" />
+            live
+          </span>
+        )}
+        <span className="ml-auto font-mono text-[11px] text-muted">{age != null ? `updated ${age}s ago` : ""}</span>
+      </div>
+
+      {book.status === "loading" ? (
+        <p className="mt-3 text-sm text-text-2">Connecting to the coin&apos;s live trades</p>
+      ) : !curve ? (
+        <p className="mt-3 text-sm text-text-2">The next-minute read works on coins still on their launch curve. This coin has its next-hour forecast below</p>
+      ) : !s || !read ? (
+        <p className="mt-3 text-sm text-text-2">Quiet: fewer than 3 trades in the last 2 minutes, so there is nothing to read. Quiet coins rarely move; this updates by itself when trading starts</p>
+      ) : (
+        <>
+          <p className="mt-3">
+            <span className={`text-xl font-medium ${READ[read].tone}`}>{READ[read].word}</span>
+            <span className="ml-2 text-sm text-text-2">{READ[read].line}</span>
+          </p>
+          <p className="mt-1 text-xs text-muted">{READ[read].timing}</p>
+          <dl className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border">
+            <Chance label="Up 10%" when="next 1 min" v={s.up10_1m} good />
+            <Chance label="Up 20%" when="next 2 min" v={s.up20_2m} good />
+            <Chance label="Up 50%" when="next 5 min" v={s.up50_5m} good />
+            <Chance label="Down 15%" when="next 2 min" v={s.down15_2m} />
+          </dl>
+          {seen.list.length >= 3 && <Trend list={seen.list} />}
+          {s.proven && s.line != null && s.scalp_win >= s.line && (
+            <p className="mt-3 rounded-lg border border-positive/30 bg-positive/5 px-3 py-2 text-xs leading-5 text-text-2">
+              <span className="text-positive">Scalp signal.</span> The tested quick trade: buy small, sell at +20%, sell at once at −10%, and never hold past 2 minutes
+            </p>
+          )}
+        </>
+      )}
+      <p className="mt-3 text-[11px] leading-4 text-muted">Read from the last 2 minutes of trades and updated every few seconds while this is open. A model&apos;s estimate, not a promise</p>
+    </section>
+  );
+}
+
+function Chance({ label, when, v, good = false }: { label: string; when: string; v: number; good?: boolean }) {
+  return (
+    <div className="bg-surface px-3 py-2">
+      <dt className="flex items-baseline justify-between text-[11px] text-muted">
+        <span>
+          <span className="text-text-2">{label}</span> · {when}
+        </span>
+        <span className={`font-mono text-sm ${good ? "text-positive" : "text-negative"}`}>{pct(v)}</span>
+      </dt>
+      <dd className="mt-1.5 h-1 overflow-hidden rounded-full bg-surface-3">
+        <span className={`block h-full rounded-full transition-[width] duration-500 ${good ? "bg-positive" : "bg-negative"}`} style={{ width: `${Math.max(2, v * 100)}%` }} />
+      </dd>
+    </div>
+  );
+}
+
+/** The chance of +10% within a minute (green) and of −15% within two (red), reading by
+ *  reading since the popup opened. */
+function Trend({ list }: { list: Scalp[] }) {
+  const w = 300;
+  const h = 48;
+  const x = (i: number) => (i / (list.length - 1)) * w;
+  const y = (v: number) => 2 + (1 - v) * (h - 4);
+  const path = (k: "up10_1m" | "down15_2m") => list.map((s, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(s[k]).toFixed(1)}`).join("");
+  return (
+    <div className="mt-3">
+      <div className="flex justify-between text-[10px] text-muted">
+        <span>
+          <span className="text-positive">up 10%</span> and <span className="text-negative">down 15%</span> chance, reading by reading
+        </span>
+        <span className="font-mono">{list.length} readings</span>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className="mt-1 h-12 w-full" role="img" aria-label="How the next-minute chances moved">
+        <line x1="0" x2={w} y1={y(0.5)} y2={y(0.5)} stroke="currentColor" className="text-border" strokeDasharray="3 3" />
+        <path d={path("up10_1m")} fill="none" stroke="currentColor" className="text-positive" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+        <path d={path("down15_2m")} fill="none" stroke="currentColor" className="text-negative" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
+      </svg>
+    </div>
+  );
+}

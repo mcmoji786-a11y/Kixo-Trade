@@ -283,6 +283,20 @@ def checkpoint_features(g: pd.DataFrame, ck: int, creator, launchpad, card, book
     early_share = float(held[early_held].sum() / total) if total > 0 and early_held else 0.0
     r300 = ts > cut - 300
 
+    # How the crowd is growing: holders now against 1 and 5 minutes ago, wallets buying for the
+    # first time in the last 5 minutes, and how the last 5 minutes' buys look (many tiny buys
+    # are usually bots).
+    def holders_at(t_cut):
+        m = ok & (ts <= t_cut)
+        if not m.any():
+            return 0
+        p_ = pd.Series(signed[m]).groupby(wallet[m]).sum()
+        b_ = pd.Series(np.where(buy, tokens, 0.0)[m]).groupby(wallet[m]).sum()
+        return int((p_ > b_ * 0.02).sum())
+
+    first_buy = pd.Series(ts[ok & buy]).groupby(wallet[ok & buy]).min() if (ok & buy).any() else pd.Series(dtype="float64")
+    buys300 = sol[r300 & buy]
+
     out = {
         "ck": ck,
         "launchpad": LAUNCHPADS.index(launchpad if launchpad in LAUNCHPADS else "other"),
@@ -308,6 +322,12 @@ def checkpoint_features(g: pd.DataFrame, ck: int, creator, launchpad, card, book
         "early_share": early_share,
         "quiet_s": float(cut - ts[-1]),
         "whales300": int((buy & r300 & (sol >= WHALE_SOL)).sum()),
+        "holders_d60": int(held.size) - holders_at(cut - 60),
+        "holders_d300": int(held.size) - holders_at(cut - 300),
+        "new_buyers300": int((first_buy > cut - 300).sum()),
+        "small_buys300": float((buys300 < 0.05).mean()) if len(buys300) else 0.0,
+        "med_buy300": float(np.median(buys300)) if len(buys300) else 0.0,
+        "hour": int((cut // 3600) % 24),
     }
     for secs in (60, 300):
         out.update(window(secs))
@@ -333,6 +353,7 @@ CK_FEATURES = [
     "ck", "launchpad", "mc_sol", "x_first", "x_2m", "x_peak", "x_low", "n_trades", "n_buys", "n_sells", "traders",
     "buy_sol", "sell_sol", "holders", "top10_held", "top1_held", "dev_buy_sol", "dev_sold_frac", "dev_held",
     "early_buyers", "early_still", "early_share", "quiet_s", "whales300",
+    "holders_d60", "holders_d300", "new_buyers300", "small_buys300", "med_buy300", "hour",
     "t60", "b60", "s60", "net60", "vol60", "buyers60", "chg60", "range60",
     "t300", "b300", "s300", "net300", "vol300", "buyers300", "chg300", "range300",
     *CARD_COLS,

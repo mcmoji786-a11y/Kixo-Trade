@@ -132,6 +132,14 @@ def fit(train, target):
     return model
 
 
+def eligible(rows):
+    """The coins the gateway may pick at all (ai_ck.rs `veto`): 20+ holders, the top 10
+    holding at most half of what wallets hold, and a creator without a rug record. The pick
+    line and its test use only these, as live picking does."""
+    rug = (rows.dev_rugged >= 2) | ((rows.dev_coins >= 2) & (rows.dev_rugged * 2 >= rows.dev_coins))
+    return rows[(rows.holders >= 20) & (rows.top10_held <= 0.5) & ~rug.fillna(False)]
+
+
 def first_pick(rows, line):
     """Each coin once: its first checkpoint at or above the pick line (as live trading would)."""
     sel = rows[rows.score >= line].sort_values("when")
@@ -196,8 +204,12 @@ def main():
         except Exception as e:
             print(f"  could not judge the model in use ({e})", flush=True)
 
-    # Pick line: chosen on the first half of the unseen days, checked on the second.
+    # Pick line: chosen on the first half of the unseen days, checked on the second, among
+    # the coins live picking may choose (eligible).
     mid = te["when"].median()
+    te_all = te
+    te = eligible(te)
+    print(f"  eligible for a pick: {len(te):,} of {len(te_all):,} unseen rows", flush=True)
     search, check = te[te["when"] <= mid], te[te["when"] > mid]
     print("\nPICK LINE (buy once at the first checkpoint above the line; +50% / -25% / 1 h, 1% cost each side):")
     print(f"  {'every alive coin':<22} search {summary(first_pick(search, -1))}  check {summary(first_pick(check, -1))}")
@@ -216,20 +228,21 @@ def main():
         m.booster_.save_model(f"{OUT}/ck_{target}_{stamp}.txt")
         if not keep_old:
             shutil.copy(f"{OUT}/ck_{target}_{stamp}.txt", f"{OUT}/ck_{target}_latest.txt")
-    order = np.argsort(-te.p_win.values)
-    n10 = max(1, len(te) // 10)
+    order = np.argsort(-te_all.p_win.values)
+    n10 = max(1, len(te_all) // 10)
     report = {
         "trained": datetime.now(timezone.utc).isoformat(),
         "rows": len(df),
         "own_rows": len(live),
         "test_rows": len(te),
-        "test_coins": int(te.mint.nunique()),
+        "test_coins": int(te_all.mint.nunique()),
         "trained_on": best,
         "checkpoints_s": list(CHECKPOINTS),
         "rule": {"take_profit": CK_TP, "stop_loss": CK_SL, "hold_s": CK_HOLD, "cost_each_side": COST},
         "kept": "previous" if keep_old else "new",
-        "win": {"base_rate": round(float(te.win.mean()), 4), "auc": round(float(roc_auc_score(te.win, te.p_win)), 4), "top10pct_rate": round(float(te.win.values[order[:n10]].mean()), 4)},
-        "crash": {"base_rate": round(float(te.crash.mean()), 4), "auc": round(float(roc_auc_score(te.crash, te.p_crash)), 4)},
+        "win": {"base_rate": round(float(te_all.win.mean()), 4), "auc": round(float(roc_auc_score(te_all.win, te_all.p_win)), 4), "top10pct_rate": round(float(te_all.win.values[order[:n10]].mean()), 4)},
+        "crash": {"base_rate": round(float(te_all.crash.mean()), 4), "auc": round(float(roc_auc_score(te_all.crash, te_all.p_crash)), 4)},
+        "eligible_rows": len(te),
         "every_alive_coin": {"search": summary(first_pick(search, -1)), "check": summary(first_pick(check, -1))},
         "lines": tried,
         "pick": {"line": chosen["line"], "top": chosen["top"], "search": chosen["search"], "check": chosen["check"]} if chosen else None,

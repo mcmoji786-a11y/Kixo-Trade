@@ -5,6 +5,7 @@
    model the read comes from Kixo's checks alone (lib/ai.ts quickRead). */
 import { useFeatures } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
+import { NextMinutes } from "./next-minutes";
 import Link from "next/link";
 import { ArrowUp, Check, Loader2, Sparkle, X } from "lucide-react";
 import { analyze, type AnalysisInput, type AnalysisResult, type Numbers } from "@/lib/ai";
@@ -783,7 +784,9 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          {/* Kixo's outlook and call, from the AI model or the safety checks */}
+          {/* The next 1, 2 and 5 minutes, live from the coin's trades */}
+          <NextMinutes mint={input.mint} launchedAt={input.num?.launchedAt ?? null} />
+          {/* Kixo's outlook and call for the hour, from the AI model or the safety checks */}
           {established ? <MarketForecast data={market.v} loading={!market.done} /> : <BuyScore risk={risk} sim={sim} watching={watching} fresh={freshScore(input.num)} ageSecs={input.num?.ageSecs ?? null} />}
           <Outlook risk={risk} safety={input.safety} num={input.num} sim={sim} market={established ? market.v?.chances ?? null : null} />
 
