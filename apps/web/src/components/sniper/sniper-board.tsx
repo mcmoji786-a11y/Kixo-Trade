@@ -16,6 +16,7 @@ import { formatAge, useNow, useRadarFeed } from "@/components/radar/use-radar-fe
 import { Tick } from "@/components/token/tick";
 import { TradeLink } from "@/components/token/trade-link";
 import { AmountField, Field, Switch } from "./sniper-menu";
+import { BreakEven, HowItWorks, SkipReasons, StrategyCards } from "./sniper-learn";
 
 /** Sniper page: dashboard (P&L, win rate, equity curve), open and closed snipes, and
  *  every rule. In demo mode it trades the demo account; otherwise it is on paper. */
@@ -117,12 +118,19 @@ export function SniperBoard() {
         </div>
       </div>
 
+      <HowItWorks s={s} on={s.enabled} />
+      <StrategyCards s={s} update={sn.update} />
+
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <div className="flex flex-col gap-6">
-          <SniperBacktest s={s} solUsd={solUsd} />
-          <StrategyLibrary />
           <Positions title="Open snipes" list={open} price={price} now={now} solUsd={solUsd} onClose={(p) => sn.close(p.id, price(p.mint) ?? p.entryPrice)} empty={s.enabled ? <ScanStatus /> : "Turn the sniper on to start"} />
+          <div className="grid gap-6 md:grid-cols-2">
+            <SkipReasons on={s.enabled} />
+            <BreakEven s={s} />
+          </div>
+          <SniperBacktest s={s} solUsd={solUsd} />
           <Positions title="History" list={closed} price={price} now={now} solUsd={solUsd} empty="No closed snipes yet" action={closed.length ? <button type="button" onClick={sn.clearHistory} className="text-xs text-muted hover:text-text">Clear</button> : null} />
+          <StrategyLibrary />
         </div>
         <Settings s={s} update={sn.update} reset={sn.reset} solUsd={solUsd} />
       </div>
@@ -258,45 +266,32 @@ function ExitTag({ reason }: { reason?: string }) {
 
 function Settings({ s, update, reset, solUsd }: { s: SniperSettings; update: (p: Partial<SniperSettings>) => void; reset: () => void; solUsd: number | null }) {
   const opt = (v: number | null) => v ?? 0;
-  // Copy Kixo AI shows only once it launches (admin switch ai_autotrade).
-  const aiOn = useFeatures().ai_autotrade;
+  const preset = PRESETS.find((p) => p.key === activePreset(s));
   return (
-    <aside className="flex flex-col gap-5 rounded-2xl border border-border bg-surface p-4">
-      <div className="grid grid-cols-3 gap-1.5">
-        {PRESETS.filter((pr) => pr.key !== "kixo-ai" || aiOn).map((pr) => (
-          <button
-            key={pr.key}
-            type="button"
-            onClick={() => update(pr.patch)}
-            title={pr.hint}
-            aria-pressed={activePreset(s) === pr.key}
-            className={`h-9 rounded-lg border text-sm transition-colors ${activePreset(s) === pr.key ? "border-emerald/40 bg-emerald/10 text-emerald" : "border-border text-text-2 hover:text-text"}`}
-          >
-            {pr.label}
-          </button>
-        ))}
-      </div>
+    <aside className="flex flex-col gap-5 self-start rounded-2xl border border-border bg-surface p-4">
       <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-text">Rules</span>
+        <span className="flex items-baseline gap-2 text-sm font-medium text-text">
+          Rules
+          <span className="text-xs font-normal text-muted">{preset ? preset.label : "Custom"}</span>
+        </span>
         <button type="button" onClick={reset} className="flex items-center gap-1 text-xs text-muted hover:text-text" title={`Back to defaults (${DEFAULT_SNIPER.buySol} SOL, +${DEFAULT_SNIPER.takeProfitPct}% / −${DEFAULT_SNIPER.stopLossPct}%)`}>
           <RotateCcw size={12} strokeWidth={1.5} />
           Defaults
         </button>
       </div>
 
-      <Group title="Buy">
+      <Group title="Buy" hint="How much each snipe spends, how young a coin must be, and the fees and price slip counted on each side">
         <AmountField s={s} update={update} solUsd={solUsd} />
         <Field label="Max coin age, s" value={s.maxAgeSecs} step={10} onChange={(v) => update({ maxAgeSecs: v })} />
         <Field label="Costs, %" value={s.slippagePct} step={0.5} onChange={(v) => update({ slippagePct: v })} />
       </Group>
 
-      <Group title="Sell">
+      <Group title="Sell" hint="The first exit reached wins. Trailing stop sells once the price falls that far from its best since the buy; 0 turns it off">
         <Field label="Take profit, %" value={s.takeProfitPct} step={5} onChange={(v) => update({ takeProfitPct: v })} />
         <Field label="Stop loss, %" value={s.stopLossPct} step={5} onChange={(v) => update({ stopLossPct: v })} />
         <Field label="Trailing stop, %" value={s.trailingPct} step={5} onChange={(v) => update({ trailingPct: v })} />
         <Field label="Max hold, min" value={s.maxHoldMins} step={5} onChange={(v) => update({ maxHoldMins: v })} />
       </Group>
-      <p className="-mt-3 text-[10px] text-muted">Trailing stop sells when the price falls that far from its best since the buy. 0 turns it off</p>
 
       <div>
         <p className="mb-1 flex justify-between text-xs text-muted">
@@ -304,9 +299,10 @@ function Settings({ s, update, reset, solUsd }: { s: SniperSettings; update: (p:
           <span className={`font-mono ${s.minSafety >= 75 ? "text-positive" : s.minSafety >= 50 ? "text-warning" : "text-negative"}`}>{s.minSafety}%</span>
         </p>
         <input type="range" min={0} max={90} step={5} value={s.minSafety} onChange={(e) => update({ minSafety: Number(e.target.value) })} className="w-full accent-emerald" aria-label="Minimum safety score" />
+        <p className="mt-1 text-[11px] leading-4 text-muted">Kixo&apos;s score from the coin&apos;s holders, dev and trading. Higher means fewer buys, but fewer rugs</p>
       </div>
 
-      <Group title="Coin must have">
+      <Group title="Coin must have" hint="Too few holders or one wallet holding a lot are the usual signs of a rug. 0 turns a rule off">
         <Field label="Min holders" value={opt(s.minHolders)} step={5} onChange={(v) => update({ minHolders: v || null })} />
         <Field label="Min trades" value={opt(s.minTrades)} step={5} onChange={(v) => update({ minTrades: v || null })} />
         <Field label="Max dev %" value={opt(s.maxDevPct)} step={1} onChange={(v) => update({ maxDevPct: v || null })} />
@@ -337,7 +333,7 @@ function Settings({ s, update, reset, solUsd }: { s: SniperSettings; update: (p:
         />
       </div>
 
-      <Group title="Limits">
+      <Group title="Limits" hint="Caps how much can be at risk at once, so a bad hour cannot drain the account">
         <Field label="Max open" value={s.maxOpen} step={1} onChange={(v) => update({ maxOpen: Math.round(v) })} />
         <Field label="Max per hour" value={s.maxPerHour} step={1} onChange={(v) => update({ maxPerHour: Math.round(v) })} />
       </Group>
@@ -349,11 +345,12 @@ function Settings({ s, update, reset, solUsd }: { s: SniperSettings; update: (p:
   );
 }
 
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
   return (
     <div>
-      <p className="mb-2 text-xs text-muted">{title}</p>
+      <p className="mb-2 text-xs text-text-2">{title}</p>
       <div className="grid grid-cols-3 gap-2">{children}</div>
+      {hint && <p className="mt-1.5 text-[11px] leading-4 text-muted">{hint}</p>}
     </div>
   );
 }
