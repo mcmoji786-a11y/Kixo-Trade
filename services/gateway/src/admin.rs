@@ -226,6 +226,11 @@ pub struct FeatureFlags {
     pub posts: bool,
     /// Chat between traders: messages, requests, blocking (messages.rs).
     pub messages: bool,
+    /// Features under maintenance (by key): their pages show a notice and their calls
+    /// answer "under maintenance"; the rest of Kixo works.
+    pub maintenance_features: Vec<String>,
+    /// The trading switches the emergency stop turned off, to turn back on with Resume.
+    pub halted: Vec<String>,
 }
 
 impl Default for FeatureFlags {
@@ -298,8 +303,55 @@ impl Default for FeatureFlags {
             profile_setup: true,
             posts: true,
             messages: true,
+            maintenance_features: Vec::new(),
+            halted: Vec::new(),
         }
     }
+}
+
+/// Everything that moves money or places orders: the emergency stop turns these off.
+pub const TRADING_SWITCHES: &[&str] = &["real_trading", "sniper", "quick_buy", "grid_trading", "copy_trading", "ai_autotrade", "auto_wallet", "demo_orders", "card_deposits", "wallet_deposits"];
+/// Switches that move real money: turning one on (or changing the fee wallet) needs the owner's code.
+const MONEY_SWITCHES: &[&str] = &["real_trading", "wallet_deposits"];
+
+/// Which feature a gateway path belongs to, for per-feature maintenance.
+pub fn feature_of_path(path: &str) -> Option<&'static str> {
+    const MAP: &[(&str, &str)] = &[
+        ("/posts", "posts"),
+        ("/stories", "posts"),
+        ("/dm", "messages"),
+        ("/block/", "messages"),
+        ("/callouts", "callouts"),
+        ("/social", "social"),
+        ("/demo/order", "demo_orders"),
+        ("/demo", "demo"),
+        ("/trade/", "real_trading"),
+        ("/kixo-wallet", "kixo_wallet"),
+        ("/auto-wallet", "auto_wallet"),
+        ("/alerts", "price_alerts"),
+        ("/ai/", "ai_risk"),
+        ("/sniper", "sniper"),
+        ("/news", "news"),
+        ("/support", "support"),
+        ("/notes", "notes"),
+        ("/smart-money", "smart_money"),
+        ("/competition", "competition"),
+        ("/voice", "voice_agent"),
+    ];
+    MAP.iter().find(|(prefix, _)| path.starts_with(prefix)).map(|(_, k)| *k)
+}
+
+/// A feature's on/off switch by key (false for unknown keys).
+fn flag(f: &FeatureFlags, key: &str) -> bool {
+    serde_json::to_value(f).ok().and_then(|v| v.get(key).and_then(|x| x.as_bool())).unwrap_or(false)
+}
+
+fn set_flag(f: &FeatureFlags, key: &str, on: bool) -> FeatureFlags {
+    let mut v = serde_json::to_value(f).unwrap_or_default();
+    if v.get(key).is_some_and(|x| x.is_boolean()) {
+        v[key] = serde_json::json!(on);
+    }
+    serde_json::from_value(v).unwrap_or_else(|_| f.clone())
 }
 
 impl FeatureFlags {
@@ -313,6 +365,12 @@ impl FeatureFlags {
         }
         if self.real_trading && w.is_empty() && std::env::var("FEE_WALLET").map_or(true, |v| v.trim().is_empty()) {
             return Err("set a fee wallet before turning real trading on".into());
+        }
+        let keys = serde_json::to_value(self).unwrap_or_default();
+        for list in [&self.maintenance_features, &self.halted] {
+            if list.len() > 100 || list.iter().any(|k| !keys.get(k).is_some_and(|v| v.is_boolean())) {
+                return Err("unknown feature in maintenance or halted list".into());
+            }
         }
         Ok(())
     }
@@ -569,8 +627,9 @@ pub async fn put_features(State(a): State<Arc<AdminState>>, ConnectInfo(addr): C
     }
     f.validate().map_err(|e| (StatusCode::BAD_REQUEST, e))?;
     let before = a.features.lock().expect("features lock").clone();
-    // Where the money goes and whether real money moves: only with the owner's code.
-    let money = before.fee_wallet.trim() != f.fee_wallet.trim() || before.real_trading != f.real_trading || before.wallet_deposits != f.wallet_deposits;
+    // Where the money goes, or real money starting to move: only with the owner's code.
+    // Turning money off is never held back: stopping must always be quick.
+    let money = before.fee_wallet.trim() != f.fee_wallet.trim() || MONEY_SWITCHES.iter().any(|k| !flag(&before, k) && flag(&f, k));
     if money && !crate::platform::owner_ok(&headers) {
         return Err((StatusCode::UNAUTHORIZED, "owner_code_required".into()));
     }
@@ -580,6 +639,51 @@ pub async fn put_features(State(a): State<Arc<AdminState>>, ConnectInfo(addr): C
     crate::platform::audit(Some(addr), "features", d);
     tracing::info!("feature flags updated by admin");
     Ok(Json(f))
+}
+
+/// `POST /admin/emergency` { halt: bool }: stop all trading at once (every switch that
+/// moves money or places orders goes off, remembered), or resume (they come back; ones
+/// that move real money only with the owner's code, otherwise they stay off and are named).
+pub async fn emergency(State(a): State<Arc<AdminState>>, ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderMap, Json(b): Json<serde_json::Value>) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    if !is_admin(&headers) {
+        return Err((StatusCode::FORBIDDEN, "admin token required".into()));
+    }
+    let halt = b["halt"].as_bool().unwrap_or(true);
+    let before = a.features.lock().expect("features lock").clone();
+    let mut f = before.clone();
+    let mut kept_off: Vec<String> = Vec::new();
+    if halt {
+        let on: Vec<String> = TRADING_SWITCHES.iter().filter(|k| flag(&f, k)).map(|k| k.to_string()).collect();
+        for k in TRADING_SWITCHES {
+            f = set_flag(&f, k, false);
+        }
+        // A second stop keeps the first list.
+        if !on.is_empty() {
+            f.halted = on;
+        }
+    } else {
+        let owner = crate::platform::owner_ok(&headers);
+        for k in before.halted.clone() {
+            if MONEY_SWITCHES.contains(&k.as_str()) && !owner {
+                kept_off.push(k);
+            } else {
+                f = set_flag(&f, &k, true);
+            }
+        }
+        f.halted = kept_off.clone();
+    }
+    *a.features.lock().expect("features lock") = f.clone();
+    save(FEATURES_FILE, &f);
+    crate::platform::audit(Some(addr), if halt { "emergency stop" } else { "emergency resume" }, crate::platform::diff(&serde_json::to_value(&before).unwrap_or_default(), &serde_json::to_value(&f).unwrap_or_default()));
+    tracing::warn!(halt, "admin emergency switch");
+    Ok(Json(serde_json::json!({ "features": f, "kept_off": kept_off })))
+}
+
+/// Whether this feature is under maintenance now.
+impl AdminState {
+    pub fn in_maintenance(&self, key: &str) -> bool {
+        self.features.lock().expect("features lock").maintenance_features.iter().any(|k| k == key)
+    }
 }
 
 pub async fn get_rewards(State(a): State<Arc<AdminState>>) -> Json<RewardsConfig> {
@@ -684,6 +788,29 @@ pub async fn check_admin(headers: HeaderMap) -> StatusCode {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn maintenance_paths() {
+        assert_eq!(super::feature_of_path("/posts/12/like"), Some("posts"));
+        assert_eq!(super::feature_of_path("/dm/4"), Some("messages"));
+        assert_eq!(super::feature_of_path("/demo/order"), Some("demo_orders"));
+        assert_eq!(super::feature_of_path("/demo/account"), Some("demo"));
+        assert_eq!(super::feature_of_path("/health"), None);
+    }
+
+    #[test]
+    fn switches_by_key() {
+        let f = super::FeatureFlags::default();
+        let off = super::set_flag(&f, "sniper", false);
+        assert!(!super::flag(&off, "sniper"));
+        assert!(super::flag(&off, "discover"));
+        // Unknown keys and non-switches are left alone.
+        let same = super::set_flag(&f, "fee_wallet", true);
+        assert_eq!(same.fee_wallet, f.fee_wallet);
+        let mut bad = f.clone();
+        bad.maintenance_features = vec!["nope".into()];
+        assert!(bad.validate().is_err());
+    }
+
     use super::*;
 
     #[test]

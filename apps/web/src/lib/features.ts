@@ -10,6 +10,10 @@ import { GATEWAY_HTTP } from "./gateway";
 export type Features = {
   maintenance: boolean;
   maintenance_message: string;
+  /** Features under maintenance, by key: their pages show a notice, their calls pause. */
+  maintenance_features: string[];
+  /** Trading switches the emergency stop turned off (Resume turns them back on). */
+  halted: string[];
   announcement_on: boolean;
   announcement: string;
   discover: boolean;
@@ -81,6 +85,8 @@ export type Features = {
 export const ALL_ON: Features = {
   maintenance: false,
   maintenance_message: "",
+  maintenance_features: [],
+  halted: [],
   announcement_on: false,
   announcement: "",
   discover: true,

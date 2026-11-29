@@ -28,6 +28,10 @@ export function FeatureGuard({ children }: { children: React.ReactNode }) {
       <Notice icon={<Wrench size={22} strokeWidth={1.5} />} title="Maintenance" body={f.maintenance_message || "Kixo is being upgraded. Back shortly"} />
     );
   }
+  if (flag && (f.maintenance_features ?? []).includes(flag)) {
+    const name = FEATURE_LIST.find((x) => x.key === flag)?.label ?? "This page";
+    return <Notice icon={<Wrench size={22} strokeWidth={1.5} />} title={`${name} is being upgraded`} body="The Kixo team is working on this part right now. Everything else works as usual. Back shortly" back />;
+  }
   if (flag && !f[flag]) {
     const name = FEATURE_LIST.find((x) => x.key === flag)?.label ?? "This page";
     return <Notice icon={<PauseCircle size={22} strokeWidth={1.5} />} title={`${name} is paused`} body="The Kixo team paused this feature for now. It will be back soon" back />;

@@ -344,6 +344,7 @@ async fn main() -> Result<()> {
         .route("/features", get(admin::get_features))
         .route("/deposit/card", get(platform::card_config))
         .route("/admin/features", axum::routing::put(admin::put_features))
+        .route("/admin/emergency", axum::routing::post(admin::emergency))
         .route("/creator/apply", axum::routing::post(admin::apply_creator))
         .route("/admin/check", get(admin::check_admin))
         .route("/admin/rewards", axum::routing::put(admin::put_rewards))
@@ -650,6 +651,7 @@ async fn main() -> Result<()> {
         .merge(dev_routes)
         .merge(strat_routes)
         // Every /admin/ route: allowed addresses only, lockout after wrong keys (admin_guard.rs).
+        .layer(axum::middleware::from_fn_with_state(admin_state.clone(), feature_maintenance))
         .layer(axum::middleware::from_fn(admin_guard::guard_admin))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
@@ -3150,4 +3152,18 @@ mod history_tests {
         assert_eq!(t.time, iso_secs("2026-11-07T10:20:30+00:00").unwrap());
         assert_eq!(account::chrono_iso(t.time), "2026-11-07T10:20:30Z");
     }
+}
+
+/// A feature the admin put under maintenance answers 503 with a clear message; admin
+/// calls, health and the feature list always pass.
+async fn feature_maintenance(State(admin): State<Arc<admin::AdminState>>, req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let path = req.uri().path();
+    if !path.starts_with("/admin") {
+        if let Some(key) = admin::feature_of_path(path) {
+            if admin.in_maintenance(key) {
+                return axum::response::IntoResponse::into_response((StatusCode::SERVICE_UNAVAILABLE, "This part of Kixo is under maintenance. Back shortly"));
+            }
+        }
+    }
+    next.run(req).await
 }

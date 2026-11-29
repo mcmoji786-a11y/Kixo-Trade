@@ -153,6 +153,27 @@ export const groups = {
     check("delete own post", r[0] === 200 && (await B(`/posts/${post?.id}`))[0] === 404);
   },
 
+  async adminControl() {
+    const { env } = await import("./lib.mjs");
+    const token = env.ADMIN_TOKEN;
+    let r = await fetch(`${GW}/admin/features`, { method: "PUT", headers: { "content-type": "application/json" }, body: "{}" });
+    check("admin: no token, no change", r.status === 403 || r.status === 401, r.status);
+    if (!token) return skip("admin control", "ADMIN_TOKEN not set");
+    const h = { "x-admin-token": token, "content-type": "application/json" };
+    const live = await (await fetch(`${GW}/features`)).json();
+    const put = (f) => fetch(`${GW}/admin/features`, { method: "PUT", headers: h, body: JSON.stringify(f) });
+    r = await put({ ...live, maintenance_features: [...(live.maintenance_features ?? []), "notes"] });
+    if (r.status === 403) return skip("admin control", "the admin guard refused this machine");
+    check("admin: a feature goes into maintenance", r.status === 200, await r.text());
+    const A = await tempUser("adm");
+    const n = await A("/notes");
+    check("its calls answer 503 under maintenance", n[0] === 503 && /maintenance/i.test(n[1]), n);
+    r = await put({ ...live, maintenance_features: (live.maintenance_features ?? []).filter((k) => k !== "notes") });
+    check("admin: back on", r.status === 200 && (await A("/notes"))[0] !== 503);
+    r = await put({ ...live, maintenance_features: ["not_a_feature"] });
+    check("admin: unknown features are refused", r.status === 400);
+  },
+
   async views() {
     const [A, B] = [await tempUser("vwa"), await tempUser("vwb")];
     await A("/social/me");

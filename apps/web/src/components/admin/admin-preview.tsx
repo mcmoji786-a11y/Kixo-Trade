@@ -14,6 +14,7 @@ import { GATEWAY_HTTP } from "@/lib/gateway";
 import { SupportInbox } from "./support-inbox";
 import { KolsAdmin } from "./kols-admin";
 import { PostsAdmin } from "./posts-admin";
+import { ControlCenter } from "./control-center";
 import { MessageSquareWarning } from "lucide-react";
 import { EmailsAdmin } from "./emails-admin";
 import { Mail } from "lucide-react";
@@ -32,7 +33,7 @@ const NAV: { key: View; label: string; icon: typeof Gauge; preview?: boolean }[]
   { key: "emails", label: "Emails", icon: Mail },
   { key: "live", label: "Live users and activity", icon: Activity },
   { key: "system", label: "System health", icon: HeartPulse },
-  { key: "features", label: "Features", icon: ToggleRight },
+  { key: "features", label: "Control center", icon: ToggleRight },
   { key: "platform", label: "Platform settings", icon: Settings2 },
   { key: "keys", label: "API keys", icon: KeyRound },
   { key: "support", label: "Support inbox", icon: LifeBuoy },
@@ -905,18 +906,10 @@ function FeaturesEditor() {
 
   return (
     <>
-      <Title title="Features" sub="Switch any part of Kixo off for everyone, post an announcement, or put the site in maintenance. Every new feature gets a switch here" />
+      <Title title="Control center" sub="Every feature with one control: On, Maintenance (its page says it is being upgraded, its calls pause) or Off. The emergency stop turns off all trading at once. Below: the fee wallet, the announcement and whole-site maintenance" />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex flex-col gap-6">
-          <Card title="Features">
-            <div className="grid gap-3 md:grid-cols-2">
-              {FEATURE_LIST.map((x) => (
-                <div key={x.key} className="rounded-xl border border-border p-3">
-                  <Toggle label={x.label} hint={x.hint} on={draft[x.key] as boolean} onChange={() => set({ [x.key]: !draft[x.key] } as Partial<Features>)} />
-                </div>
-              ))}
-            </div>
-          </Card>
+          <ControlCenter live={live} onSaved={(f) => (setLive({ ...ALL_ON, ...f }), setDraft({ ...ALL_ON, ...f }))} />
           <Card title="Real trading">
             <p className="text-xs text-text-2">
               Platform fees go to this wallet: 0.5% on trades, 1% on deposits and withdrawals. Paste its public address only, never a private key or seed phrase. It must already hold at least 0.01 SOL
