@@ -375,7 +375,57 @@ const scanned = new Map<string, { ts: number; reasons: string[] }>();
 let scanView: { checked: number; bought: number; top: [string, number][] } = { checked: 0, bought: 0, top: [] };
 const scanListeners = new Set<() => void>();
 
+/** One launch the sniper checked: what it looked like and what the rules said, for the
+ *  live scanner on the Sniper page. Newest first, the last 60. */
+export type ScanEntry = { mint: string; symbol: string; image: string | null; launchpad: string; age: number; seen: number; at: number; mcSol: number; holders: number; devPct: number; top10Pct: number; safety: number | null; reasons: string[] };
+const log = new Map<string, ScanEntry>();
+let logView: ScanEntry[] = [];
+const logListeners = new Set<() => void>();
+const LOG_SIZE = 60;
+
+function note(t: FeedToken, now: number, reasons: string[], safety: number | null) {
+  scanned.set(t.mint, { ts: now, reasons });
+  const m = t.market;
+  const prev = log.get(t.mint);
+  log.set(t.mint, {
+    mint: t.mint,
+    symbol: t.symbol,
+    image: t.meta?.image ?? null,
+    launchpad: t.launchpad,
+    age: Math.max(0, now - t.timestamp),
+    seen: prev?.seen ?? now,
+    at: now,
+    mcSol: m?.mc_sol ?? 0,
+    holders: m?.holders ?? 0,
+    devPct: m?.dev_pct ?? 0,
+    top10Pct: m?.top10_pct ?? 0,
+    safety: safety ?? prev?.safety ?? null,
+    reasons,
+  });
+}
+
+function publishLog() {
+  const list = [...log.values()].sort((a, b) => b.seen - a.seen || b.at - a.at);
+  for (const e of list.slice(LOG_SIZE)) log.delete(e.mint);
+  const next = list.slice(0, LOG_SIZE);
+  const key = (l: ScanEntry[]) => l.map((e) => `${e.mint}${e.reasons.join()}${e.holders}${e.safety}`).join("|");
+  if (key(next) !== key(logView)) {
+    logView = next;
+    logListeners.forEach((l) => l());
+  }
+}
+
+/** The live scanner: the last launches checked, newest first. */
+export function useSniperLog() {
+  return useSyncExternalStore(
+    (l) => (logListeners.add(l), () => logListeners.delete(l)),
+    () => logView,
+    () => logView,
+  );
+}
+
 function publishScan(now: number) {
+  publishLog();
   for (const [m, v] of scanned) if (now - v.ts > SCAN_WINDOW_SECS) scanned.delete(m);
   const counts = new Map<string, number>();
   let bought = 0;
@@ -461,12 +511,12 @@ export function sniperStep(tokens: FeedToken[], copied: (t: FeedToken) => boolea
       // Only launches still young enough for the rules, with a price, count as checked.
       const young = !blocks.includes("too old") && !blocks.includes("no SOL price yet");
       if (blocks.length) {
-        if (young) scanned.set(t.mint, { ts: now, reasons: blocks });
+        if (young) note(t, now, blocks, safetyOf(t));
         continue;
       }
       const safety = safetyOf(t);
       if (s.minSafety > 0 && safety < s.minSafety) {
-        scanned.set(t.mint, { ts: now, reasons: ["safety score too low"] });
+        note(t, now, ["safety score too low"], safety);
         continue;
       }
       if (s.aiMaxDump != null || s.aiMinPump != null) {
@@ -480,15 +530,15 @@ export function sniperStep(tokens: FeedToken[], copied: (t: FeedToken) => boolea
               ? "AI: 2x odds too low"
               : null;
         if (why) {
-          scanned.set(t.mint, { ts: now, reasons: [why] });
+          note(t, now, [why], safety);
           continue;
         }
       }
       if (room <= 0) {
-        scanned.set(t.mint, { ts: now, reasons: ["open or hourly limit reached"] });
+        note(t, now, ["open or hourly limit reached"], safety);
         continue;
       }
-      scanned.set(t.mint, { ts: now, reasons: [] });
+      note(t, now, [], safety);
       const m = t.market!;
       positions = [
         {
