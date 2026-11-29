@@ -231,6 +231,12 @@ pub struct AiCtx {
 }
 
 /// The AI service's address (strategies.rs uses it for backtests).
+/// Whether the second-look model proved itself on days it never saw (train_checkpoint.py's
+/// `proven`: money after fees on both test halves). Until it has, its picks are not shown.
+pub fn checkpoint_proven() -> bool {
+    store().lock().expect("ai store lock").model.as_ref().is_some_and(|m| m["checkpoint"]["proven"].as_bool() == Some(true))
+}
+
 pub fn service_url() -> String {
     url()
 }

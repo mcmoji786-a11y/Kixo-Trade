@@ -372,7 +372,7 @@ function SecondLook({ picks, now, record }: { picks?: Pick[]; now: number; recor
       {!picks ? (
         <p className="px-6 py-10 text-center text-sm text-muted">Loading</p>
       ) : picks.length === 0 ? (
-        <p className="px-4 py-4 text-sm text-muted">No coin passed the second look in the last hour. It only picks when the tested odds are there</p>
+        <p className="px-4 py-4 text-sm text-muted">{m && !m.proven ? "Being rebuilt. The second look keeps checking coins in the background, but its picks are hidden until it proves on days it never saw that they make money after fees" : "No coin passed the second look in the last hour. It only picks when the tested odds are there"}</p>
       ) : (
         <div className="grid gap-px bg-border sm:grid-cols-2">
           {picks.map((p) => {

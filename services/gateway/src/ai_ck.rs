@@ -385,6 +385,11 @@ pub fn picks(board: &crate::Board, t: i64) -> (Vec<(String, Look)>, Value) {
         .map(|(m, l)| (m.clone(), l.clone()))
         .collect();
     list.sort_by(|a, b| b.1.win.total_cmp(&a.1.win));
+    // Not shown (on the AI page or in the chat) until the model proves it makes money after
+    // fees; it keeps looking and keeping its record meanwhile.
+    if !crate::ai_risk::checkpoint_proven() {
+        list.clear();
+    }
     let day: Vec<&Outcome> = s.outcomes.iter().filter(|o| o.at >= t - 24 * 3600).collect();
     let n = day.len();
     let won = day.iter().filter(|o| o.hit == Some(true)).count();
