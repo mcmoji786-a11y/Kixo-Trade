@@ -6,10 +6,15 @@ import { useRadarFeed } from "@/components/radar/use-radar-feed";
 import { dropPosition, pnl, realSpent24h, recordFill, sniperStep, snipeShare, useSniper, type SniperEvent, type SniperSettings } from "@/lib/sniper";
 import { openShareCard } from "@/lib/share";
 import { money, signed, tinyPrice } from "@/components/trade/trade-panel";
-import { orderError, placeOrder, useMode } from "@/lib/demo";
+import { orderError, placeOrder, presetOrder, useMode } from "@/lib/demo";
 import { useAccount } from "@/lib/account";
 import { kixoAddress, useKixoWallet } from "@/lib/kixo-wallet";
-import { getQuote, signAndSend, tradeConfig, TradeFail, waitForTrade } from "@/lib/trade";
+import { feeParams, getQuote, signAndSend, tradeConfig, TradeFail, waitForTrade } from "@/lib/trade";
+import { getSettings } from "@/lib/settings";
+import { feeAt } from "@/components/trade/fee-presets";
+
+/** The fee preset the sniper picked for a side (P1 to P3 of the account). */
+const sniperFee = (side: "buy" | "sell", s: Pick<SniperSettings, "buyFee" | "sellFee">) => feeAt(getSettings().trading, side, side === "buy" ? s.buyFee : s.sellFee);
 import { launchSignals, safetyScore } from "@/lib/safety";
 import { pushToast } from "@/lib/toast";
 import { tokenHref } from "@/lib/open-token";
@@ -72,7 +77,7 @@ function SniperEngineInner() {
       announce(events, prefs.current, solUsd, acc);
       for (const e of events) {
         const on = e.kind === "buy" ? acc : (e.position.account ?? "paper");
-        if (on === "demo") void toDemo(e, solUsd, prefs.current.notifyToast);
+        if (on === "demo") void toDemo(e, solUsd, prefs.current);
         else if (on === "real") enqueue(() => toReal(e, prefs.current));
       }
     }, STEP_MS);
@@ -120,15 +125,19 @@ function announce(events: SniperEvent[], s: { notifyToast: boolean; notifySound:
 let limitToldAt = 0;
 
 /** Demo: every buy and sell is a demo order, and its real fill replaces the estimate. */
-async function toDemo(e: SniperEvent, solUsd: number | null, toast: boolean) {
+async function toDemo(e: SniperEvent, solUsd: number | null, s: SniperSettings) {
   const p = e.position;
+  const toast = s.notifyToast;
+  // The picked preset's priority fee and tip are paid on the demo fill, as on chain.
+  const fee = presetOrder(sniperFee(e.kind, s));
+  delete fee.slippage_bps;
   try {
     if (e.kind === "buy") {
       if (!solUsd) throw new Error("SOL price not loaded");
-      const r = await placeOrder({ mint: p.mint, side: "buy", usd: p.sizeSol * solUsd, source: "sniper" });
+      const r = await placeOrder({ mint: p.mint, side: "buy", usd: p.sizeSol * solUsd, source: "sniper", ...fee });
       recordFill(p.id, { entryUsd: r.fill.usd });
     } else {
-      const r = await placeOrder({ mint: p.mint, side: "sell", fraction: 1, source: "sniper" });
+      const r = await placeOrder({ mint: p.mint, side: "sell", fraction: 1, source: "sniper", ...fee });
       const f = r.fill;
       recordFill(p.id, { exitUsd: f.usd, pnlUsd: r.realized_usd ?? undefined, exitTokens: f.tokens, exitPriceUsd: f.price_usd, exitFeeUsd: f.fee_usd, exitSol: f.sol });
       // The result from the actual fill, with the share card one click away (as for a
@@ -175,7 +184,12 @@ const failText = (e: unknown) => (e instanceof TradeFail ? e.info.message + (e.i
 async function toReal(e: SniperEvent, s: SniperSettings) {
   const p = e.position;
   const wallet = kixoAddress();
-  const slippage = Math.min(5_000, Math.max(500, Math.round(s.slippagePct * 100)));
+  // The picked preset (P1 to P3): its priority fee and tip, or Kixo's Auto fee at turbo
+  // speed, with its slippage and MEV protection.
+  const fees = (side: "buy" | "sell") => {
+    const f = sniperFee(side, s);
+    return { ...feeParams(f), ...(f.auto ? { speed: "turbo" as const } : {}) };
+  };
   try {
     if (!wallet) throw new Error("No Kixo wallet");
     const cfg = await tradeConfig();
@@ -185,13 +199,13 @@ async function toReal(e: SniperEvent, s: SniperSettings) {
       if (realSpent24h() > s.realDailyCapSol + 1e-9) throw new Error(`Daily limit of ${s.realDailyCapSol} SOL reached`);
       const lamports = Math.round(p.sizeSol * 1e9);
       if (lamports > cfg.max_lamports) throw new Error(`Above the ${cfg.max_lamports / 1e9} SOL limit per trade`);
-      const q = await getQuote({ wallet, mint: p.mint, side: "buy", lamports, slippage_bps: slippage, speed: "turbo", mev: false, symbol: p.symbol });
+      const q = await getQuote({ wallet, mint: p.mint, side: "buy", lamports, ...fees("buy"), symbol: p.symbol });
       const sig = await signAndSend(q, wallet, cfg, () => {});
       recordFill(p.id, { buySig: sig, realInSol: p.sizeSol });
       const st = await waitForTrade(sig);
       if (st.status !== "confirmed") throw new Error(st.error?.message ?? `Buy ${st.status}`);
     } else {
-      const q = await getQuote({ wallet, mint: p.mint, side: "sell", fraction: 1, slippage_bps: slippage, speed: "turbo", mev: false, symbol: p.symbol });
+      const q = await getQuote({ wallet, mint: p.mint, side: "sell", fraction: 1, ...fees("sell"), symbol: p.symbol });
       const sig = await signAndSend(q, wallet, cfg, () => {});
       recordFill(p.id, { sellSig: sig, realOutSol: (Number(q.sol_lamports) - q.platform_fee_lamports) / 1e9 });
       const st = await waitForTrade(sig);

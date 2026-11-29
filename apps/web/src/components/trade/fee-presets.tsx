@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Settings2 } from "lucide-react";
-import { activeFee, updateSettings, useSettings, type FeePreset } from "@/lib/settings";
+import { activeFee, DEFAULT_FEES, updateSettings, useSettings, type FeePreset, type Settings } from "@/lib/settings";
 
 /* Fee presets for real trades, three for buying and three for selling (P1, P2, P3), the
    way traders set them on other terminals: Auto lets Kixo pick a low fee from the network,
@@ -25,6 +25,11 @@ function pick(side: Side, i: number) {
   updateSettings((s) => ({ ...s, trading: { ...s.trading, [side === "buy" ? "buy_fee" : "sell_fee"]: i } }));
 }
 
+/** A side's preset by number (0 to 2), whichever one the trade page has in use. */
+export function feeAt(t: Settings["trading"], side: Side, i: number): FeePreset {
+  return (side === "buy" ? t.buy_fees : t.sell_fees)[i] ?? DEFAULT_FEES[0];
+}
+
 /** One line about a preset, for the ticket. */
 export function feeLine(p: FeePreset) {
   const fees = p.auto ? "Auto fee" : `${trim(p.priority_sol)} + ${trim(p.tip_sol)} SOL`;
@@ -36,11 +41,13 @@ const trim = (n: number) => String(Number(n.toFixed(6)));
 /** The most a preset can cost per trade on top of Kixo's fee, in SOL (null when Auto). */
 export const presetCost = (p: FeePreset) => (p.auto ? null : p.priority_sol + p.tip_sol);
 
-/** P1 / P2 / P3 for one side, and the fields of the one in use. `compact` is the ticket. */
-export function FeePresets({ side, compact = false, amountSol }: { side: Side; compact?: boolean; amountSol?: number }) {
+/** P1 / P2 / P3 for one side, and the fields of the one in use. `compact` is the ticket.
+ *  `index` and `onPick` let another tool (the sniper) keep its own choice of preset; the
+ *  presets themselves stay the account's, shared with the trade page. */
+export function FeePresets({ side, compact = false, amountSol, index, onPick, label = "Fees" }: { side: Side; compact?: boolean; amountSol?: number; index?: number; onPick?: (n: number) => void; label?: string }) {
   const t = useSettings().settings.trading;
-  const i = side === "buy" ? t.buy_fee : t.sell_fee;
-  const p = activeFee(t, side);
+  const i = index ?? (side === "buy" ? t.buy_fee : t.sell_fee);
+  const p = index != null ? feeAt(t, side, index) : activeFee(t, side);
   const [open, setOpen] = useState(!compact);
   const cost = presetCost(p);
   const heavy = cost != null && amountSol != null && amountSol > 0 && cost / amountSol > 0.05;
@@ -48,7 +55,7 @@ export function FeePresets({ side, compact = false, amountSol }: { side: Side; c
   return (
     <div className={compact ? "mt-3" : ""}>
       <div className="flex items-center gap-2">
-        {compact && <span className="text-[11px] text-muted">Fees</span>}
+        {compact && <span className="min-w-7 text-[11px] text-muted">{label}</span>}
         <div role="radiogroup" aria-label={`${side === "buy" ? "Buy" : "Sell"} fee preset`} className="flex rounded-md border border-border p-0.5">
           {[0, 1, 2].map((n) => (
             <button
@@ -56,7 +63,7 @@ export function FeePresets({ side, compact = false, amountSol }: { side: Side; c
               type="button"
               role="radio"
               aria-checked={i === n}
-              onClick={() => pick(side, n)}
+              onClick={() => (onPick ? onPick(n) : pick(side, n))}
               className={`h-6 min-w-9 rounded px-2 font-mono text-[11px] transition-colors ${i === n ? "bg-surface-3 text-text" : "text-muted hover:text-text"}`}
             >
               P{n + 1}

@@ -4,19 +4,19 @@ import { useSniperAccount } from "./sniper-engine";
 import { SniperBacktest } from "./sniper-backtest";
 import { StrategyLibrary } from "./strategy-library";
 import Link from "next/link";
-import { Crosshair, Image as ImageIcon, RotateCcw, X } from "lucide-react";
-import { openShareCard } from "@/lib/share";
-import { useFeatures } from "@/lib/features";
+import { Bell, Coins, Crosshair, Info, Percent, Rocket, RotateCcw, ScanSearch, ShieldCheck, SlidersHorizontal, Target, Trophy, TrendingUp, Wallet, X } from "lucide-react";
 import { sol } from "@/lib/gateway";
 import { tokenHref } from "@/lib/open-token";
-import { activePreset, DEFAULT_SNIPER, pnl, PRESETS, snipeShare, useSniper, useSniperScan, type SniperSettings, type SnipePosition } from "@/lib/sniper";
+import { activePreset, DEFAULT_SNIPER, pnl, PRESETS, useSniper, useSniperScan, type SniperSettings, type SnipePosition } from "@/lib/sniper";
+import { FeePresets } from "@/components/trade/fee-presets";
+import { SniperHistory } from "./sniper-history";
 import { useMode } from "@/lib/demo";
 import { useAccount } from "@/lib/account";
 import { formatAge, useNow, useRadarFeed } from "@/components/radar/use-radar-feed";
 import { Tick } from "@/components/token/tick";
 import { TradeLink } from "@/components/token/trade-link";
 import { AmountField, Field, Switch } from "./sniper-menu";
-import { BreakEven, HowItWorks, SkipReasons, StrategyCards } from "./sniper-learn";
+import { BreakEven, Coach, HowItWorks, SkipReasons, SniperSchool, StrategyCards, useSnipeFees } from "./sniper-learn";
 
 /** Sniper page: dashboard (P&L, win rate, equity curve), open and closed snipes, and
  *  every rule. In demo mode it trades the demo account; otherwise it is on paper. */
@@ -104,10 +104,10 @@ export function SniperBoard() {
       {/* Dashboard */}
       <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
         <dl className="grid grid-cols-2 gap-3">
-          <Stat label="Realised P&L" value={`${realized >= 0 ? "+" : ""}${sol(realized)}`} sub={dollars(realized, solUsd)} raw={realized} tone={realized >= 0 ? "text-positive" : "text-negative"} />
-          <Stat label="Open P&L" value={`${unrealized >= 0 ? "+" : ""}${sol(unrealized)}`} sub={dollars(unrealized, solUsd)} raw={unrealized} tone={unrealized >= 0 ? "text-positive" : "text-negative"} />
-          <Stat label="Win rate" value={winRate != null ? `${winRate.toFixed(0)}%` : "—"} sub={`${wins} of ${closed.length} closed`} raw={winRate} />
-          <Stat label="Best snipe" value={best != null && Number.isFinite(best) ? `${best >= 0 ? "+" : ""}${best.toFixed(0)}%` : "—"} sub={`${open.length} open now`} />
+          <Stat Icon={Wallet} label="Realised P&L" value={`${realized >= 0 ? "+" : ""}${sol(realized)}`} sub={dollars(realized, solUsd)} raw={realized} tone={realized >= 0 ? "text-positive" : "text-negative"} />
+          <Stat Icon={TrendingUp} label="Open P&L" value={`${unrealized >= 0 ? "+" : ""}${sol(unrealized)}`} sub={dollars(unrealized, solUsd)} raw={unrealized} tone={unrealized >= 0 ? "text-positive" : "text-negative"} />
+          <Stat Icon={Percent} label="Win rate" value={winRate != null ? `${winRate.toFixed(0)}%` : "—"} sub={`${wins} of ${closed.length} closed`} raw={winRate} />
+          <Stat Icon={Trophy} label="Best snipe" value={best != null && Number.isFinite(best) ? `${best >= 0 ? "+" : ""}${best.toFixed(0)}%` : "—"} sub={`${open.length} open now`} />
         </dl>
         <div className="flex flex-col rounded-2xl border border-border bg-surface p-4">
           <div className="flex items-baseline justify-between">
@@ -118,22 +118,22 @@ export function SniperBoard() {
         </div>
       </div>
 
-      <HowItWorks s={s} on={s.enabled} />
       <StrategyCards s={s} update={sn.update} />
+      <Settings s={s} update={sn.update} reset={sn.reset} solUsd={solUsd} />
+      <HowItWorks s={s} on={s.enabled} />
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="flex flex-col gap-6">
-          <Positions title="Open snipes" list={open} price={price} now={now} solUsd={solUsd} onClose={(p) => sn.close(p.id, price(p.mint) ?? p.entryPrice)} empty={s.enabled ? <ScanStatus /> : "Turn the sniper on to start"} />
-          <div className="grid gap-6 md:grid-cols-2">
-            <SkipReasons on={s.enabled} />
-            <BreakEven s={s} />
-          </div>
-          <SniperBacktest s={s} solUsd={solUsd} />
-          <Positions title="History" list={closed} price={price} now={now} solUsd={solUsd} empty="No closed snipes yet" action={closed.length ? <button type="button" onClick={sn.clearHistory} className="text-xs text-muted hover:text-text">Clear</button> : null} />
-          <StrategyLibrary />
-        </div>
-        <Settings s={s} update={sn.update} reset={sn.reset} solUsd={solUsd} />
+      <Positions title="Open snipes" list={open} price={price} now={now} solUsd={solUsd} onClose={(p) => sn.close(p.id, price(p.mint) ?? p.entryPrice)} empty={s.enabled ? <ScanStatus /> : "Turn the sniper on to start"} />
+      <div className="grid gap-6 lg:grid-cols-2">
+        <SkipReasons on={s.enabled} />
+        <BreakEven s={s} solUsd={solUsd} />
       </div>
+      <div className="grid items-start gap-6 lg:grid-cols-2">
+        <Coach s={s} closed={closed} solUsd={solUsd} />
+        <SniperSchool />
+      </div>
+      <SniperBacktest s={s} solUsd={solUsd} />
+      <StrategyLibrary />
+      <SniperHistory closed={closed} solUsd={solUsd} onClear={sn.clearHistory} />
     </section>
   );
 }
@@ -181,7 +181,7 @@ function Positions({
                 <th className="px-3 text-right font-normal">Entry MC</th>
                 <th className="px-3 text-right font-normal">Safety</th>
                 <th className="px-3 text-right font-normal">P&amp;L</th>
-                <th className="px-3 font-normal">{onClose ? "Held" : "Exit"}</th>
+                <th className="px-3 font-normal">Held</th>
                 <th className="pr-4" />
               </tr>
             </thead>
@@ -211,7 +211,7 @@ function Positions({
                       </Tick>
                     </td>
                     <td className="px-3 text-xs text-text-2">
-                      {onClose ? (now ? formatAge(now / 1000 - p.entryTs) : "—") : <ExitTag reason={p.reason} />}
+                      {now ? formatAge(now / 1000 - p.entryTs) : "—"}
                     </td>
                     <td className="pr-4 text-right">
                       <span className="inline-flex items-center gap-2">
@@ -225,7 +225,6 @@ function Positions({
                             Sell
                           </button>
                         )}
-                        {!onClose && <CardButton p={p} />}
                         <TradeLink mint={p.mint} />
                       </span>
                     </td>
@@ -240,134 +239,153 @@ function Positions({
   );
 }
 
-/** The share card of a closed demo snipe, from its actual sell fill. Paper and real
- *  snipes have none (the card says "Demo account"). */
-function CardButton({ p }: { p: SnipePosition }) {
-  const shareOn = useFeatures().share_cards;
-  const card = snipeShare(p);
-  if (!shareOn || !card) return null;
-  return (
-    <button
-      type="button"
-      onClick={() => openShareCard(card)}
-      aria-label={`Share card for ${p.symbol || "this snipe"}`}
-      className="inline-flex h-8 items-center gap-1 rounded-lg border border-border px-2.5 text-xs text-text-2 hover:bg-surface-3 hover:text-text"
-    >
-      <ImageIcon size={12} strokeWidth={1.5} />
-      Card
-    </button>
-  );
-}
-
-function ExitTag({ reason }: { reason?: string }) {
-  const tone = reason === "take profit" || reason === "trailing stop" ? "border-positive/30 text-positive" : reason === "stop loss" || reason === "dropped" ? "border-negative/30 text-negative" : "border-border text-text-2";
-  return <span className={`inline-flex h-5 items-center rounded-full border px-2 text-[11px] ${tone}`}>{reason ?? "—"}</span>;
-}
-
 function Settings({ s, update, reset, solUsd }: { s: SniperSettings; update: (p: Partial<SniperSettings>) => void; reset: () => void; solUsd: number | null }) {
   const opt = (v: number | null) => v ?? 0;
   const preset = PRESETS.find((p) => p.key === activePreset(s));
+  const fees = useSnipeFees(s, solUsd);
+  const safetyTone = s.minSafety >= 75 ? "text-positive" : s.minSafety >= 50 ? "text-warning" : "text-negative";
   return (
-    <aside className="flex flex-col gap-5 self-start rounded-2xl border border-border bg-surface p-4">
-      <div className="flex items-center justify-between">
-        <span className="flex items-baseline gap-2 text-sm font-medium text-text">
-          Rules
-          <span className="text-xs font-normal text-muted">{preset ? preset.label : "Custom"}</span>
-        </span>
-        <button type="button" onClick={reset} className="flex items-center gap-1 text-xs text-muted hover:text-text" title={`Back to defaults (${DEFAULT_SNIPER.buySol} SOL, +${DEFAULT_SNIPER.takeProfitPct}% / −${DEFAULT_SNIPER.stopLossPct}%)`}>
+    <section className="overflow-hidden rounded-2xl border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4">
+        <div className="flex items-center gap-3">
+          <span className="grid size-9 place-items-center rounded-lg bg-emerald/12 text-emerald">
+            <SlidersHorizontal size={18} strokeWidth={1.75} />
+          </span>
+          <div>
+            <h2 className="text-sm font-medium text-text">Your rules</h2>
+            <p className="text-xs text-muted">{preset ? `${preset.label} strategy` : "Custom rules"} · applied from the next launch</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={reset}
+          className="flex h-8 items-center gap-1.5 rounded-lg border border-border px-3 text-xs text-text-2 transition-colors hover:bg-surface-3 hover:text-text"
+          title={`Back to defaults (${DEFAULT_SNIPER.buySol} SOL, +${DEFAULT_SNIPER.takeProfitPct}% / −${DEFAULT_SNIPER.stopLossPct}%)`}
+        >
           <RotateCcw size={12} strokeWidth={1.5} />
           Defaults
         </button>
       </div>
 
-      <Group title="Buy" hint="How much each snipe spends, how young a coin must be, and the fees and price slip counted on each side">
-        <AmountField s={s} update={update} solUsd={solUsd} />
-        <Field label="Max coin age, s" value={s.maxAgeSecs} step={10} onChange={(v) => update({ maxAgeSecs: v })} />
-        <Field label="Costs, %" value={s.slippagePct} step={0.5} onChange={(v) => update({ slippagePct: v })} />
-      </Group>
+      <div className="grid gap-px bg-border md:grid-cols-2 xl:grid-cols-3">
+        <RuleCard Icon={Rocket} title="Buy" hint="How much each snipe spends, how young a coin must be, and the price slip counted on each side">
+          <div className="grid grid-cols-3 gap-2">
+            <AmountField s={s} update={update} solUsd={solUsd} />
+            <Field label="Max coin age, s" value={s.maxAgeSecs} step={10} onChange={(v) => update({ maxAgeSecs: v })} />
+            <Field label="Costs, %" value={s.slippagePct} step={0.5} onChange={(v) => update({ slippagePct: v })} />
+          </div>
+        </RuleCard>
 
-      <Group title="Sell" hint="The first exit reached wins. Trailing stop sells once the price falls that far from its best since the buy; 0 turns it off">
-        <Field label="Take profit, %" value={s.takeProfitPct} step={5} onChange={(v) => update({ takeProfitPct: v })} />
-        <Field label="Stop loss, %" value={s.stopLossPct} step={5} onChange={(v) => update({ stopLossPct: v })} />
-        <Field label="Trailing stop, %" value={s.trailingPct} step={5} onChange={(v) => update({ trailingPct: v })} />
-        <Field label="Max hold, min" value={s.maxHoldMins} step={5} onChange={(v) => update({ maxHoldMins: v })} />
-      </Group>
+        <RuleCard Icon={Target} title="Sell" hint="The first exit reached sells. Trailing stop sells once the price falls that far from its best since the buy; 0 turns it off">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Take profit, %" value={s.takeProfitPct} step={5} onChange={(v) => update({ takeProfitPct: v })} />
+            <Field label="Stop loss, %" value={s.stopLossPct} step={5} onChange={(v) => update({ stopLossPct: v })} />
+            <Field label="Trailing stop, %" value={s.trailingPct} step={5} onChange={(v) => update({ trailingPct: v })} />
+            <Field label="Max hold, min" value={s.maxHoldMins} step={5} onChange={(v) => update({ maxHoldMins: v })} />
+          </div>
+        </RuleCard>
 
-      <div>
-        <p className="mb-1 flex justify-between text-xs text-muted">
-          Minimum safety score
-          <span className={`font-mono ${s.minSafety >= 75 ? "text-positive" : s.minSafety >= 50 ? "text-warning" : "text-negative"}`}>{s.minSafety}%</span>
-        </p>
-        <input type="range" min={0} max={90} step={5} value={s.minSafety} onChange={(e) => update({ minSafety: Number(e.target.value) })} className="w-full accent-emerald" aria-label="Minimum safety score" />
-        <p className="mt-1 text-[11px] leading-4 text-muted">Kixo&apos;s score from the coin&apos;s holders, dev and trading. Higher means fewer buys, but fewer rugs</p>
+        <RuleCard
+          Icon={Coins}
+          title="Network fees"
+          aside={fees.pct != null ? `${fees.solFees.toFixed(4)} SOL · ${fees.pct.toFixed(1)}% a snipe` : "Auto"}
+          hint="Priority fee, tip, slippage and MEV protection for every snipe, demo and real. P1 to P3 are the trade page's presets: editing one changes it there too"
+        >
+          <div className="-mt-3">
+            <FeePresets side="buy" compact label="Buy" index={s.buyFee} onPick={(n) => update({ buyFee: n })} amountSol={fees.sizeSol ?? undefined} />
+            <FeePresets side="sell" compact label="Sell" index={s.sellFee} onPick={(n) => update({ sellFee: n })} />
+          </div>
+        </RuleCard>
+
+        <RuleCard Icon={ShieldCheck} title="Safety" aside={<span className={`font-mono ${safetyTone}`}>{s.minSafety}+</span>} hint="Kixo's score from the coin's holders, dev and trading. Higher means fewer buys, but fewer rugs. A dev selling always blocks a buy">
+          <input type="range" min={0} max={90} step={5} value={s.minSafety} onChange={(e) => update({ minSafety: Number(e.target.value) })} className="w-full accent-emerald" aria-label="Minimum safety score" />
+          <div className="mt-0.5 flex justify-between font-mono text-[10px] text-muted">
+            <span>0 risky</span>
+            <span>50</span>
+            <span>90 strict</span>
+          </div>
+          <div className="mt-3 flex flex-col gap-2.5">
+            <Check label="Social links required" on={s.socialsRequired} onChange={() => update({ socialsRequired: !s.socialsRequired })} />
+            <Check label="Skip copied symbols" on={s.skipCopiedSymbols} onChange={() => update({ skipCopiedSymbols: !s.skipCopiedSymbols })} />
+            <Check label="Skip devs who rugged before" on={s.skipRepeatRuggers} onChange={() => update({ skipRepeatRuggers: !s.skipRepeatRuggers })} />
+          </div>
+        </RuleCard>
+
+        <RuleCard Icon={ScanSearch} title="Coin must have" hint="Too few holders, or a few wallets holding a lot, are the usual signs of a rug. 0 turns a rule off">
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Min holders" value={opt(s.minHolders)} step={5} onChange={(v) => update({ minHolders: v || null })} />
+            <Field label="Min trades" value={opt(s.minTrades)} step={5} onChange={(v) => update({ minTrades: v || null })} />
+            <Field label="Max dev %" value={opt(s.maxDevPct)} step={1} onChange={(v) => update({ maxDevPct: v || null })} />
+            <Field label="Max top 10 %" value={opt(s.maxTop10Pct)} step={5} onChange={(v) => update({ maxTop10Pct: v || null })} />
+            <Field label="Max bundles %" value={opt(s.maxBundlePct)} step={5} onChange={(v) => update({ maxBundlePct: v || null })} />
+            <Field label="Max early buyers %" value={opt(s.maxEarlyBuyerPct)} step={5} onChange={(v) => update({ maxEarlyBuyerPct: v || null })} />
+          </div>
+        </RuleCard>
+
+        <RuleCard Icon={Bell} title="Limits and alerts" hint="Limits cap how much is at risk at once, so a bad hour cannot drain the account">
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Max open" value={s.maxOpen} step={1} onChange={(v) => update({ maxOpen: Math.round(v) })} />
+            <Field label="Max per hour" value={s.maxPerHour} step={1} onChange={(v) => update({ maxPerHour: Math.round(v) })} />
+          </div>
+          <div className="mt-3 flex flex-col gap-2.5">
+            <Check label="Pop-up in Kixo" on={s.notifyToast} onChange={() => update({ notifyToast: !s.notifyToast })} />
+            <Check label="Sound" on={s.notifySound} onChange={() => update({ notifySound: !s.notifySound })} />
+            <Check
+              label="Desktop notification"
+              on={s.notifyDesktop}
+              onChange={async () => {
+                if (!s.notifyDesktop && typeof Notification !== "undefined" && Notification.permission !== "granted") {
+                  if ((await Notification.requestPermission()) !== "granted") return;
+                }
+                update({ notifyDesktop: !s.notifyDesktop });
+              }}
+            />
+          </div>
+        </RuleCard>
       </div>
 
-      <Group title="Coin must have" hint="Too few holders or one wallet holding a lot are the usual signs of a rug. 0 turns a rule off">
-        <Field label="Min holders" value={opt(s.minHolders)} step={5} onChange={(v) => update({ minHolders: v || null })} />
-        <Field label="Min trades" value={opt(s.minTrades)} step={5} onChange={(v) => update({ minTrades: v || null })} />
-        <Field label="Max dev %" value={opt(s.maxDevPct)} step={1} onChange={(v) => update({ maxDevPct: v || null })} />
-        <Field label="Max top 10 %" value={opt(s.maxTop10Pct)} step={5} onChange={(v) => update({ maxTop10Pct: v || null })} />
-        <Field label="Max bundles %" value={opt(s.maxBundlePct)} step={5} onChange={(v) => update({ maxBundlePct: v || null })} />
-        <Field label="Max early buyers %" value={opt(s.maxEarlyBuyerPct)} step={5} onChange={(v) => update({ maxEarlyBuyerPct: v || null })} />
-      </Group>
-
-      <div className="flex flex-col gap-2">
-        <Check label="Social links required" on={s.socialsRequired} onChange={() => update({ socialsRequired: !s.socialsRequired })} />
-        <Check label="Skip copied symbols" on={s.skipCopiedSymbols} onChange={() => update({ skipCopiedSymbols: !s.skipCopiedSymbols })} />
-        <Check label="Skip devs who rugged before" on={s.skipRepeatRuggers} onChange={() => update({ skipRepeatRuggers: !s.skipRepeatRuggers })} />
-      </div>
-
-      <div className="flex flex-col gap-2">
-        <p className="text-xs text-muted">Alert on every buy and sell</p>
-        <Check label="Pop-up in Kixo" on={s.notifyToast} onChange={() => update({ notifyToast: !s.notifyToast })} />
-        <Check label="Sound" on={s.notifySound} onChange={() => update({ notifySound: !s.notifySound })} />
-        <Check
-          label="Desktop notification"
-          on={s.notifyDesktop}
-          onChange={async () => {
-            if (!s.notifyDesktop && typeof Notification !== "undefined" && Notification.permission !== "granted") {
-              if ((await Notification.requestPermission()) !== "granted") return;
-            }
-            update({ notifyDesktop: !s.notifyDesktop });
-          }}
-        />
-      </div>
-
-      <Group title="Limits" hint="Caps how much can be at risk at once, so a bad hour cannot drain the account">
-        <Field label="Max open" value={s.maxOpen} step={1} onChange={(v) => update({ maxOpen: Math.round(v) })} />
-        <Field label="Max per hour" value={s.maxPerHour} step={1} onChange={(v) => update({ maxPerHour: Math.round(v) })} />
-      </Group>
-
-      <p className="rounded-lg border border-border bg-bg px-3 py-2 text-xs text-text-2">
-        Runs while Kixo is open in this browser. Dev selling always blocks a buy. Settings and history stay in this browser
+      <p className="flex items-center gap-2 border-t border-border px-5 py-3 text-xs text-muted">
+        <Info size={14} strokeWidth={1.5} className="shrink-0" />
+        Runs while Kixo is open in this browser. Rules and history stay in this browser
       </p>
-    </aside>
+    </section>
   );
 }
 
-function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+/** One group of rules: an icon, a title, an optional figure on the right, the fields and a
+ *  plain-language line about what they do. */
+function RuleCard({ Icon, title, aside, hint, children }: { Icon: typeof Wallet; title: string; aside?: React.ReactNode; hint?: string; children: React.ReactNode }) {
   return (
-    <div>
-      <p className="mb-2 text-xs text-text-2">{title}</p>
-      <div className="grid grid-cols-3 gap-2">{children}</div>
-      {hint && <p className="mt-1.5 text-[11px] leading-4 text-muted">{hint}</p>}
+    <div className="flex flex-col bg-surface p-5">
+      <div className="mb-4 flex items-center gap-2.5">
+        <span className="grid size-8 place-items-center rounded-lg bg-surface-3 text-text-2">
+          <Icon size={16} strokeWidth={1.75} />
+        </span>
+        <span className="text-sm font-medium text-text">{title}</span>
+        {aside != null && <span className="ml-auto font-mono text-[11px] text-muted">{aside}</span>}
+      </div>
+      <div className="flex-1">{children}</div>
+      {hint && <p className="mt-4 text-[11px] leading-4 text-muted">{hint}</p>}
     </div>
   );
 }
 
 function Check({ label, on, onChange }: { label: string; on: boolean; onChange: () => void | Promise<void> }) {
   return (
-    <label className="flex items-center justify-between text-sm text-text-2">
+    <div className="flex items-center justify-between gap-3 text-sm text-text-2">
       {label}
-      <input type="checkbox" checked={on} onChange={onChange} className="h-4 w-4 accent-emerald" />
-    </label>
+      <Switch on={on} onChange={() => void onChange()} label={label} />
+    </div>
   );
 }
 
-function Stat({ label, value, sub, raw, tone = "text-text" }: { label: string; value: string; sub?: string; raw?: number | null; tone?: string }) {
+function Stat({ Icon, label, value, sub, raw, tone = "text-text" }: { Icon: typeof Wallet; label: string; value: string; sub?: string; raw?: number | null; tone?: string }) {
   return (
     <div className="rounded-2xl border border-border bg-surface p-4">
-      <dt className="text-xs text-muted">{label}</dt>
+      <dt className="flex items-center gap-1.5 text-xs text-muted">
+        <Icon size={14} strokeWidth={1.5} />
+        {label}
+      </dt>
       <dd className={`mt-1 font-mono text-lg whitespace-nowrap sm:text-xl ${tone}`}>
         <Tick value={raw}>{value}</Tick>
       </dd>

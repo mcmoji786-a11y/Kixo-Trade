@@ -54,6 +54,10 @@ export type SniperSettings = {
   maxPerHour: number;
   /** Paper costs: price impact plus fees, applied on entry and exit. */
   slippagePct: number;
+  /** Which of the account's fee presets (P1 to P3, 0 to 2) the sniper's buys and sells
+   *  pay: priority fee, tip, slippage and MEV protection. Demo orders pay them too. */
+  buyFee: number;
+  sellFee: number;
   /** Real money: snipes are signed by the unlocked Kixo wallet. Off unless the user turns
    *  it on, and only when real trading is open and the wallet is unlocked. */
   realEnabled: boolean;
@@ -89,6 +93,8 @@ export const DEFAULT_SNIPER: SniperSettings = {
   maxOpen: 5,
   maxPerHour: 10,
   slippagePct: 3,
+  buyFee: 0,
+  sellFee: 0,
   realEnabled: false,
   realDailyCapSol: 0.5,
 };
