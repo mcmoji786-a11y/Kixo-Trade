@@ -5,9 +5,9 @@
    model the read comes from Kixo's checks alone (lib/ai.ts quickRead). */
 import { useFeatures } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
-import { NextMinutes } from "./next-minutes";
+import { NextMinutes, nextRead, rugRisk, RugRiskCard, useNextMinutes, type Rug } from "./next-minutes";
 import Link from "next/link";
-import { ArrowUp, Check, Loader2, Sparkle, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Loader2, Sparkle, X } from "lucide-react";
 import { analyze, type AnalysisInput, type AnalysisResult, type Numbers } from "@/lib/ai";
 import { GATEWAY_HTTP, usd } from "@/lib/gateway";
 import { askModel, looksSecret, plain, SECRET_REPLY } from "@/lib/ai-chat";
@@ -92,10 +92,10 @@ export function outlook(risk: AiRisk | null, safety: Safety | null | undefined, 
   return null;
 }
 
-function Outlook({ risk, safety, num, sim, market, scan = [] }: { risk: AiRisk | null; safety: Safety | null | undefined; num?: Numbers; sim: Similar | undefined; market: MarketChances | null; scan?: Finding[] }) {
+function Outlook({ risk, safety, num, sim, market, scan = [], rugHigh = false }: { risk: AiRisk | null; safety: Safety | null | undefined; num?: Numbers; sim: Similar | undefined; market: MarketChances | null; scan?: Finding[]; rugHigh?: boolean }) {
   const o = outlook(risk, safety, num?.ageSecs ?? null);
   if (!o) return null;
-  const p = plan(o.tone, risk, safety, num, freshScore(num) ? scoreOf(sim) : null, market, scan);
+  const p = plan(o.tone, risk, safety, num, freshScore(num) ? scoreOf(sim) : null, market, scan, rugHigh);
   const watching = !risk && num?.ageSecs != null && num.ageSecs < AI_WINDOW_S + 60;
   const reasons = plainReasons(safety, num);
   // "Out of 10 coins like this": past coins with the same AI scores when known, else the AI's own chances.
@@ -584,7 +584,16 @@ function Countdown({ launchedAt, ageSecs }: { launchedAt: number | null; ageSecs
 /** Kixo's plan for the coin in plain words, worked out in code from the same data as the
  *  outlook so it never contradicts it: buy or not, how much, where to get out, and what
  *  would change the picture. Market cap levels are the real numbers for this coin. */
-export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | undefined, n?: Numbers, buy: number | null = null, market: MarketChances | null = null, scan: Finding[] = []) {
+export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | undefined, n?: Numbers, buy: number | null = null, market: MarketChances | null = null, scan: Finding[] = [], rugHigh = false) {
+  const p0 = planInner(tone, risk, safety, n, buy, market, scan);
+  // A high rug risk (from all of Kixo's signals) never sits under a buy setup.
+  if (rugHigh && p0.tone === "good") {
+    return { ...p0, tone: "bad" as Tone, title: "High risk: scalp only", sub: "Rug risk is high even though some signs look good", stepsTitle: "If you trade it", steps: ["Only on a Hot read in Next minutes, never to hold", "Size: 0.5% of your balance at most", "Take profit at +15%, stop loss -8%", "Sell within 2 minutes whatever happens"] };
+  }
+  return p0;
+}
+
+function planInner(tone: Tone, risk: AiRisk | null, safety: Safety | null | undefined, n?: Numbers, buy: number | null = null, market: MarketChances | null = null, scan: Finding[] = []) {
   // Red flags the live check found just now (holders, the creator's wallet): good past odds
   // never outweigh them.
   const red = scan.filter((f) => f.tone === "bad");
@@ -637,7 +646,7 @@ export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | un
     sub,
     stepsTitle: "Trade plan",
     steps: [
-      "Enter when Next minutes (top) reads Hot",
+      "Enter when Next minutes reads Hot",
       "Size: about 1% of your balance",
       `Take profit at ${up(1.2)}${at(1.2)}, stop loss ${down(0.9)}${at(0.9)}`,
       "Out within a few minutes, win or lose",
@@ -650,7 +659,7 @@ export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | un
     sub,
     stepsTitle: "If you trade it",
     steps: [
-      "Only on a Hot read in Next minutes (top), never to hold",
+      "Only on a Hot read in Next minutes, never to hold",
       "Size: 0.5% of your balance at most",
       `Take profit at ${up(1.15)}${at(1.15)}, stop loss ${down(0.92)}${at(0.92)}`,
       "Sell within 2 minutes whatever happens. If you hold it now, sell on the next rise",
@@ -687,7 +696,7 @@ export function plan(tone: Tone, risk: AiRisk | null, safety: Safety | null | un
     };
   }
   if (falling) {
-    return { ...quick(`Down ${Math.abs(n!.change5m!).toFixed(0)}% in 5 minutes`), title: "Falling: wait for it to settle", steps: ["Wait until it stops falling and Next minutes (top) turns Hot", "Then a quick trade: about 1% of your balance", `Take profit at +20%, stop loss -10%`] };
+    return { ...quick(`Down ${Math.abs(n!.change5m!).toFixed(0)}% in 5 minutes`), title: "Falling: wait for it to settle", steps: ["Wait until it stops falling and Next minutes turns Hot", "Then a quick trade: about 1% of your balance", `Take profit at +20%, stop loss -10%`] };
   }
   if (pumped) {
     return { ...quick(`Already up ${n!.change5m!.toFixed(0)}% in 5 minutes`), title: "Pumped: don't chase", steps: ["Wait for a pullback before buying", "If you hold it, take some profit now", "A new entry only on a Hot read, about 1% of your balance"] };
@@ -727,6 +736,52 @@ function prompt(input: AnalysisInput, risk: AiRisk | null, scan: Finding[] = [],
 
 type Turn = { q: string; a: string[] };
 
+/** The decision at the top of the analysis, readable in a few seconds: Kixo's call, the
+ *  four numbers behind it, and the plan. Everything else is in the full analysis. */
+function Decision({ call, rug, read, buy, safety }: { call: ReturnType<typeof plan> | null; rug: Rug; read: string | null; buy: number | null; safety: number | null }) {
+  if (!call) {
+    return (
+      <div className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-bg/60 px-4 py-4 text-sm text-text-2">
+        <Loader2 size={14} strokeWidth={1.5} className="animate-spin text-cyan" />
+        Reading this coin
+      </div>
+    );
+  }
+  const cell = (label: string, value: string, cls = "text-text") => (
+    <div className="bg-surface px-2 py-2 text-center">
+      <dt className="text-[10px] text-muted">{label}</dt>
+      <dd className={`mt-0.5 font-mono text-sm font-medium ${cls}`}>{value}</dd>
+    </div>
+  );
+  const rugCls = rug.level === "High" ? "text-negative" : rug.level === "Medium" ? "text-warning" : "text-positive";
+  const readCls = read === "Hot" ? "text-positive" : read === "Weak" ? "text-negative" : "text-text";
+  const scoreCls = (v: number | null, good: number, bad: number) => (v == null ? "text-muted" : v >= good ? "text-positive" : v < bad ? "text-negative" : "text-warning");
+  return (
+    <section className={`mb-3 rounded-xl border-2 bg-bg/60 px-4 py-4 ${TONE[call.tone]}`}>
+      <p className="text-xs text-muted">Kixo&apos;s call</p>
+      <p className="mt-0.5 text-2xl font-semibold">{call.title}</p>
+      <p className="mt-1 text-sm leading-5 text-text">{call.sub}</p>
+      <dl className="mt-3 grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-border bg-border">
+        {cell("Rug risk", rug.level, rugCls)}
+        {cell("Next minutes", read ?? "—", read ? readCls : "text-muted")}
+        {cell("Buy Score", buy != null ? `${buy}/100` : "—", scoreCls(buy, 66, 35))}
+        {cell("Safety", safety != null ? `${safety}/100` : "—", scoreCls(safety, 75, 50))}
+      </dl>
+      {call.steps.length > 0 && (
+        <ol className="mt-3 flex flex-col gap-1 text-sm leading-5 text-text">
+          {call.steps.map((st, i) => (
+            <li key={st} className="flex gap-2">
+              <span className="mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-full bg-surface font-mono text-[10px] text-text-2">{i + 1}</span>
+              {st}
+            </li>
+          ))}
+        </ol>
+      )}
+      {call.watch && <p className="mt-2 text-xs text-text-2">Watch: {call.watch}</p>}
+    </section>
+  );
+}
+
 function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => void }) {
   const risk = useAiRisk(input.mint);
   const scan = useLiveScan(input.mint);
@@ -735,6 +790,24 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   // Established coins (no launch score, or one too old to apply): the market forecast.
   const established = !watching && (!risk || !freshScore(input.num));
   const market = useMarketForecast(input.mint, established);
+  const nm = useNextMinutes(input.mint, input.num?.launchedAt ?? null);
+  const [full, setFull] = useState(false);
+  const fresh = freshScore(input.num);
+  const buy = fresh ? scoreOf(sim) : null;
+  const findings = scan.status === "done" ? scan.findings : [];
+  const rug = rugRisk({
+    hour: risk?.dump ?? null,
+    crashed: fresh ? (sim?.similar.crashed ?? null) : null,
+    tenMin: nm.s?.down50_10m ?? null,
+    down2m: nm.s?.down15_2m ?? null,
+    safety: input.safety?.score ?? null,
+    red: findings.filter((f) => f.tone === "bad").length,
+    devSoldAll: !!input.num?.devSoldAll || findings.some((f) => f.tone === "bad" && /sold everything/i.test(f.text)),
+    buy,
+  });
+  const marketChances = established ? (market.v?.chances ?? null) : null;
+  const o = outlook(risk, input.safety, input.num?.ageSecs ?? null);
+  const call = o ? plan(o.tone, risk, input.safety, input.num, buy, marketChances, findings, rug.level === "High") : null;
   const [rules, setRules] = useState<AnalysisResult | null>(null);
   const [read, setRead] = useState<string[] | null | "loading">("loading");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -822,11 +895,20 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          {/* The next 1, 2 and 5 minutes, live from the coin's trades */}
-          <NextMinutes mint={input.mint} launchedAt={input.num?.launchedAt ?? null} />
+          {/* The decision first: the call, four numbers and the plan */}
+          <Decision call={call} rug={rug} read={nextRead(nm)?.word ?? null} buy={buy} safety={input.safety?.score ?? null} />
+          <button type="button" onClick={() => setFull(!full)} aria-expanded={full} className="mb-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-text-2 transition-colors hover:bg-surface-2 hover:text-text">
+            {full ? "Hide the full analysis" : "Show the full analysis"}
+            <ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${full ? "rotate-180" : ""}`} />
+          </button>
+          {full && (
+            <>
+          <RugRiskCard rug={rug} hour={risk?.dump ?? null} tenMin={nm.s?.down50_10m ?? null} />
+          {/* The next 1, 2, 5 and 10 minutes, live from the coin's trades */}
+          <NextMinutes nm={nm} />
           {/* Kixo's outlook and call for the hour, from the AI model or the safety checks */}
-          {established ? <MarketForecast data={market.v} loading={!market.done} /> : <BuyScore risk={risk} sim={sim} watching={watching} fresh={freshScore(input.num)} ageSecs={input.num?.ageSecs ?? null} />}
-          <Outlook risk={risk} safety={input.safety} num={input.num} sim={sim} market={established ? market.v?.chances ?? null : null} scan={scan.status === "done" ? scan.findings : []} />
+          {established ? <MarketForecast data={market.v} loading={!market.done} /> : <BuyScore risk={risk} sim={sim} watching={watching} fresh={fresh} ageSecs={input.num?.ageSecs ?? null} />}
+          <Outlook risk={risk} safety={input.safety} num={input.num} sim={sim} market={marketChances} scan={findings} rugHigh={rug.level === "High"} />
 
           {/* What Kixo AI found when it checked this coin just now, and its short read */}
           <ScanCard scan={scan} take={read === "loading" ? "loading" : Array.isArray(read) ? firstSentences(parseRead(read).take.join(" "), 2) : null} />
@@ -871,6 +953,8 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
               <Sources ai={!!risk} />
             </div>
           </details>
+            </>
+          )}
 
           {/* Ask more about this coin */}
           {turns.map((t, i) => (

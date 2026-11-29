@@ -130,11 +130,13 @@ pub struct Notifications {
     pub sniper: bool,
     /// A short sound with trade and exit pop-ups.
     pub sound: bool,
+    /// Kixo AI alerts (a sharp drop, a rug-like fall or a hot move coming).
+    pub ai_alerts: bool,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Self { trades: true, exits: true, sniper: true, sound: false }
+        Self { trades: true, exits: true, sniper: true, sound: false, ai_alerts: true }
     }
 }
 

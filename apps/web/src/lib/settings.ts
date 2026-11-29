@@ -34,7 +34,7 @@ export type Settings = {
     sell_fee: number;
   };
   demo: { buy_presets_usd: number[]; quick_buy_usd: number };
-  notifications: { trades: boolean; exits: boolean; sniper: boolean; sound: boolean };
+  notifications: { trades: boolean; exits: boolean; sniper: boolean; sound: boolean; ai_alerts: boolean };
   general: { start_mode: "last" | "demo" | "real" };
   /** Daily loss limit in USD (0: off), where the day starts (minutes east of UTC), and the Danger warning. */
   safety: { daily_loss_limit_usd: number; day_offset_min: number; warn_danger: boolean; rug_exit: boolean; rug_exit_dev: boolean; rug_exit_ai: boolean };
@@ -43,7 +43,7 @@ export type Settings = {
 export const DEFAULTS: Settings = {
   trading: { slippage_bps: 1000, speed: "fast", mev: true, buy_presets: [0.05, 0.1, 0.25, 0.5, 1], sell_presets: [25, 50, 75, 100], confirm_above_sol: 1, quick_buy_sol: 0.1, buy_fees: DEFAULT_FEES, sell_fees: DEFAULT_FEES, buy_fee: 0, sell_fee: 0 },
   demo: { buy_presets_usd: [10, 50, 100, 500], quick_buy_usd: 25 },
-  notifications: { trades: true, exits: true, sniper: true, sound: false },
+  notifications: { trades: true, exits: true, sniper: true, sound: false, ai_alerts: true },
   general: { start_mode: "last" },
   safety: { daily_loss_limit_usd: 0, day_offset_min: 0, warn_danger: true, rug_exit: false, rug_exit_dev: true, rug_exit_ai: true },
 };

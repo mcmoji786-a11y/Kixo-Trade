@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { Zap } from "lucide-react";
 import { useTokenBook } from "@/components/trade/use-token-book";
 import { scalpRead, useScalp, type Scalp } from "@/lib/agent/scalp";
-import { pct, useAiRisk } from "@/lib/ai-risk";
+import { pct } from "@/lib/ai-risk";
 import { ShieldAlert } from "lucide-react";
 
 const READ = {
@@ -16,11 +16,21 @@ const READ = {
   weak: { word: "Weak", tone: "text-negative", line: "Momentum is fading: a dip is more likely than a pop in the next couple of minutes", timing: "Timing: wait. Even on a coin worth buying, a better entry usually comes in the next minutes" },
 } as const;
 
-export function NextMinutes({ mint, launchedAt }: { mint: string; launchedAt: number | null }) {
+/** The coin's live next-minute read: its trade book and the latest reading. */
+export function useNextMinutes(mint: string, launchedAt: number | null) {
   const book = useTokenBook(mint);
-  const launchpad = mint.endsWith("pump") ? "pump.fun" : null;
-  const s = useScalp(mint, book, launchedAt, launchpad, true);
-  const risk = useAiRisk(mint);
+  const s = useScalp(mint, book, launchedAt, mint.endsWith("pump") ? "pump.fun" : null, true);
+  return { mint, book, s, curve: book.status === "live" && book.source === "curve" };
+}
+export type NextMinutesState = ReturnType<typeof useNextMinutes>;
+
+export function nextRead(nm: NextMinutesState) {
+  const r = scalpRead(nm.s);
+  return r ? READ[r] : null;
+}
+
+export function NextMinutes({ nm }: { nm: NextMinutesState }) {
+  const { mint, book, s } = nm;
   const [seen, setSeen] = useState<{ mint: string; list: Scalp[] }>({ mint, list: [] });
   const [now, setNow] = useState(0);
 
@@ -33,13 +43,11 @@ export function NextMinutes({ mint, launchedAt }: { mint: string; launchedAt: nu
     return () => clearInterval(id);
   }, []);
 
-  const curve = book.status === "live" && book.source === "curve";
+  const curve = nm.curve;
   const read = scalpRead(s);
   const age = s && now ? Math.max(0, Math.round((now - s.at) / 1000)) : null;
 
   return (
-    <>
-    <RugRisk hour={risk?.dump ?? null} tenMin={s?.down50_10m ?? null} />
     <section className="mb-3 rounded-xl border border-border bg-bg/60 p-4">
       <div className="flex items-center gap-2">
         <Zap size={14} strokeWidth={1.75} className="text-cyan" />
@@ -91,24 +99,49 @@ export function NextMinutes({ mint, launchedAt }: { mint: string; launchedAt: nu
       )}
       <p className="mt-3 text-[11px] leading-4 text-muted">Read from the last 2 minutes of trades and updated every few seconds while this is open. A model&apos;s estimate, not a promise</p>
     </section>
-    </>
   );
 }
 
-/** The rug risk on top: the chance the coin loses most of its value within the hour (Kixo
- *  AI's launch model, from its first 2 minutes) and of falling to half within the next 10
- *  minutes (the live next-minutes model). */
-function RugRisk({ hour, tenMin }: { hour: number | null; tenMin: number | null }) {
-  if (hour == null && tenMin == null) return null;
-  const top = Math.max(hour ?? 0, tenMin ?? 0);
-  const level = top >= 0.4 ? { word: "High", cls: "border-negative/50 text-negative" } : top >= 0.2 ? { word: "Medium", cls: "border-warning/50 text-warning" } : { word: "Low", cls: "border-positive/40 text-positive" };
+export type Rug = { level: "High" | "Medium" | "Low"; cls: string; why: string[] };
+
+/** The rug risk from everything Kixo knows, so it never contradicts another number in the
+ *  popup: the AI's crash chance for the hour, how often past coins like it crashed, the
+ *  next 10 and 2 minutes, the safety score and the live check's red flags. The worst wins. */
+export function rugRisk(x: { hour: number | null; crashed: number | null; tenMin: number | null; down2m: number | null; safety: number | null; red: number; devSoldAll: boolean; buy: number | null }): Rug {
+  const high: string[] = [];
+  const mid: string[] = [];
+  const add = (v: number | null | undefined, hi: number, md: number, say: string) => {
+    if (v == null) return;
+    if (v >= hi) high.push(say);
+    else if (v >= md) mid.push(say);
+  };
+  add(x.hour, 0.4, 0.2, `Kixo AI: ${x.hour != null ? pct(x.hour) : ""} chance it loses most of its value this hour`);
+  add(x.crashed, 0.4, 0.2, `${x.crashed != null ? pct(x.crashed) : ""} of past coins like it crashed`);
+  add(x.tenMin, 0.4, 0.2, `${x.tenMin != null ? pct(x.tenMin) : ""} chance it falls to half in 10 minutes`);
+  if (x.down2m != null && x.down2m >= 0.6) mid.push(`${pct(x.down2m)} chance it drops 15% in 2 minutes`);
+  if (x.safety != null) {
+    if (x.safety < 35) high.push(`safety score ${x.safety}/100`);
+    else if (x.safety < 60) mid.push(`safety score ${x.safety}/100`);
+  }
+  if (x.devSoldAll) high.push("the creator sold everything");
+  if (x.red >= 2) high.push(`${x.red} red flags in the live check`);
+  else if (x.red === 1) mid.push("a red flag in the live check");
+  if (x.buy != null && x.buy < 35) mid.push(`Buy Score ${x.buy}/100`);
+  if (high.length) return { level: "High", cls: "border-negative/50 text-negative", why: [...high, ...mid] };
+  if (mid.length) return { level: "Medium", cls: "border-warning/50 text-warning", why: mid };
+  return { level: "Low", cls: "border-positive/40 text-positive", why: [] };
+}
+
+/** The rug risk in the full analysis: the level, why, and the two crash chances. */
+export function RugRiskCard({ rug, hour, tenMin }: { rug: Rug; hour: number | null; tenMin: number | null }) {
   return (
-    <section className={`mb-3 rounded-xl border-2 bg-bg/60 p-4 ${level.cls}`}>
+    <section className={`mb-3 rounded-xl border-2 bg-bg/60 p-4 ${rug.cls}`}>
       <div className="flex items-center gap-2">
         <ShieldAlert size={15} strokeWidth={1.75} />
         <span className="text-sm font-medium text-text">Rug risk</span>
-        <span className="ml-auto text-lg font-semibold">{level.word}</span>
+        <span className="ml-auto text-lg font-semibold">{rug.level}</span>
       </div>
+      {rug.why.length > 0 && <p className="mt-2 text-xs leading-5 text-text-2">Because: {rug.why.slice(0, 3).join("; ")}</p>}
       <dl className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-border bg-border">
         <div className="bg-surface px-3 py-2">
           <dt className="text-[11px] text-muted">Loses most of its value, this hour</dt>

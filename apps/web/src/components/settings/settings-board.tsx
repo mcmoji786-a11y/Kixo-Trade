@@ -147,6 +147,9 @@ export function SettingsBoard() {
             <Row label="Paper sniper" hint="Entries and exits of the sniper">
               <Switch on={s.notifications.sniper} onChange={(v) => notes({ sniper: v })} label="Paper sniper" />
             </Row>
+            <Row label="Kixo AI alerts" hint="A sharp drop, a rug-like fall or a hot move coming on a coin you hold or have open">
+              <Switch on={s.notifications.ai_alerts !== false} onChange={(v) => notes({ ai_alerts: v })} label="Kixo AI alerts" />
+            </Row>
             <Row label="Sound" hint="A short tone with trade and exit pop-ups">
               <Switch on={s.notifications.sound} onChange={(v) => notes({ sound: v })} label="Sound" />
             </Row>

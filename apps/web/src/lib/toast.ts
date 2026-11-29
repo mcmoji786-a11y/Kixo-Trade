@@ -12,7 +12,7 @@ export type Toast = {
   title: string;
   body?: string;
   href?: string;
-  kind?: "trade" | "exit" | "sniper";
+  kind?: "trade" | "exit" | "sniper" | "ai";
   /** A large figure under the title, such as a trade's P&L. */
   figure?: string;
   /** One button, such as "View card". */
@@ -48,7 +48,7 @@ const MAX = 4;
 export function pushToast(t: Omit<Toast, "id">): number {
   if (t.kind) {
     const n = getSettings().notifications;
-    if ((t.kind === "trade" && !n.trades) || (t.kind === "exit" && !n.exits) || (t.kind === "sniper" && !n.sniper)) return 0;
+    if ((t.kind === "trade" && !n.trades) || (t.kind === "exit" && !n.exits) || (t.kind === "sniper" && !n.sniper) || (t.kind === "ai" && n.ai_alerts === false)) return 0;
     if (n.sound && t.kind !== "sniper") playTone(t.tone !== "bad");
   }
   const id = next++;

@@ -181,6 +181,9 @@ pub struct FeatureFlags {
     pub pnl_calendar: bool,
     /// Rug exit: demo positions sold by themselves when the dev sells or the AI says Danger.
     pub rug_exit: bool,
+    /// Kixo AI alerts: a pop-up when the next-minutes model sees a sharp drop, a rug-like
+    /// fall or a hot move coming on a coin the user holds or has open.
+    pub ai_alerts: bool,
     /// Kixo AI auto trade (Copy Kixo AI). Off: "coming soon" while the AI is still being trained.
     pub ai_autotrade: bool,
     /// Deposit with a card: SOL bought through Changelly lands in the user's own Kixo wallet.
@@ -278,6 +281,7 @@ impl Default for FeatureFlags {
             weekly_recap: true,
             pnl_calendar: true,
             rug_exit: true,
+            ai_alerts: true,
             ai_autotrade: false,
             card_deposits: true,
             auto_wallet: true,
