@@ -4,11 +4,11 @@
    they did, their coin calls with the Caller Score, their positions and trade history; and
    the two actions: follow (their trades in your feed) and copy (on your demo account).
    ?tab=calls opens on their calls. */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, CalendarDays, Clock3, Copy as CopyIcon, LineChart, Megaphone, MessageCircle, MessagesSquare, PenLine, Wallet } from "lucide-react";
-import { getTrader, money, type Trader, type TraderStats } from "@/lib/social";
+import { getTrader, viewProfile, money, type Trader, type TraderStats } from "@/lib/social";
 import { BadgeChip, PnlCalendar, PnlChart, ShareProfile } from "./profile-parts";
 import { ProfileHistory, ProfilePositions } from "./profile-portfolio";
 import { addCopy, removeCopy, useCopies } from "@/lib/copy";
@@ -25,6 +25,7 @@ import { CallCard, CallTable } from "@/components/callouts/call-card";
 import { RecordCard } from "@/components/callouts/callouts-board";
 import { UserPosts } from "./posts/posts-feed";
 import { MessageButton } from "@/components/messages/message-button";
+import { HourBars, InsightsCard, LastDayCard, useHourly } from "./profile-insights";
 import { StoryViewer, useStories } from "./posts/stories";
 
 type ProfileTab = "posts" | "replies" | "overview" | "calls" | "positions" | "history";
@@ -39,7 +40,9 @@ export function TraderView() {
   const [err, setErr] = useState<string | null>(null);
   const [now, setNow] = useState(0);
   const [editing, setEditing] = useState(false);
-  const [period, setPeriod] = useState<"d7" | "d30" | "all">("d30");
+  const [period, setPeriod] = useState<"h24" | "d7" | "d30" | "all">("d30");
+  const viewer = useAccount();
+  const counted = useRef(false);
   const search = useSearchParams();
   const calloutsOn = useFeatures().callouts;
   const asked = search.get("tab");
@@ -67,10 +70,16 @@ export function TraderView() {
     };
   }, [handle]);
 
+  useEffect(() => {
+    if (!t || t.own || counted.current || viewer.status !== "signed-in") return;
+    counted.current = true;
+    void viewProfile(handle).catch(() => {});
+  }, [t, handle, viewer.status]);
+
   if (err) return <p className="py-20 text-center text-sm text-text-2">{/not set up/i.test(err) ? "Community opens soon" : err}</p>;
   if (!t) return <p className="py-20 text-center text-sm text-muted">Loading</p>;
   const p = t.profile;
-  const s = t.stats[period];
+  const s = period === "h24" ? null : t.stats[period];
   const m30 = t.stats.d30;
   const tone = m30 && m30.trades > 0 && m30.realized_usd != null ? (m30.realized_usd >= 0 ? "up" : "down") : null;
 
@@ -96,8 +105,9 @@ export function TraderView() {
         <div className="relative h-32 w-full bg-surface-2 sm:h-44">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {p.banner_url ? <img src={p.banner_url} alt="" className="h-full w-full object-cover" /> : <GenBanner seed={p.handle} />}
+          <span className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-surface to-transparent" aria-hidden="true" />
         </div>
-        <div className="px-5 pb-5 sm:px-6">
+        <div className="px-5 pb-0 sm:px-6">
           <div className="-mt-12 flex flex-wrap items-end justify-between gap-3 sm:-mt-16">
             <button
               type="button"
@@ -144,7 +154,6 @@ export function TraderView() {
           </p>
           {p.bio && <p className="mt-3 max-w-2xl text-[15px] leading-6 whitespace-pre-line text-text">{p.bio}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-text-2">
-            <FollowCounts key={t.followers} handle={p.handle} followers={t.followers} following={t.following} />
             {p.created_at && (
               <span className="flex items-center gap-1.5 text-muted">
                 <CalendarDays size={14} strokeWidth={1.5} />
@@ -154,6 +163,14 @@ export function TraderView() {
           </div>
           <div className="mt-3">
             <ProfileLinks p={p} />
+          </div>
+          {/* The numbers people look for first, as on social apps. */}
+          <div className="mt-5 flex flex-wrap items-center gap-x-8 gap-y-3 border-t border-border py-4">
+            <FollowCounts key={t.followers} handle={p.handle} followers={t.followers} following={t.following} big />
+            <span className="hidden h-8 w-px bg-border sm:block" aria-hidden="true" />
+            <HeadStat n={m30 ? String(m30.trades) : "0"} label="Trades, 30 days" />
+            <HeadStat n={m30 && m30.trades ? `${m30.win_rate}%` : "—"} label="Won" />
+            <HeadStat n={m30 && m30.trades ? (m30.realized_usd == null ? "Hidden" : signed(m30.realized_usd)) : "—"} label="Profit, 30 days" tone={!m30?.trades || m30.realized_usd == null ? "" : m30.realized_usd >= 0 ? "text-positive" : "text-negative"} />
           </div>
         </div>
       </div>
@@ -197,6 +214,7 @@ export function TraderView() {
                     <div className="flex gap-1 rounded-lg border border-border p-0.5" role="group" aria-label="Period">
                       {(
                         [
+                          ["h24", "24 hours"],
                           ["d7", "7 days"],
                           ["d30", "30 days"],
                           ["all", "All"],
@@ -208,8 +226,14 @@ export function TraderView() {
                       ))}
                     </div>
                   </div>
-                  <Stats s={s} />
-                  {t.hidden_amounts ? <p className="px-5 py-4 text-xs text-muted">This trader shows results as percentages only</p> : <PnlChart daily={t.daily ?? []} days={period === "d7" ? 7 : period === "d30" ? 30 : 120} />}
+                  {period === "h24" ? (
+                    <DayHours handle={p.handle} />
+                  ) : (
+                    <>
+                      <Stats s={s} />
+                      {t.hidden_amounts ? <p className="px-5 py-4 text-xs text-muted">This trader shows results as percentages only</p> : <PnlChart daily={t.daily ?? []} days={period === "d7" ? 7 : period === "d30" ? 30 : 120} />}
+                    </>
+                  )}
                 </section>
                 <PnlCalendar daily={t.daily ?? []} hidden={!!t.hidden_amounts} />
                 <section className="rounded-xl border border-border bg-surface">
@@ -239,6 +263,8 @@ export function TraderView() {
 
         {/* The side: their numbers, their calls, and about them. */}
         <aside className="flex flex-col gap-4 lg:sticky lg:top-16 lg:self-start">
+          {t.own && <InsightsCard />}
+          <LastDayCard handle={p.handle} onMore={() => (setTab("overview"), setPeriod("h24"))} />
           <section className="overflow-hidden rounded-2xl border border-border bg-surface">
             <h2 className="border-b border-border px-4 py-3 text-sm font-medium text-text">Last 30 days</h2>
             <dl className="grid grid-cols-2 gap-px bg-border font-mono tabular-nums">
@@ -287,6 +313,34 @@ export function TraderView() {
         </aside>
       </div>
     </section>
+  );
+}
+
+function HeadStat({ n, label, tone = "" }: { n: string; label: string; tone?: string }) {
+  return (
+    <div className="flex flex-col">
+      <span className={`font-mono text-lg font-medium tabular-nums ${tone || "text-text"}`}>{n}</span>
+      <span className="text-xs text-text-2">{label}</span>
+    </div>
+  );
+}
+
+/** Results hour by hour for the last 24 hours, in the Results tab. */
+function DayHours({ handle }: { handle: string }) {
+  const h = useHourly(handle, 24);
+  if (!h) return <div className="m-5 h-48 animate-pulse rounded-lg bg-surface-2/60" />;
+  const best = h.hours.reduce<null | (typeof h.hours)[number]>((b, r) => (r.realized_usd != null && r.realized_usd > (b?.realized_usd ?? 0) ? r : b), null);
+  return (
+    <div className="px-5 py-4">
+      <dl className="mb-4 grid grid-cols-2 gap-4 font-mono tabular-nums sm:grid-cols-4">
+        <Mini k="Profit" v={h.trades === 0 ? "—" : h.realized_usd == null ? "Hidden" : signed(h.realized_usd)} />
+        <Mini k="Closed trades" v={String(h.trades)} />
+        <Mini k="Won" v={h.trades ? `${Math.round((h.wins / h.trades) * 100)}%` : "—"} />
+        <Mini k="Best hour" v={best ? new Date(best.hour * 1000).toLocaleTimeString("en-US", { hour: "numeric" }) : "—"} />
+      </dl>
+      <HourBars h={h} tall />
+      <p className="mt-3 text-xs text-muted">Each bar is one hour of profit taken (sells), in your time zone. Hover a bar for its figure</p>
+    </div>
   );
 }
 

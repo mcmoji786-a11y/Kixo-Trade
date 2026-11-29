@@ -5,7 +5,7 @@ import { LoginPopup, TradeNowButton } from "@/components/account/auth-gate";
 import { SiteNav } from "@/components/landing/site-nav";
 import { MarketingBanner, MarketingPopup } from "@/components/marketing/marketing-ui";
 import { DEFAULT_DESCRIPTION, seo } from "@/lib/seo";
-import { SITE_URL } from "@/lib/site";
+import { MAIN_PAGES, SITE_URL } from "@/lib/site";
 import { JsonLd } from "@/components/seo/json-ld";
 import {
   FAQ,
@@ -46,7 +46,14 @@ const STRUCTURED = [
       "Demo trading account at live prices",
     ],
   },
-  { "@context": "https://schema.org", "@type": "Organization", name: "Kixo", url: SITE_URL, logo: `${SITE_URL}/brand/kixo-mark.png` },
+  { "@context": "https://schema.org", "@type": "Organization", name: "Kixo", alternateName: ["Kixo Trade", "kixo.trade"], url: SITE_URL, logo: `${SITE_URL}/brand/kixo-mark.png`, description: DEFAULT_DESCRIPTION },
+  { "@context": "https://schema.org", "@type": "WebSite", name: "Kixo", alternateName: ["Kixo Trade", "kixo.trade"], url: `${SITE_URL}/` },
+  {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "Kixo",
+    itemListElement: MAIN_PAGES.map((m, i) => ({ "@type": "SiteNavigationElement", position: i + 1, name: m.name, description: m.about, url: `${SITE_URL}${m.path}` })),
+  },
   {
     "@context": "https://schema.org",
     "@type": "FAQPage",

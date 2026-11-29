@@ -169,8 +169,25 @@ export function TradersTab({ onFollow }: { onFollow?: (handle: string, on: boole
 }
 
 /** "12 followers" / "3 following" as buttons that open the list. */
-export function FollowCounts({ handle, followers, following }: { handle: string; followers: number; following: number }) {
+export function FollowCounts({ handle, followers, following, big = false }: { handle: string; followers: number; following: number; big?: boolean }) {
   const [open, setOpen] = useState<null | "followers" | "following">(null);
+  if (big)
+    return (
+      <>
+        {(
+          [
+            ["followers", followers, followers === 1 ? "Follower" : "Followers"],
+            ["following", following, "Following"],
+          ] as const
+        ).map(([k, n, label]) => (
+          <button key={k} type="button" onClick={() => setOpen(k)} className="group flex flex-col items-start rounded-lg px-1 text-left">
+            <span className="font-mono text-lg font-medium text-text tabular-nums group-hover:text-emerald">{n.toLocaleString()}</span>
+            <span className="text-xs text-text-2 group-hover:text-text">{label}</span>
+          </button>
+        ))}
+        {open && createPortal(<PeopleDialog handle={handle} who={open} onClose={() => setOpen(null)} />, document.body)}
+      </>
+    );
   return (
     <>
       <button type="button" onClick={() => setOpen("followers")} className="hover:text-text hover:underline">

@@ -88,6 +88,14 @@ export const PROFILE_EVENT = "kixo:profile";
 export type ProfilePosition = { mint: string; symbol: string; image: string | null; tokens?: number; cost_usd?: number; value_usd?: number | null; pnl_usd?: number | null; pnl_pct: number | null; opened_at: string };
 export type Portfolio = { hidden_amounts: boolean; positions: ProfilePosition[]; best: SocialTrade[]; worst: SocialTrade[]; history: SocialTrade[] };
 export const getPortfolio = (handle: string) => call<Portfolio>(`/social/u/${encodeURIComponent(handle)}/portfolio`);
+/** A trader's results hour by hour (UTC hours, oldest first); dollar figures null when hidden. */
+export type HourRow = { hour: number; realized_usd: number | null; trades: number; wins: number };
+export type Hourly = { hours: HourRow[]; realized_usd: number | null; trades: number; wins: number; hidden_amounts: boolean };
+export const getHourly = (handle: string, hours = 24) => call<Hourly>(`/social/u/${encodeURIComponent(handle)}/hourly?hours=${hours}`);
+/** Counts a signed-in visit to someone else's profile (once a day per viewer). */
+export const viewProfile = (handle: string) => call<{ ok: boolean }>(`/social/u/${encodeURIComponent(handle)}/view`, { method: "POST" }, true);
+export type Insights = { profile_views_7d: number; profile_views_30d: number; by_day: { day: number; views: number }[]; post_views: number; post_likes: number; post_replies: number; post_reposts: number; posts: number };
+export const getInsights = () => call<Insights>("/social/me/insights", {}, true);
 export const saveMe = (p: { handle: string; display_name: string; bio: string; public: boolean; avatar_url?: string; banner_url?: string; x_handle?: string; telegram?: string; hide_amounts?: boolean; discord?: string; youtube?: string; tiktok?: string; website?: string }) =>
   call<{ profile: TraderProfile }>("/social/me", { method: "PUT", body: JSON.stringify(p) }, true);
 export const getTrader = (handle: string) => call<Trader>(`/social/u/${encodeURIComponent(handle)}`);

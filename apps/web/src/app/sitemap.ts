@@ -1,12 +1,13 @@
 import type { MetadataRoute } from "next";
 import { GUIDES } from "@/lib/guides";
-import { SITE_URL } from "@/lib/site";
+import { MAIN_PAGES, SITE_URL } from "@/lib/site";
 
-/** The public pages search engines should know about: the site and the guides. App pages
- *  need an account, so they are reached from here rather than listed. */
+/** The pages search engines should know about: the site, its main pages (they become the
+ *  links Google shows under Kixo) and the guides. */
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
     { url: `${SITE_URL}/`, changeFrequency: "weekly", priority: 1 },
+    ...MAIN_PAGES.filter((m) => m.path !== "/learn").map((m) => ({ url: `${SITE_URL}${m.path}`, changeFrequency: "daily" as const, priority: 0.9 })),
     { url: `${SITE_URL}/learn`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE_URL}/terms`, changeFrequency: "yearly", priority: 0.2 },
     { url: `${SITE_URL}/creators`, changeFrequency: "monthly", priority: 0.8 },

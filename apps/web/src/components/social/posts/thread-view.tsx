@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
-import { getThread, POSTED_EVENT, type Post } from "@/lib/posts";
+import { getThread, markSeen, POSTED_EVENT, type Post } from "@/lib/posts";
+import { useAccount } from "@/lib/account";
 import { Composer, ComposerDialog } from "./composer";
 import { PostCard } from "./post-card";
 
@@ -14,7 +15,13 @@ export function ThreadView() {
   const id = Number(params?.id);
   const [data, setData] = useState<{ post: Post; parent: Post | null; replies: Post[] } | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const auth = useAccount();
   const [dialog, setDialog] = useState<{ kind: "reply"; to: Post } | { kind: "quote"; of: Post } | null>(null);
+
+  // Opening a post counts as seeing it.
+  useEffect(() => {
+    if (auth.status === "signed-in" && Number.isFinite(id)) void markSeen([id]).catch(() => {});
+  }, [id, auth.status]);
 
   const load = useCallback(() => {
     if (!Number.isFinite(id)) return;

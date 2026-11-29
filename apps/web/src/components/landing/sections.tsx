@@ -284,8 +284,14 @@ export function SiteFooter() {
           <nav className="flex flex-wrap gap-x-8 gap-y-3 text-sm text-text-2" aria-label="Footer">
             <Link href="/discover" className="hover:text-text">Discover</Link>
             <Link href="/radar" className="hover:text-text">Sol Radar</Link>
+            <Link href="/ai" className="hover:text-text">Kixo AI</Link>
+            <Link href="/callouts" className="hover:text-text">Callouts</Link>
+            <Link href="/community" className="hover:text-text">Community</Link>
+            <Link href="/sniper" className="hover:text-text">Sniper</Link>
+            <Link href="/smart-money" className="hover:text-text">Smart Money</Link>
+            <Link href="/competition" className="hover:text-text">Competition</Link>
             <Link href="/#features" className="hover:text-text">Features</Link>
-            <Link href="/#ai" className="hover:text-text">Kixo AI</Link>
+            <Link href="/developers" className="hover:text-text">Developers</Link>
             <Link href="/#security" className="hover:text-text">Security</Link>
             <Link href="/#fees" className="hover:text-text">Fees</Link>
             <Link href="/learn" className="hover:text-text">Learn</Link>

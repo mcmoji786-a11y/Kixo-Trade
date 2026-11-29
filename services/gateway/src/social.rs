@@ -236,7 +236,7 @@ pub async fn me(State(c): State<SocialCtx>, headers: HeaderMap) -> Result<Json<V
 /// A drawn picture's value: "gen:", "f" or "p", ":", and a 4 to 16 character seed.
 fn is_drawn(v: &str) -> bool {
     let mut parts = v.splitn(3, ':');
-    matches!((parts.next(), parts.next(), parts.next()), (Some("gen"), Some("f" | "p"), Some(seed)) if (4..=16).contains(&seed.len()) && seed.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+    matches!((parts.next(), parts.next(), parts.next()), (Some("gen"), Some("f" | "p" | "c"), Some(seed)) if (4..=16).contains(&seed.len()) && seed.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
 }
 
 /// A handle made by `ensure_profile` ("calm_gecko_1500").
@@ -565,6 +565,99 @@ pub async fn trader(State(c): State<SocialCtx>, headers: HeaderMap, Path(handle)
 /// positions at what selling now would bring (as the demo account values them), their
 /// five best and five worst sales, and their last 100 trades. With hidden amounts,
 /// percentages only.
+/// `POST /social/u/{handle}/view`: a signed-in viewer opened this profile (counted once
+/// a day per viewer; never their own).
+pub async fn view_profile(State(c): State<SocialCtx>, headers: HeaderMap, Path(handle): Path<String>) -> Result<Json<Value>, ApiErr> {
+    on(&c)?;
+    let me = c.acct.user(&headers).await?.id;
+    let p = profile_by_handle(&c.acct, &handle).await?.ok_or((StatusCode::NOT_FOUND, "No trader with that handle".into()))?;
+    let owner = p["user_id"].as_str().unwrap_or_default();
+    if owner != me && !owner.is_empty() {
+        c.acct.rest(reqwest::Method::POST, "profile_views?on_conflict=owner,viewer,day", Some(json!({ "owner": owner, "viewer": me }))).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// `GET /social/me/insights`: my profile views (7 and 30 days, and the last 14 days one by
+/// one) and how many saw my posts. Counts only; viewers are never named.
+pub async fn insights(State(c): State<SocialCtx>, headers: HeaderMap) -> Result<Json<Value>, ApiErr> {
+    on(&c)?;
+    let me = c.acct.user(&headers).await?.id;
+    let t = now();
+    let from = t - 30 * 86_400;
+    let day_of = |unix: i64| unix.div_euclid(86_400);
+    let since = crate::account::chrono_iso(from);
+    let q_views = format!("profile_views?owner=eq.{me}&day=gte.{}&select=day&limit=50000", &since[..10]);
+    let q_posts = format!("posts?user_id=eq.{me}&select=views,likes,replies,reposts&limit=5000");
+    let (views, posts) = tokio::join!(c.acct.rest(reqwest::Method::GET, &q_views, None), c.acct.rest(reqwest::Method::GET, &q_posts, None));
+    let days: Vec<i64> = views?.as_array().into_iter().flatten().filter_map(|r| r["day"].as_str().map(|d| day_of(crate::ops::parse_ts(&format!("{d}T00:00:00"))))).collect();
+    let today = day_of(t);
+    let by_day: Vec<Value> = (0..14).rev().map(|i| { let d = today - i; json!({ "day": d * 86_400, "views": days.iter().filter(|x| **x == d).count() }) }).collect();
+    let posts = posts.unwrap_or(Value::Null);
+    let sum = |k: &str| posts.as_array().into_iter().flatten().map(|r| r[k].as_i64().unwrap_or(0)).sum::<i64>();
+    Ok(Json(json!({
+        "profile_views_7d": days.iter().filter(|d| **d > today - 7).count(),
+        "profile_views_30d": days.len(),
+        "by_day": by_day,
+        "post_views": sum("views"), "post_likes": sum("likes"), "post_replies": sum("replies"), "post_reposts": sum("reposts"),
+        "posts": posts.as_array().map_or(0, Vec::len),
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct HourlyQuery {
+    hours: Option<i64>,
+}
+
+/// `GET /social/u/{handle}/hourly?hours=24|72|168`: a trader's results hour by hour (UTC
+/// hours): profit taken, closed trades and wins in each. Dollar figures are null for a
+/// trader who hides their amounts (the counts stay).
+pub async fn hourly(State(c): State<SocialCtx>, headers: HeaderMap, Path(handle): Path<String>, Query(q): Query<HourlyQuery>) -> Result<Json<Value>, ApiErr> {
+    on(&c)?;
+    let me = if headers.contains_key("authorization") { c.acct.user(&headers).await.ok().map(|u| u.id) } else { None };
+    let p = profile_by_handle(&c.acct, &handle).await?.ok_or((StatusCode::NOT_FOUND, "No trader with that handle".into()))?;
+    let uid = p["user_id"].as_str().unwrap_or_default().to_string();
+    let own = me.as_deref() == Some(uid.as_str());
+    if p["public"] != json!(true) && !own {
+        return Err((StatusCode::NOT_FOUND, "No trader with that handle".into()));
+    }
+    let hide = amounts_hidden(&p, own);
+    let hours = q.hours.unwrap_or(24).clamp(1, 168);
+    let end = now() - now().rem_euclid(3600) + 3600;
+    let start = end - hours * 3600;
+    let v = c
+        .acct
+        .rest(reqwest::Method::GET, &format!("demo_trades?user_id=eq.{uid}&side=eq.sell&realized_usd=not.is.null&ts=gte.{}&select=ts,realized_usd&order=ts.asc&limit=5000", crate::account::chrono_iso(start)), None)
+        .await?;
+    let sells: Vec<(i64, f64)> = v.as_array().into_iter().flatten().filter_map(|r| Some((r["ts"].as_str().map(crate::ops::parse_ts)?, num(&r["realized_usd"])))).collect();
+    let rows = hourly_rows(&sells, start, hours);
+    let total: f64 = rows.iter().map(|r| r.1).sum();
+    let trades: u32 = rows.iter().map(|r| r.2).sum();
+    let wins: u32 = rows.iter().map(|r| r.3).sum();
+    let money = |v: f64| if hide { Value::Null } else { json!((v * 100.0).round() / 100.0) };
+    Ok(Json(json!({
+        "hours": rows.iter().map(|(h, usd, n, w)| json!({ "hour": h, "realized_usd": money(*usd), "trades": n, "wins": w })).collect::<Vec<_>>(),
+        "realized_usd": money(total), "trades": trades, "wins": wins, "hidden_amounts": hide,
+    })))
+}
+
+/// Sells (time, profit) summed into `hours` hourly buckets from `start`, oldest first.
+fn hourly_rows(sells: &[(i64, f64)], start: i64, hours: i64) -> Vec<(i64, f64, u32, u32)> {
+    let mut rows: Vec<(i64, f64, u32, u32)> = (0..hours).map(|i| (start + i * 3600, 0.0, 0, 0)).collect();
+    for (t, usd) in sells {
+        let i = (t - start).div_euclid(3600);
+        if (0..hours).contains(&i) {
+            let r = &mut rows[i as usize];
+            r.1 += usd;
+            r.2 += 1;
+            if *usd > 0.0 {
+                r.3 += 1;
+            }
+        }
+    }
+    rows
+}
+
 pub async fn portfolio(State(c): State<SocialCtx>, headers: HeaderMap, Path(handle): Path<String>) -> Result<Json<Value>, ApiErr> {
     on(&c)?;
     let me = if headers.contains_key("authorization") { c.acct.user(&headers).await.ok().map(|u| u.id) } else { None };
@@ -873,9 +966,18 @@ mod tests {
     }
 
     #[test]
+    fn hours_bucket() {
+        let rows = hourly_rows(&[(100, 5.0), (3_700, -2.0), (3_800, 1.0), (99_999, 9.0)], 0, 3);
+        assert_eq!(rows[0], (0, 5.0, 1, 1));
+        assert_eq!(rows[1], (3600, -1.0, 2, 1));
+        assert_eq!(rows[2], (7200, 0.0, 0, 0));
+    }
+
+    #[test]
     fn drawn_pictures() {
         assert!(is_drawn("gen:f:ab12cd"));
         assert!(is_drawn("gen:p:zz9z"));
+        assert!(is_drawn("gen:c:ab12"));
         assert!(!is_drawn("gen:x:ab12cd"));
         assert!(!is_drawn("gen:f:AB"));
         assert!(!is_drawn("https://evil.example/a.png"));

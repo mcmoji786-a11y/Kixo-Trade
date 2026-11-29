@@ -264,6 +264,7 @@ pub(crate) async fn hydrate(c: &CallCtx, rows: Vec<Value>, me: Option<&str>) -> 
             "reply_to": r["reply_to"],
             "reply_to_handle": r["reply_to"].as_i64().and_then(|p| parents.get(&p)).and_then(|u| who.get(u)).map(|a| a.handle.clone()),
             "likes": r["likes"].as_i64().unwrap_or(0),
+            "views": r["views"].as_i64(),
             "replies": r["replies"].as_i64().unwrap_or(0),
             "reposts": r["reposts"].as_i64().unwrap_or(0),
             "liked": liked.contains(&id),
@@ -525,6 +526,23 @@ pub async fn delete(State(c): State<CallCtx>, headers: HeaderMap, Path(id): Path
     Ok(Json(json!({ "deleted": id })))
 }
 
+/// `POST /posts/seen` { ids }: posts the viewer has seen in a feed or thread (each viewer
+/// counts once per post; their own posts are not counted).
+pub async fn seen(State(c): State<CallCtx>, headers: HeaderMap, Json(b): Json<Value>) -> Result<Json<Value>, ApiErr> {
+    on(&c)?;
+    let me = c.acct.user(&headers).await?.id;
+    let ids: Vec<i64> = b["ids"].as_array().into_iter().flatten().filter_map(Value::as_i64).take(50).collect();
+    if ids.is_empty() {
+        return Ok(Json(json!({ "seen": 0 })));
+    }
+    let rows = c.acct.rest(reqwest::Method::GET, &format!("posts?id=in.({})&user_id=neq.{me}&select=id", id_list(ids.iter().copied())), None).await?;
+    let new: Vec<Value> = rows.as_array().into_iter().flatten().filter_map(|r| r["id"].as_i64()).map(|id| json!({ "post_id": id, "user_id": me })).collect();
+    if !new.is_empty() {
+        c.acct.rest(reqwest::Method::POST, "post_views?on_conflict=post_id,user_id", Some(Value::Array(new.clone()))).await?;
+    }
+    Ok(Json(json!({ "seen": new.len() })))
+}
+
 /// `DELETE /posts/{id}/repost`: undoes the viewer's plain repost of a post.
 pub async fn unrepost(State(c): State<CallCtx>, headers: HeaderMap, Path(id): Path<i64>) -> Result<Json<Value>, ApiErr> {
     on(&c)?;
@@ -626,16 +644,21 @@ pub struct StoryIn {
     #[serde(default)]
     body: String,
     mint: Option<String>,
+    /// A post shared to the story (migration 0027).
+    post_id: Option<i64>,
 }
 
-/// `POST /stories`: a picture or a line of text for 24 hours.
+/// `POST /stories`: a picture, a line of text or a shared post, for 24 hours.
 pub async fn story_create(State(c): State<CallCtx>, headers: HeaderMap, Json(s): Json<StoryIn>) -> Result<Json<Value>, ApiErr> {
     on(&c)?;
     let u = c.acct.user(&headers).await?;
     public_poster(&c, &u.id).await?;
     let image = crate::social::own_media_of(&c.acct, &u.id, &s.image_url)?;
     let body = clean(&s.body, STORY_MAX);
-    if image.is_empty() && body.is_empty() {
+    if let Some(pid) = s.post_id {
+        exists(&c, pid).await?;
+    }
+    if image.is_empty() && body.is_empty() && s.post_id.is_none() {
         return Err((StatusCode::BAD_REQUEST, "Add a picture or write a line".into()));
     }
     if link_count(&body) > 1 {
@@ -643,7 +666,11 @@ pub async fn story_create(State(c): State<CallCtx>, headers: HeaderMap, Json(s):
     }
     take_slot(&format!("s:{}", u.id), 2, STORIES_PER_DAY, 86_400)?;
     let mint = s.mint.filter(|m| is_mint(m)).or_else(|| coin_in(&c, &body));
-    let v = c.acct.rest(reqwest::Method::POST, "stories", Some(json!({ "user_id": u.id, "image_url": image, "body": body, "mint": mint }))).await?;
+    let mut row = json!({ "user_id": u.id, "image_url": image, "body": body, "mint": mint });
+    if let Some(pid) = s.post_id {
+        row["post_id"] = json!(pid);
+    }
+    let v = c.acct.rest(reqwest::Method::POST, "stories", Some(row)).await?;
     Ok(Json(json!({ "story": v.as_array().and_then(|a| a.first()).map(|r| r["id"].clone()) })))
 }
 
@@ -724,7 +751,16 @@ pub async fn stories(State(c): State<CallCtx>, headers: HeaderMap, Query(q): Que
         }
         n
     };
-    let (who, ranks, seen, follows, views) = tokio::join!(authors(&c, &users), callouts::ranks(&c, &users), seen_q, follows_q, views_q);
+    // Posts shared to stories.
+    let post_ids: Vec<i64> = rows.iter().filter_map(|r| r["post_id"].as_i64()).collect();
+    let posts_q = async {
+        if post_ids.is_empty() {
+            return HashMap::new();
+        }
+        let prow = c.acct.rest(reqwest::Method::GET, &format!("posts?id=in.({})&hidden=eq.false&select=*", id_list(post_ids.iter().copied())), None).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+        hydrate(&c, prow, me.as_deref()).await.into_iter().filter_map(|p| Some((p["id"].as_i64()?, p))).collect::<HashMap<i64, Value>>()
+    };
+    let (who, ranks, seen, follows, views, shared) = tokio::join!(authors(&c, &users), callouts::ranks(&c, &users), seen_q, follows_q, views_q, posts_q);
     let mut by: HashMap<String, Vec<Value>> = HashMap::new();
     for r in &rows {
         let Some(u) = r["user_id"].as_str() else { continue };
@@ -735,6 +771,7 @@ pub async fn stories(State(c): State<CallCtx>, headers: HeaderMap, Query(q): Que
             "image_url": r["image_url"].as_str().unwrap_or(""),
             "body": r["body"],
             "coin": mint.map(|m| coin_card(&c, m)),
+            "post": r["post_id"].as_i64().and_then(|p| shared.get(&p).cloned()),
             "created_at": ts(&r["created_at"]),
             "seen": seen.contains(&id),
             "views": views.get(&id),

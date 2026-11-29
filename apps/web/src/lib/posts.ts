@@ -25,6 +25,8 @@ export type Post = {
   /** The reposted or quoted post. */
   original?: Post;
   likes: number;
+  /** How many signed-in people saw it (migration 0027); null before. */
+  views?: number | null;
   replies: number;
   reposts: number;
   liked: boolean;
@@ -35,7 +37,7 @@ export type Post = {
 };
 
 export type FeedTab = "foryou" | "following" | "latest";
-export type StoryItem = { id: number; image_url: string; body: string; coin: CoinCard | null; created_at: number; seen: boolean; views?: number | null };
+export type StoryItem = { id: number; image_url: string; body: string; coin: CoinCard | null; post?: Post | null; created_at: number; seen: boolean; views?: number | null };
 export type StoryPerson = { author: PostAuthor; items: StoryItem[]; all_seen: boolean; own: boolean };
 
 async function call<T>(path: string, init: RequestInit = {}, auth = false): Promise<T> {
@@ -61,10 +63,12 @@ export const createPost = (b: { body: string; image_url?: string; video_url?: st
 export const deletePost = (id: number) => call<{ deleted: number }>(`/posts/${id}`, { method: "DELETE" }, true);
 export const likePost = (id: number, on: boolean) => call<{ liked: boolean }>(`/posts/${id}/like`, { method: on ? "POST" : "DELETE" }, true);
 export const undoRepost = (id: number) => call<{ reposted: boolean }>(`/posts/${id}/repost`, { method: "DELETE" }, true);
+/** Posts the viewer has seen (each counted once per viewer). */
+export const markSeen = (ids: number[]) => call<{ seen: number }>("/posts/seen", { method: "POST", body: JSON.stringify({ ids }) }, true);
 export const reportPost = (id: number, reason: string) => call<{ reported: boolean }>(`/posts/${id}/report`, { method: "POST", body: JSON.stringify({ reason }) }, true);
 
 export const getStories = (handle?: string) => call<{ people: StoryPerson[] }>(`/stories${handle ? `?handle=${encodeURIComponent(handle)}` : ""}`);
-export const createStory = (b: { image_url?: string; body?: string; mint?: string }) => call<{ story: number }>("/stories", { method: "POST", body: JSON.stringify(b) }, true);
+export const createStory = (b: { image_url?: string; body?: string; mint?: string; post_id?: number }) => call<{ story: number }>("/stories", { method: "POST", body: JSON.stringify(b) }, true);
 export const deleteStory = (id: number) => call<{ deleted: number }>(`/stories/${id}`, { method: "DELETE" }, true);
 export const seeStory = (id: number) => call<{ seen: boolean }>(`/stories/${id}/seen`, { method: "POST" }, true);
 

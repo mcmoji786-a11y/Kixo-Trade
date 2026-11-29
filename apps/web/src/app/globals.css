@@ -262,6 +262,27 @@ body {
   }
 }
 
+/* Bars rise from their base (or drop from the zero line, for losses). */
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+.grow-y {
+  transform-origin: bottom;
+  animation: grow-y 500ms var(--mx-ease) both;
+}
+.grow-y-down {
+  transform-origin: top;
+  animation: grow-y 500ms var(--mx-ease) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .grow-y,
+  .grow-y-down {
+    animation: none;
+  }
+}
+
 @keyframes grow-x {
   from {
     transform: scaleX(0);

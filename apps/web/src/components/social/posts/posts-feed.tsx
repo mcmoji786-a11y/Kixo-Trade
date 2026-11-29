@@ -5,7 +5,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MessageSquare } from "lucide-react";
 import { useAccount, openLogin } from "@/lib/account";
-import { getPosts, getUserPosts, POSTED_EVENT, type FeedTab, type Post } from "@/lib/posts";
+import { getPosts, getUserPosts, markSeen, POSTED_EVENT, type FeedTab, type Post } from "@/lib/posts";
+
+/** Posts already counted in this tab, so scrolling back does not send them again. */
+const SEEN = new Set<number>();
+const seenIds = () => SEEN;
 import { Composer, ComposerDialog } from "./composer";
 import { PostCard } from "./post-card";
 import { StoriesBar } from "./stories";
@@ -22,6 +26,37 @@ function PostList({ load, empty, reloadKey }: { load: (cursor?: number) => Promi
   const [dialog, setDialog] = useState<Dialog>(null);
   const [page, setPage] = useState(0);
   const loading = useRef(false);
+  const list = useRef<HTMLUListElement>(null);
+  const auth = useAccount();
+
+  // Posts that come on screen are counted as seen, sent a few at a time.
+  useEffect(() => {
+    if (auth.status !== "signed-in" || !list.current || !items?.length) return;
+    const queue = new Set<number>();
+    const sent = seenIds();
+    const io = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          const id = Number((e.target as HTMLElement).dataset.postId);
+          if (e.isIntersecting && id && !sent.has(id)) queue.add(id);
+        }
+      },
+      { threshold: 0.6 },
+    );
+    list.current.querySelectorAll("[data-post-id]").forEach((el) => io.observe(el));
+    const flush = () => {
+      if (!queue.size) return;
+      const ids = [...queue].slice(0, 50);
+      ids.forEach((id) => (queue.delete(id), sent.add(id)));
+      void markSeen(ids).catch(() => {});
+    };
+    const t = setInterval(flush, 4000);
+    return () => {
+      io.disconnect();
+      clearInterval(t);
+      flush();
+    };
+  }, [items, auth.status]);
 
   const first = useCallback(() => {
     load()
@@ -69,9 +104,9 @@ function PostList({ load, empty, reloadKey }: { load: (cursor?: number) => Promi
       {items.length === 0 ? (
         empty
       ) : (
-        <ul className="divide-y divide-border">
+        <ul ref={list} className="divide-y divide-border">
           {items.map((p, i) => (
-            <li key={p.id} className="fade-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
+            <li key={p.id} data-post-id={p.original?.id ?? p.id} className="fade-up" style={{ animationDelay: `${Math.min(i, 8) * 40}ms` }}>
               <PostCard post={p} onReply={(to) => setDialog({ kind: "reply", to })} onQuote={(of) => setDialog({ kind: "quote", of })} onGone={gone} />
             </li>
           ))}

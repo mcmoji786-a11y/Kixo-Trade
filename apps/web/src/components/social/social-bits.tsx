@@ -7,7 +7,7 @@ import { tokenHref } from "@/lib/open-token";
 import { useAccount, openLogin } from "@/lib/account";
 import { QuickBuy } from "@/components/trade/quick-buy";
 import { pushToast } from "@/lib/toast";
-import { GEN_RE, GenAvatar, GenPicture } from "./gen-art";
+import { GEN_RE, GenCharacter, GenPicture } from "./gen-art";
 
 /** A trader's picture, or the art drawn from their handle when they have none. `tone`
  *  rings it green or red: their last 30 days in profit or at a loss. */
@@ -23,7 +23,7 @@ export function TraderAvatar({ handle, size = 32, src, tone }: { handle: string;
         <GenPicture value={src} />
       ) : (
         <>
-          <GenAvatar seed={handle} />
+          <GenCharacter seed={handle} />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           {src && <img src={src} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => (e.currentTarget.style.display = "none")} />}
         </>

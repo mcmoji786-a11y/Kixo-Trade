@@ -6,12 +6,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, ExternalLink, Flag, Heart, Link2, MessageCircle, MoreHorizontal, PenLine, Repeat2, Send, Share, Trash2, UserRound } from "lucide-react";
+import { BarChart3, CirclePlus, Copy, ExternalLink, Flag, Heart, Link2, MessageCircle, MoreHorizontal, PenLine, Repeat2, Send, Share, Trash2, UserRound } from "lucide-react";
 import { ConfirmDialog, MenuItem, MenuLine, Popover, ReportDialog } from "./menu";
 import { ShareToChat } from "@/components/messages/share-dialog";
 import { useFeatures } from "@/lib/features";
 import { useAccount, openLogin } from "@/lib/account";
-import { ago, deletePost, likePost, reportPost, undoRepost, createPost, type CoinCard, type Post, type CallerRank } from "@/lib/posts";
+import { ago, createStory, deletePost, likePost, reportPost, undoRepost, createPost, type CoinCard, type Post, type CallerRank } from "@/lib/posts";
 import { usd } from "@/lib/gateway";
 import { tokenHref } from "@/lib/open-token";
 import { pushToast } from "@/lib/toast";
@@ -19,6 +19,19 @@ import { TraderAvatar } from "../social-bits";
 import { TokenLogo } from "@/components/token/token-bits";
 import { QuickBuy } from "@/components/trade/quick-buy";
 import { CallCard } from "@/components/callouts/call-card";
+
+function XMark() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+
+/** 1234 as 1.2K, 1200000 as 1.2M. */
+function compact(n: number) {
+  return n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(n);
+}
 
 /** The caller's earned rank as a quiet label; Top Caller carries the accent. */
 export function RankChip({ rank }: { rank?: CallerRank | null }) {
@@ -213,10 +226,10 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
   const [likes, setLikes] = useState(post.likes);
   const [reposted, setReposted] = useState(post.reposted);
   const [reposts, setReposts] = useState(post.reposts);
-  const [open, setOpen] = useState<{ kind: "repost" | "more"; at: HTMLElement } | null>(null);
+  const [open, setOpen] = useState<{ kind: "repost" | "more" | "share"; at: HTMLElement } | null>(null);
   const menu = open?.kind ?? null;
   const setMenu = (k: null) => setOpen(k);
-  const toggle = (kind: "repost" | "more") => (e: React.MouseEvent<HTMLButtonElement>) => setOpen(open?.kind === kind ? null : { kind, at: e.currentTarget });
+  const toggle = (kind: "repost" | "more" | "share") => (e: React.MouseEvent<HTMLButtonElement>) => setOpen(open?.kind === kind ? null : { kind, at: e.currentTarget });
   const [dialog, setDialog] = useState<null | "delete" | "report" | "share">(null);
   const chatOn = useFeatures().messages;
   const need = () => {
@@ -265,6 +278,18 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
       pushToast({ tone: "good", title: done });
     } catch {}
   };
+  const shareText = `${post.author.display_name || `@${post.author.handle}`} on Kixo${post.coin ? ` about $${post.coin.symbol}` : ""}`;
+  const toStory = async () => {
+    setMenu(null);
+    if (!need()) return;
+    try {
+      await createStory({ post_id: post.id });
+      window.dispatchEvent(new Event("kixo:story"));
+      pushToast({ tone: "good", title: "Added to your story for 24 hours" });
+    } catch (e) {
+      pushToast({ tone: "bad", title: e instanceof Error ? e.message : "Could not add it" });
+    }
+  };
   const share = async () => {
     try {
       if (navigator.share) await navigator.share({ url: link, title: `@${post.author.handle} on Kixo` });
@@ -294,7 +319,13 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
         <Heart key={liked ? "on" : "off"} size={17} strokeWidth={1.75} fill={liked ? "currentColor" : "none"} className={liked ? "pop" : ""} />
         {likes > 0 && likes}
       </button>
-      <button type="button" onClick={share} className={`${btn} hover:bg-surface-3 hover:text-text`} aria-label="Share" title="Share">
+      {post.views != null && (
+        <span className={`${btn} cursor-default`} title={`${post.views.toLocaleString()} view${post.views === 1 ? "" : "s"}`} aria-label={`${post.views} views`}>
+          <BarChart3 size={17} strokeWidth={1.75} />
+          {post.views > 0 && compact(post.views)}
+        </span>
+      )}
+      <button type="button" onClick={toggle("share")} aria-expanded={menu === "share"} className={`${btn} ${menu === "share" ? "bg-surface-3 text-text" : ""} hover:bg-surface-3 hover:text-text`} aria-label="Share" title="Share">
         <Share size={17} strokeWidth={1.75} />
       </button>
       <button type="button" onClick={toggle("more")} aria-expanded={menu === "more"} className={`${btn} ${menu === "more" ? "bg-surface-3 text-text" : ""} hover:bg-surface-3 hover:text-text`} aria-label="More" title="More">
@@ -313,11 +344,21 @@ function Actions({ post, onReply, onQuote, onGone }: Props) {
           <MenuItem icon={<PenLine size={17} strokeWidth={1.75} />} label="Quote" hint="Repost it with your own take on top" onClick={() => (setMenu(null), need() && onQuote?.(post))} />
         </Popover>
       )}
+      {menu === "share" && (
+        <Popover anchor={open?.at ?? null} onClose={() => setMenu(null)} align="right" label="Share">
+          <MenuItem icon={<CirclePlus size={17} strokeWidth={1.75} />} label="Add to your story" hint="Your followers see it for 24 hours" onClick={() => void toStory()} />
+          {chatOn && <MenuItem icon={<Send size={17} strokeWidth={1.75} />} label="Send in a message" hint="Share it in a chat" onClick={() => (setMenu(null), need() && setDialog("share"))} />}
+          <MenuItem icon={<Link2 size={17} strokeWidth={1.75} />} label="Copy link" onClick={() => void copy(link, "Link copied")} />
+          <MenuLine />
+          <MenuItem icon={<XMark />} label="Share on X" onClick={() => (setMenu(null), window.open(`https://x.com/intent/post?text=${encodeURIComponent(shareText)}&url=${encodeURIComponent(link)}`, "_blank", "noopener"))} />
+          <MenuItem icon={<Send size={17} strokeWidth={1.75} className="-rotate-12" />} label="Share on Telegram" onClick={() => (setMenu(null), window.open(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(shareText)}`, "_blank", "noopener"))} />
+          {typeof navigator !== "undefined" && "share" in navigator && <MenuItem icon={<Share size={17} strokeWidth={1.75} />} label="More options" onClick={() => (setMenu(null), void share())} />}
+        </Popover>
+      )}
       {menu === "more" && (
         <Popover anchor={open?.at ?? null} onClose={() => setMenu(null)} align="right" label="More">
           <MenuItem icon={<ExternalLink size={17} strokeWidth={1.75} />} label="Open post" hint="The post with all its replies" onClick={() => (setMenu(null), router.push(`/post/${post.id}`))} />
           <MenuItem icon={<Link2 size={17} strokeWidth={1.75} />} label="Copy link" onClick={() => void copy(link, "Link copied")} />
-          {chatOn && <MenuItem icon={<Send size={17} strokeWidth={1.75} />} label="Send in a message" hint="Share it in a chat" onClick={() => (setMenu(null), need() && setDialog("share"))} />}
           {post.coin && <MenuItem icon={<Copy size={17} strokeWidth={1.75} />} label={`Copy ${post.coin.symbol} address`} onClick={() => void copy(post.coin!.mint, "Coin address copied")} />}
           {!post.own && <MenuItem icon={<UserRound size={17} strokeWidth={1.75} />} label={`View @${post.author.handle}`} hint="Their profile, posts and calls" onClick={() => (setMenu(null), router.push(`/u/${post.author.handle}`))} />}
           <MenuLine />

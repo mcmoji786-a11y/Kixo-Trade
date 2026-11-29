@@ -4,9 +4,9 @@
    "gen:p:<seed>" in place of an uploaded picture. */
 import { useState } from "react";
 import { Shuffle } from "lucide-react";
-import { GenAvatar, GenPicture, newSeed } from "./gen-art";
+import { GenCharacter, GenPicture, newSeed } from "./gen-art";
 
-const batch = () => [...Array.from({ length: 5 }, () => `gen:f:${newSeed()}`), ...Array.from({ length: 4 }, () => `gen:p:${newSeed()}`)];
+const batch = () => [...Array.from({ length: 7 }, () => `gen:c:${newSeed()}`), ...Array.from({ length: 3 }, () => `gen:f:${newSeed()}`), ...Array.from({ length: 2 }, () => `gen:p:${newSeed()}`)];
 
 export function AvatarPicker({ handle, value, onChange }: { handle: string; value: string; onChange: (v: string) => void }) {
   const [options, setOptions] = useState<string[]>(() => batch());
@@ -23,7 +23,7 @@ export function AvatarPicker({ handle, value, onChange }: { handle: string; valu
       </div>
       <div className="flex flex-wrap gap-2.5" role="radiogroup" aria-label="Pictures">
         <button type="button" role="radio" aria-checked={value === ""} title="Drawn from your name" onClick={() => onChange("")} className={cell(value === "")}>
-          <GenAvatar seed={handle || "kixo"} />
+          <GenCharacter seed={handle || "kixo"} />
         </button>
         {(value.startsWith("gen:") && !options.includes(value) ? [value, ...options.slice(1)] : options).map((v) => (
           <button key={v} type="button" role="radio" aria-checked={chosen(v)} onClick={() => onChange(v)} className={cell(chosen(v))}>

@@ -6,15 +6,15 @@ import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { ButtonLink } from "@/components/ui/button";
 
-// From "/" so they also work on the Learn pages.
+// Real pages first (search engines list them under Kixo), then the landing's sections.
 const LINKS = [
-  { href: "/#product", label: "Product" },
-  { href: "/#ai", label: "Kixo AI" },
-  { href: "/#features", label: "Features" },
-  { href: "/#security", label: "Security" },
+  { href: "/discover", label: "Discover" },
+  { href: "/radar", label: "Sol Radar" },
+  { href: "/ai", label: "Kixo AI" },
+  { href: "/callouts", label: "Callouts" },
+  { href: "/community", label: "Community" },
   { href: "/#fees", label: "Fees" },
   { href: "/learn", label: "Learn" },
-  { href: "/#faq", label: "FAQ" },
 ];
 
 export function SiteNav() {

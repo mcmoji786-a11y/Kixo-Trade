@@ -153,6 +153,31 @@ export const groups = {
     check("delete own post", r[0] === 200 && (await B(`/posts/${post?.id}`))[0] === 404);
   },
 
+  async views() {
+    const [A, B] = [await tempUser("vwa"), await tempUser("vwb")];
+    await A("/social/me");
+    await B("/social/me");
+    const ha = json((await A("/social/me"))[1])?.profile?.handle;
+    let r = await B(`/social/u/${ha}/hourly?hours=24`);
+    check("hour by hour results answer", r[0] === 200 && json(r[1])?.hours?.length === 24, r[1]);
+    r = await B(`/social/u/${ha}/view`, "POST");
+    if (notSetUp(r[1])) return skip("views", "run supabase/migrations/0027_views.sql");
+    check("a profile visit is counted", r[0] === 200, r[1]);
+    await B(`/social/u/${ha}/view`, "POST");
+    r = await A("/social/me/insights");
+    check("the owner sees one view (once a day per viewer)", r[0] === 200 && json(r[1])?.profile_views_7d === 1, r[1]);
+    const p = json((await A("/posts", "POST", { body: "views test" }))[1]);
+    await B("/posts/seen", "POST", { ids: [p?.id] });
+    await B("/posts/seen", "POST", { ids: [p?.id] });
+    await A("/posts/seen", "POST", { ids: [p?.id] });
+    r = await B(`/posts/${p?.id}`);
+    check("a post's views count each viewer once, not the author", json(r[1])?.post?.views === 1, r[1]);
+    r = await B("/stories", "POST", { post_id: p?.id });
+    check("a post shared to a story", r[0] === 200, r[1]);
+    r = await A(`/stories?handle=${json((await B("/social/me"))[1])?.profile?.handle}`);
+    check("the story shows the post", json(r[1])?.people?.[0]?.items?.[0]?.post?.id === p?.id, r[1]);
+  },
+
   async messages() {
     const [A, B, C] = [await tempUser("dma"), await tempUser("dmb"), await tempUser("dmc")];
     let r = await A("/dm/unread");

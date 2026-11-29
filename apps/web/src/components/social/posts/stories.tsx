@@ -13,7 +13,7 @@ import { uploadPostImage } from "@/lib/profile-media";
 import { pushToast } from "@/lib/toast";
 import { TraderAvatar } from "../social-bits";
 import { GenBanner } from "../gen-art";
-import { CoinChip, RankChip } from "./post-card";
+import { CoinChip, PostCard, RankChip } from "./post-card";
 
 const SHOW_MS = 6000;
 export const STORY_EVENT = "kixo:story";
@@ -213,13 +213,22 @@ export function StoryViewer({ people, start, onClose, onSeen, onAdd }: { people:
 
         {/* The story */}
         <div className="relative flex flex-1 items-center justify-center">
-          {story.image_url ? (
+          {story.post ? (
+            <div className="absolute inset-0">
+              <GenBanner seed={`${person.author.handle}:${story.id}`} />
+            </div>
+          ) : story.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={story.image_url} alt="" className="max-h-full max-w-full object-contain" />
           ) : (
             <div className="absolute inset-0">
               <GenBanner seed={`${person.author.handle}:${story.id}`} />
             </div>
+          )}
+          {story.post && (
+            <Link href={`/post/${story.post.id}`} onClick={onClose} className="relative z-10 mx-5 block max-h-[70%] w-full max-w-[360px] overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl shadow-black/60" title="Open the post">
+              <PostCard post={story.post} nested />
+            </Link>
           )}
           {story.body && (
             <p className={`absolute inset-x-6 z-10 text-center font-medium text-white ${story.image_url ? "bottom-28 rounded-xl bg-black/55 px-4 py-3 text-base" : "top-1/2 -translate-y-1/2 text-2xl leading-snug"}`}>{story.body}</p>

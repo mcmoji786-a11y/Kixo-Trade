@@ -280,7 +280,15 @@ async fn message_views(c: &CallCtx, rows: Vec<Value>, me: &str) -> Vec<Value> {
         let prow = c.acct.rest(reqwest::Method::GET, &format!("posts?id=in.({list})&hidden=eq.false&select=*"), None).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
         hydrate(c, prow, Some(me)).await.into_iter().filter_map(|p| Some((p["id"].as_i64()?, p))).collect()
     };
-    let by_id: HashMap<i64, &Value> = rows.iter().filter_map(|m| Some((m["id"].as_i64()?, m))).collect();
+    // Messages replied to: from this page, or read when they are older.
+    let have: HashSet<i64> = rows.iter().filter_map(|m| m["id"].as_i64()).collect();
+    let missing: Vec<String> = rows.iter().filter_map(|m| m["reply_to"].as_i64()).filter(|r| !have.contains(r)).map(|r| r.to_string()).collect();
+    let extra: Vec<Value> = if missing.is_empty() {
+        Vec::new()
+    } else {
+        c.acct.rest(reqwest::Method::GET, &format!("messages?id=in.({})&select=id,sender,body,unsent", missing.join(",")), None).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default()
+    };
+    let by_id: HashMap<i64, &Value> = rows.iter().chain(extra.iter()).filter_map(|m| Some((m["id"].as_i64()?, m))).collect();
     rows.iter()
         .map(|m| {
             let unsent = m["unsent"] == json!(true);
