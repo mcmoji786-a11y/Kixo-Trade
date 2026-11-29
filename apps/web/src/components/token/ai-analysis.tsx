@@ -5,9 +5,9 @@
    model the read comes from Kixo's checks alone (lib/ai.ts quickRead). */
 import { useFeatures } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
-import { NextMinutes, nextRead, rugRisk, RugRiskCard, useNextMinutes, type Rug } from "./next-minutes";
+import { lean, liveMove, NextMinutes, rugRisk, RugRiskCard, useNextMinutes, type Lean, type LiveMove, type Rug } from "./next-minutes";
 import Link from "next/link";
-import { ArrowUp, Check, ChevronDown, Loader2, Sparkle, X } from "lucide-react";
+import { ArrowDownRight, ArrowRight, ArrowUp, ArrowUpRight, Check, ChevronDown, Loader2, Minus, Radio, Sparkle, X } from "lucide-react";
 import { analyze, type AnalysisInput, type AnalysisResult, type Numbers } from "@/lib/ai";
 import { GATEWAY_HTTP, usd } from "@/lib/gateway";
 import { askModel, looksSecret, plain, SECRET_REPLY } from "@/lib/ai-chat";
@@ -738,7 +738,7 @@ type Turn = { q: string; a: string[] };
 
 /** The decision at the top of the analysis, readable in a few seconds: Kixo's call, the
  *  four numbers behind it, and the plan. Everything else is in the full analysis. */
-function Decision({ call, rug, read, buy, safety }: { call: ReturnType<typeof plan> | null; rug: Rug; read: string | null; buy: number | null; safety: number | null }) {
+function Decision({ call, rug, timeline, live, buy, safety }: { call: ReturnType<typeof plan> | null; rug: Rug; timeline: [string, Lean][]; live: LiveMove | null; buy: number | null; safety: number | null }) {
   if (!call) {
     return (
       <div className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-bg/60 px-4 py-4 text-sm text-text-2">
@@ -754,21 +754,41 @@ function Decision({ call, rug, read, buy, safety }: { call: ReturnType<typeof pl
     </div>
   );
   const rugCls = rug.level === "High" ? "text-negative" : rug.level === "Medium" ? "text-warning" : "text-positive";
-  const readCls = read === "Hot" ? "text-positive" : read === "Weak" ? "text-negative" : "text-text";
   const scoreCls = (v: number | null, good: number, bad: number) => (v == null ? "text-muted" : v >= good ? "text-positive" : v < bad ? "text-negative" : "text-warning");
   return (
     <section className={`mb-3 rounded-xl border-2 bg-bg/60 px-4 py-4 ${TONE[call.tone]}`}>
       <p className="text-xs text-muted">Kixo&apos;s call</p>
       <p className="mt-0.5 text-2xl font-semibold">{call.title}</p>
       <p className="mt-1 text-sm leading-5 text-text">{call.sub}</p>
-      <dl className="mt-3 grid grid-cols-4 gap-px overflow-hidden rounded-lg border border-border bg-border">
+      {live && (
+        <p className={`mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium ${live.tone === "bad" ? "bg-negative/15 text-negative" : "bg-positive/15 text-positive"}`}>
+          <Radio size={14} strokeWidth={2} className="shrink-0" />
+          Right now: {live.text}
+        </p>
+      )}
+      <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-border bg-border">
         {cell("Rug risk", rug.level, rugCls)}
-        {cell("Next minutes", read ?? "—", read ? readCls : "text-muted")}
         {cell("Buy Score", buy != null ? `${buy}/100` : "—", scoreCls(buy, 66, 35))}
         {cell("Safety", safety != null ? `${safety}/100` : "—", scoreCls(safety, 75, 50))}
       </dl>
+      <p className="mt-3 text-xs text-muted">What happens next</p>
+      <ul className="mt-1.5 flex flex-col divide-y divide-border overflow-hidden rounded-lg border border-border bg-surface">
+        {timeline.map(([label, l]) => {
+          const Icon = l.dir === "up" ? ArrowUpRight : l.dir === "down" ? ArrowDownRight : l.dir === "flat" ? ArrowRight : Minus;
+          const cls = l.dir === "up" ? "text-positive" : l.dir === "down" ? "text-negative" : l.dir === "flat" ? "text-text" : "text-muted";
+          return (
+            <li key={label} className="flex items-center gap-2.5 px-3 py-2">
+              <span className="w-28 shrink-0 text-xs text-text-2">{label}</span>
+              <Icon size={16} strokeWidth={2} className={`shrink-0 ${cls}`} />
+              <span className={`text-sm font-medium ${cls}`}>{l.word}</span>
+              <span className="ml-auto truncate text-right text-[11px] text-muted">{l.detail}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-3 text-xs text-muted">What to do</p>
       {call.steps.length > 0 && (
-        <ol className="mt-3 flex flex-col gap-1 text-sm leading-5 text-text">
+        <ol className="mt-1.5 flex flex-col gap-1 text-sm leading-5 text-text">
           {call.steps.map((st, i) => (
             <li key={st} className="flex gap-2">
               <span className="mt-0.5 flex size-4.5 shrink-0 items-center justify-center rounded-full bg-surface font-mono text-[10px] text-text-2">{i + 1}</span>
@@ -808,6 +828,30 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   const marketChances = established ? (market.v?.chances ?? null) : null;
   const o = outlook(risk, input.safety, input.num?.ageSecs ?? null);
   const call = o ? plan(o.tone, risk, input.safety, input.num, buy, marketChances, findings, rug.level === "High") : null;
+  // What happens next, in plain words, for the next minute, 10 minutes and hour.
+  const sc = nm.s;
+  const why = nm.book.status === "loading" ? "connecting to live trades" : nm.curve ? "no trades in the last 2 minutes" : "made for new coins";
+  const none = (detail: string): Lean => ({ word: "No read yet", dir: "none", detail });
+  const timeline: [string, Lean][] = [
+    ["Next 1 minute", sc ? lean(sc.up10_1m, sc.down15_2m, "of +10%", "of -15% within 2 min") : none(why)],
+    ["Next 10 minutes", sc && sc.up30_10m != null && sc.down50_10m != null ? lean(sc.up30_10m, sc.down50_10m, "of +30%", "of falling to half", 0.4, 0.25) : none(nm.curve ? "model being trained" : why)],
+    [
+      "Next hour",
+      established
+        ? marketChances
+          ? lean(marketChances.up10, marketChances.down10, "of +10%", "of -10%")
+          : none(market.done ? "no forecast for this coin" : "working it out")
+        : risk
+          ? lean(risk.pump, risk.dump, "of doubling", "of losing most of its value", 0.4, 0.2)
+          : none("scored at minute 2"),
+    ],
+  ];
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick(Date.now() / 1000), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const live = tick ? liveMove(nm.book, tick) : null;
   const [rules, setRules] = useState<AnalysisResult | null>(null);
   const [read, setRead] = useState<string[] | null | "loading">("loading");
   const [turns, setTurns] = useState<Turn[]>([]);
@@ -896,7 +940,7 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {/* The decision first: the call, four numbers and the plan */}
-          <Decision call={call} rug={rug} read={nextRead(nm)?.word ?? null} buy={buy} safety={input.safety?.score ?? null} />
+          <Decision call={call} rug={rug} timeline={timeline} live={live} buy={buy} safety={input.safety?.score ?? null} />
           <button type="button" onClick={() => setFull(!full)} aria-expanded={full} className="mb-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-text-2 transition-colors hover:bg-surface-2 hover:text-text">
             {full ? "Hide the full analysis" : "Show the full analysis"}
             <ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${full ? "rotate-180" : ""}`} />

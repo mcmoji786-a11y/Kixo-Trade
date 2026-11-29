@@ -14,6 +14,7 @@ import { pushToast } from "@/lib/toast";
 import { tokenHref } from "@/lib/open-token";
 import { useTokenBook } from "@/components/trade/use-token-book";
 import { scalpRead, useScalp, type Scalp } from "@/lib/agent/scalp";
+import { liveMove } from "@/components/token/next-minutes";
 
 /** At most this many held coins are watched at once (each keeps a live trade stream). */
 const MAX_HELD = 6;
@@ -69,6 +70,13 @@ function CoinWatch({ mint, symbol, held }: { mint: string; symbol: string; held:
   const launchTs = book.status === "live" ? (book.candles[0]?.t ?? null) : null;
   const s = useScalp(mint, book, launchTs, mint.endsWith("pump") ? "pump.fun" : null, true);
   const seen = useRef(0);
+  // The live tape, as each trade arrives: a fast move, the creator or a whale selling.
+  useEffect(() => {
+    const m = liveMove(book, Date.now() / 1000);
+    if (!m) return;
+    const name = symbol || `${mint.slice(0, 4)}…`;
+    tell(`${mint}:now-${m.key}`, { kind: "ai", tone: m.tone, title: `${name}: ${m.text.charAt(0).toLowerCase()}${m.text.slice(1)}`, body: m.tone === "bad" && held ? "You hold it: check it now" : "Open the coin to see it live", href: tokenHref(mint) });
+  }, [book, mint, symbol, held]);
   useEffect(() => {
     if (!s || s.at === seen.current) return;
     seen.current = s.at;

@@ -102,6 +102,38 @@ export function NextMinutes({ nm }: { nm: NextMinutesState }) {
   );
 }
 
+/** One horizon in plain words: which way it leans and how sure. `strong` and `lean` are
+ *  the chances at which a side is called likely or leaning. */
+export type Lean = { word: string; dir: "up" | "down" | "flat" | "none"; detail: string };
+export function lean(up: number | null | undefined, down: number | null | undefined, upSays: string, downSays: string, strong = 0.5, soft = 0.35): Lean {
+  if (up == null || down == null) return { word: "—", dir: "none", detail: "" };
+  if (down >= strong && down >= up) return { word: "Likely to fall", dir: "down", detail: `${pct(down)} chance ${downSays}` };
+  if (up >= strong && up > down) return { word: "Likely to rise", dir: "up", detail: `${pct(up)} chance ${upSays}` };
+  if (down >= soft && down > up) return { word: "Leans down", dir: "down", detail: `${pct(down)} chance ${downSays}` };
+  if (up >= soft && up > down) return { word: "Leans up", dir: "up", detail: `${pct(up)} chance ${upSays}` };
+  return { word: "No clear move", dir: "flat", detail: `${pct(up)} up · ${pct(down)} down` };
+}
+
+/** What is happening in the last 10 seconds of trades: a fast move, the creator selling, or
+ *  a whale selling. Not a forecast: the live tape, read the moment it happens. */
+export type LiveMove = { tone: "bad" | "good"; text: string; key: string };
+export function liveMove(book: NextMinutesState["book"], nowSecs: number): LiveMove | null {
+  if (book.status !== "live" || book.trades.length < 2) return null;
+  const list = [...book.trades].sort((a, b) => a.ts - b.ts);
+  const recent = list.filter((t) => t.ts >= nowSecs - 10);
+  if (!recent.length) return null;
+  const before = [...list].reverse().find((t) => t.ts < nowSecs - 10) ?? recent[0];
+  const last = recent[recent.length - 1];
+  const chg = before.mc_sol > 0 ? (last.mc_sol / before.mc_sol - 1) * 100 : 0;
+  const devSell = recent.find((t) => t.dev && !t.is_buy);
+  if (devSell) return { tone: "bad", text: `The creator just sold (${devSell.sol.toFixed(2)} SOL)`, key: "dev" };
+  if (chg <= -8) return { tone: "bad", text: `Falling fast: ${chg.toFixed(0)}% in the last 10 seconds`, key: "down" };
+  const whale = recent.find((t) => !t.is_buy && t.sol >= 5);
+  if (whale) return { tone: "bad", text: `A whale just sold ${whale.sol.toFixed(1)} SOL`, key: "whale" };
+  if (chg >= 8) return { tone: "good", text: `Rising fast: +${chg.toFixed(0)}% in the last 10 seconds`, key: "up" };
+  return null;
+}
+
 export type Rug = { level: "High" | "Medium" | "Low"; cls: string; why: string[] };
 
 /** The rug risk from everything Kixo knows, so it never contradicts another number in the
