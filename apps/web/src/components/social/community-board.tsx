@@ -8,7 +8,7 @@
    posts.rs). */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, Activity, ArrowRight, ChevronRight, Clock3, Globe2, Medal, Megaphone, MessagesSquare, PenSquare, Trophy, UserCheck, UserRound, Users, Copy as CopyIcon } from "lucide-react";
+import { House, MessageCircle, Activity, ArrowRight, ChevronRight, Clock3, Globe2, Medal, Megaphone, MessagesSquare, PenSquare, Trophy, UserCheck, UserRound, Users, Copy as CopyIcon } from "lucide-react";
 import { useAccount, openLogin } from "@/lib/account";
 import { useFeatures } from "@/lib/features";
 import { getFeed, getLeaders, getMe, getTrader, getTraders, money, PROFILE_EVENT, type Leader, type SocialTrade, type TraderProfile, type TraderRow, type TraderStats } from "@/lib/social";
@@ -89,20 +89,32 @@ export function CommunityBoard() {
   const following = new Set(me?.following_handles ?? []);
   const pickTab = (k: Tab) => (k === "following" && !signedIn ? openLogin("/community") : (setTab(k), window.scrollTo({ top: 0, behavior: "smooth" })));
   const handle = me?.profile?.handle;
-  const navItems: NavItem[] = [
-    ...(postsOn
-      ? [
-          { label: "For you", Icon: MessagesSquare, tab: "foryou" as Tab },
-          { label: "Following", Icon: UserCheck, tab: "following" as Tab },
-        ]
-      : []),
-    ...(chatOn && signedIn ? [{ label: "Messages", Icon: MessageCircle, href: "/messages", badge: dm.chats + dm.requests }] : []),
-    ...(calloutsOn ? [{ label: "Callouts", Icon: Megaphone, tab: "calls" as Tab }] : []),
-    { label: "Leaderboard", Icon: Trophy, tab: "leaders" },
-    { label: "Traders", Icon: Users, tab: "traders" },
-    ...(handle ? [{ label: "Profile", Icon: UserRound, href: `/u/${handle}` }] : []),
-    { label: "Competition", Icon: Medal, href: "/competition" },
-    { label: "Copy trading", Icon: CopyIcon, href: "/smart-money" },
+  const navGroups: { title: string; items: NavItem[] }[] = [
+    {
+      title: "Feed",
+      items: [
+        ...(postsOn ? [{ label: "Home", Icon: House, tab: "foryou" as Tab, also: ["following", "latest"] as Tab[] }] : []),
+        ...(calloutsOn ? [{ label: "Callouts", Icon: Megaphone, tab: "calls" as Tab }] : []),
+        { label: "Trades", Icon: Activity, tab: "feed" },
+      ],
+    },
+    {
+      title: "Explore",
+      items: [
+        { label: "Leaderboard", Icon: Trophy, tab: "leaders" },
+        { label: "Traders", Icon: Users, tab: "traders" },
+        { label: "All Solana", Icon: Globe2, tab: "chain" },
+      ],
+    },
+    {
+      title: "You",
+      items: [
+        ...(chatOn && signedIn ? [{ label: "Messages", Icon: MessageCircle, href: "/messages", badge: dm.chats + dm.requests }] : []),
+        ...(handle ? [{ label: "Profile", Icon: UserRound, href: `/u/${handle}` }] : []),
+        { label: "Competition", Icon: Medal, href: "/competition" },
+        { label: "Copy trading", Icon: CopyIcon, href: "/smart-money" },
+      ],
+    },
   ];
   const write = () => {
     if (!signedIn) return openLogin("/community");
@@ -125,7 +137,7 @@ export function CommunityBoard() {
         </span>
         <span className="hidden text-sm text-muted md:inline">Real demo results, coin calls and posts by Kixo traders</span>
         {postsOn && (
-          <button type="button" onClick={write} className="ml-auto flex h-8 items-center gap-2 rounded-full bg-text px-4 text-sm font-medium text-bg transition-transform hover:opacity-90 active:scale-95">
+          <button type="button" onClick={write} className="ml-auto flex h-8 items-center gap-2 rounded-full bg-text px-4 text-sm font-medium text-bg transition-transform hover:opacity-90 active:scale-95 xl:hidden">
             <PenSquare size={15} strokeWidth={1.75} />
             Post
           </button>
@@ -138,7 +150,7 @@ export function CommunityBoard() {
         {/* Left: you in one line, then the menu (wide screens) */}
         <aside className="hidden flex-col gap-3 xl:sticky xl:top-16 xl:flex xl:self-start">
           <MeRow signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} />
-          <SideNav items={navItems} shown={shown} onTab={pickTab} onPost={write} postsOn={postsOn} />
+          <SideNav groups={navGroups} shown={shown} onTab={pickTab} onPost={write} postsOn={postsOn} />
         </aside>
 
         {/* Middle: the sections */}
@@ -146,7 +158,8 @@ export function CommunityBoard() {
           <div className="xl:hidden">
             <MeRow signedIn={signedIn} me={me} mine={mine} setupErr={setupErr} />
           </div>
-          <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1" role="tablist" aria-label="Community">
+          <SectionHead shown={shown} onTab={pickTab} postsOn={postsOn} />
+          <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-xl border border-border bg-surface p-1 xl:hidden" role="tablist" aria-label="Community">
             {TABS.filter((t) => (!t.posts || postsOn) && (!t.calls || calloutsOn)).map(({ key, label, Icon }) => (
               <button
                 key={key}
@@ -217,42 +230,101 @@ function MeRow({ signedIn, me, mine, setupErr }: { signedIn: boolean; me: Me | n
   );
 }
 
-type NavItem = { label: string; Icon: typeof Users; tab?: Tab; href?: string; badge?: number };
+type NavItem = { label: string; Icon: typeof Users; tab?: Tab; also?: Tab[]; href?: string; badge?: number };
 
-/** The left column, like a social app's menu: the feeds and places a trader uses most,
- *  and a large Post button. */
-function SideNav({ items, shown, onTab, onPost, postsOn }: { items: NavItem[]; shown: Tab; onTab: (t: Tab) => void; onPost: () => void; postsOn: boolean }) {
+/** The left column, like a social app's menu, in three short groups, and a large Post
+ *  button. The middle column's own tabs are not repeated here. */
+function SideNav({ groups, shown, onTab, onPost, postsOn }: { groups: { title: string; items: NavItem[] }[]; shown: Tab; onTab: (t: Tab) => void; onPost: () => void; postsOn: boolean }) {
   const row = (on: boolean) =>
-    `group relative flex h-11 w-full items-center gap-3.5 rounded-xl px-3.5 text-[15px] transition-colors ${on ? "bg-surface-2 font-medium text-text" : "text-text-2 hover:bg-surface-2/60 hover:text-text"}`;
+    `group relative flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors ${on ? "bg-surface-3 font-medium text-text" : "text-text-2 hover:bg-surface-2 hover:text-text"}`;
   return (
-    <nav className="flex flex-col gap-0.5 rounded-2xl border border-border bg-surface p-2" aria-label="Community menu">
-      {items.map(({ label, Icon, tab, href, badge }) => {
-        const on = !!tab && shown === tab;
-        const inner = (
-          <>
-            {on && <span className="absolute top-2.5 bottom-2.5 left-0 w-0.5 rounded-full bg-emerald" aria-hidden="true" />}
-            <Icon size={20} strokeWidth={on ? 2 : 1.75} className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${on ? "text-emerald" : ""}`} />
-            <span className="truncate">{label}</span>
-            {!!badge && <span className="ml-auto min-w-5 rounded-full bg-emerald px-1.5 text-center font-mono text-[11px] leading-5 text-bg">{badge > 99 ? "99+" : badge}</span>}
-          </>
-        );
-        return href ? (
-          <Link key={label} href={href} className={row(false)}>
-            {inner}
-          </Link>
-        ) : (
-          <button key={label} type="button" onClick={() => tab && onTab(tab)} aria-current={on ? "page" : undefined} className={row(on)}>
-            {inner}
-          </button>
-        );
-      })}
+    <nav className="flex flex-col rounded-2xl border border-border bg-surface p-2" aria-label="Community menu">
+      {groups
+        .filter((g) => g.items.length > 0)
+        .map((g, gi) => (
+          <div key={g.title} className={gi > 0 ? "mt-2 border-t border-border pt-2" : ""}>
+            <p className="px-3 pt-1 pb-1.5 text-[11px] text-muted">{g.title}</p>
+            {g.items.map(({ label, Icon, tab, also, href, badge }) => {
+              const on = !!tab && (shown === tab || !!also?.includes(shown));
+              const inner = (
+                <>
+                  {on && <span className="absolute top-2 bottom-2 left-0 w-0.5 rounded-full bg-emerald" aria-hidden="true" />}
+                  <Icon size={18} strokeWidth={1.75} className={`shrink-0 transition-colors ${on ? "text-emerald" : "text-text-2 group-hover:text-text"}`} />
+                  <span className="truncate">{label}</span>
+                  {!!badge && <span className="ml-auto min-w-5 rounded-full bg-emerald px-1.5 text-center font-mono text-[11px] leading-5 text-bg">{badge > 99 ? "99+" : badge}</span>}
+                  {href && !badge && <ChevronRight size={14} strokeWidth={1.75} className="ml-auto text-muted opacity-0 transition-opacity group-hover:opacity-100" />}
+                </>
+              );
+              return href ? (
+                <Link key={label} href={href} className={row(false)}>
+                  {inner}
+                </Link>
+              ) : (
+                <button key={label} type="button" onClick={() => tab && onTab(tab)} aria-current={on ? "page" : undefined} className={row(on)}>
+                  {inner}
+                </button>
+              );
+            })}
+          </div>
+        ))}
       {postsOn && (
-        <button type="button" onClick={onPost} className="mt-2 flex h-11 items-center justify-center gap-2 rounded-full bg-text text-[15px] font-medium text-bg transition-transform hover:opacity-90 active:scale-[0.98]">
-          <PenSquare size={17} strokeWidth={1.75} />
-          Post
+        <button type="button" onClick={onPost} className="mt-3 flex h-10 items-center justify-center gap-2 rounded-full bg-text text-sm font-medium text-bg transition-transform hover:opacity-90 active:scale-[0.98]">
+          <PenSquare size={16} strokeWidth={1.75} />
+          New post
         </button>
       )}
     </nav>
+  );
+}
+
+const SECTION: Partial<Record<Tab, { title: string; sub: string; Icon: typeof Users }>> = {
+  calls: { title: "Callouts", sub: "Coins traders called, scored by Kixo from the live market for 7 days", Icon: Megaphone },
+  feed: { title: "Trades", sub: "Demo trades and calls by Kixo traders, live", Icon: Activity },
+  leaders: { title: "Leaderboard", sub: "Ranked by profit taken on the demo account", Icon: Trophy },
+  traders: { title: "Traders", sub: "Every public Kixo trader, with their last 30 days", Icon: Users },
+  chain: { title: "All Solana", sub: "Live trades across Solana memecoins", Icon: Globe2 },
+};
+
+/** Wide screens (with the menu): the feed's For you, Following and Latest, or the open
+ *  section's name. */
+function SectionHead({ shown, onTab, postsOn }: { shown: Tab; onTab: (t: Tab) => void; postsOn: boolean }) {
+  const feed = postsOn && (shown === "foryou" || shown === "following" || shown === "latest");
+  if (feed)
+    return (
+      <div className="hidden overflow-hidden rounded-xl border border-border bg-surface xl:flex" role="tablist" aria-label="Feed">
+        {(
+          [
+            ["foryou", "For you"],
+            ["following", "Following"],
+            ["latest", "Latest"],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={shown === k}
+            onClick={() => onTab(k)}
+            className={`relative h-12 flex-1 text-[15px] transition-colors hover:bg-surface-2/60 ${shown === k ? "font-semibold text-text" : "text-text-2 hover:text-text"}`}
+          >
+            {label}
+            {shown === k && <span className="grow-x absolute bottom-0 left-1/2 h-[3px] w-14 -translate-x-1/2 rounded-full bg-emerald" aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+    );
+  const s = SECTION[shown];
+  if (!s) return null;
+  return (
+    <div className="hidden items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 xl:flex">
+      <span className="flex size-9 items-center justify-center rounded-lg bg-surface-3 text-emerald">
+        <s.Icon size={18} strokeWidth={1.75} />
+      </span>
+      <div className="min-w-0">
+        <h2 className="text-base font-semibold text-text">{s.title}</h2>
+        <p className="truncate text-xs text-text-2">{s.sub}</p>
+      </div>
+    </div>
   );
 }
 
