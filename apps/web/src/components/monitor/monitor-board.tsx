@@ -188,7 +188,7 @@ function WalletList({
                     </td>
                     <td className="pr-4">
                       <span className="flex items-center justify-end gap-1.5">
-                        <CopyButton leader={{ wallet: w.address, coins: 0, win_rate: 0, realized_sol: 0, copy_coins: 0, copy_return_pct: null }} />
+                        <CopyButton leader={{ wallet: w.address, coins: 0, win_rate: 0, realized_sol: 0, copy_coins: 0, copy_return_pct: null }} label={w.label || undefined} />
                         <TradesToggle open={open === w.address} count={t.length} onClick={() => setOpen((o) => (o === w.address ? null : w.address))} />
                         <button type="button" onClick={() => remove(w.address)} aria-label="Stop following" title="Stop following" className="grid size-8 place-items-center rounded-lg text-muted hover:bg-surface-3 hover:text-negative">
                           <Trash2 size={14} strokeWidth={1.5} />

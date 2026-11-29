@@ -28,6 +28,8 @@ export type CopyEvent = {
 export type Copy = {
   id: string;
   leader: string;
+  /** A name to show (a KOL's name, "Smart #3", the wallet's name in Wallet Monitor). */
+  label?: string;
   venue: Venue;
   rules: CopyRules;
   status: "running" | "paused";
@@ -83,13 +85,13 @@ export function useCopies(): Copy[] {
   );
 }
 
-export function addCopy(leader: string, venue: Venue, rules: Partial<CopyRules>): string | null {
+export function addCopy(leader: string, venue: Venue, rules: Partial<CopyRules>, label?: string): string | null {
   load();
   if (copies.some((c) => c.leader === leader && c.venue === venue)) return leader.startsWith("@") ? "You already copy this trader" : "You already copy this wallet here";
   if (leader.startsWith("@") && venue !== "demo") return "Kixo traders are copied on demo";
   if (copies.length >= MAX_COPIES) return `At most ${MAX_COPIES} copies`;
   save([
-    { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, leader, venue, rules: { ...DEFAULT_RULES, ...rules }, status: "running", createdAt: Date.now(), positions: {}, realized: 0, buys: 0, sells: 0, buyTimes: [], events: [] },
+    { id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, leader, label, venue, rules: { ...DEFAULT_RULES, ...rules }, status: "running", createdAt: Date.now(), positions: {}, realized: 0, buys: 0, sells: 0, buyTimes: [], events: [] },
     ...copies,
   ]);
   return null;
@@ -111,7 +113,7 @@ export function removeCopy(id: string) {
 
 /** Moves a demo copy to real: a fresh real copy with the same rules (amount in SOL). */
 export function promoteCopy(c: Copy, solAmount: number): string | null {
-  const err = addCopy(c.leader, "real", { ...c.rules, amount: solAmount });
+  const err = addCopy(c.leader, "real", { ...c.rules, amount: solAmount }, c.label);
   if (!err) updateCopy(c.id, { status: "paused", pausedWhy: "Moved to real" });
   return err;
 }

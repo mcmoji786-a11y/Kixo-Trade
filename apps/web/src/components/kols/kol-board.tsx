@@ -102,7 +102,7 @@ export function KolBoard() {
                         <ExternalLink size={13} strokeWidth={1.5} />
                       </a>
                     )}
-                    <CopyButton leader={{ wallet: k.address, coins: 0, win_rate: 0, realized_sol: 0, copy_coins: 0, copy_return_pct: null }} />
+                    <CopyButton leader={{ wallet: k.address, coins: 0, win_rate: 0, realized_sol: 0, copy_coins: 0, copy_return_pct: null }} label={k.name} />
                     <button
                       type="button"
                       onClick={() => (watched ? monitor.remove(k.address) : monitor.add(k.address, k.name))}

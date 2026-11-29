@@ -18,13 +18,20 @@ export type CopyRules = {
    *  within `consensusMins` (1: copy alone). */
   consensus: number;
   consensusMins: number;
+  /** The copy's own exits, in % from what it paid: sell everything at +TP or -SL, whatever
+   *  the leader does (null: off). Missing on copies made before. */
+  takeProfitPct?: number | null;
+  stopLossPct?: number | null;
+  /** Skip coins worth more than this (USD market cap) when the leader buys (null: any). */
+  maxMcUsd?: number | null;
 };
 
-export const DEFAULT_RULES: CopyRules = { amount: 25, minSafety: 50, skipUnknown: false, mirrorSells: true, maxLoss: null, maxBuysPerDay: 10, consensus: 1, consensusMins: 10 };
+export const DEFAULT_RULES: CopyRules = { amount: 25, minSafety: 50, skipUnknown: false, mirrorSells: true, maxLoss: null, maxBuysPerDay: 10, consensus: 1, consensusMins: 10, takeProfitPct: null, stopLossPct: 30, maxMcUsd: null };
 
 /** Why a leader's buy is not copied, or null to copy it. */
-export function skipReason(r: CopyRules, safety: number | null, buysLast24h: number): string | null {
+export function skipReason(r: CopyRules, safety: number | null, buysLast24h: number, mcUsd: number | null = null): string | null {
   if (buysLast24h >= r.maxBuysPerDay) return `Daily limit of ${r.maxBuysPerDay} copied buys reached`;
+  if (r.maxMcUsd != null && mcUsd != null && mcUsd > r.maxMcUsd) return `Market cap $${Math.round(mcUsd).toLocaleString()} is above your $${Math.round(r.maxMcUsd).toLocaleString()} limit`;
   if (safety == null) return r.skipUnknown ? "No safety score for this coin" : null;
   if (r.minSafety != null && safety < r.minSafety) return `Safety ${safety} is below ${r.minSafety}`;
   return null;

@@ -1,11 +1,13 @@
 "use client";
 
 import { WalletLink } from "@/components/tracker/wallet-tracker";
-import { CopyButton, CopyTrades } from "./copy-trading";
+import { CopyButton } from "./copy-trading";
+import { CopyHub } from "./copy-hub";
+import { useCopies } from "@/lib/copy";
 
 import { openWalletTracker } from "@/lib/tracker";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { Activity, Brain, Check, ChevronDown, Flame, Plus, Search } from "lucide-react";
+import { Activity, Brain, Check, ChevronDown, Copy as CopyIcon, Flame, Plus, Search } from "lucide-react";
 import Link from "next/link";
 import { tokenHref } from "@/lib/open-token";
 import { TradeLink } from "@/components/token/trade-link";
@@ -96,6 +98,9 @@ export function SmartMoneyBoard() {
   const [sort, setSort] = useState<SortKey>("profit");
   const [q, setQ] = useState("");
   const [rulesOpen, setRulesOpen] = useState(false);
+  // ?tab=copy opens Copy trading (links from toasts and other pages).
+  const [view, setView] = useState<"wallets" | "copy">(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "copy" ? "copy" : "wallets"));
+  const running = useCopies().filter((c) => c.status === "running").length;
   const all = data?.leaders ?? [];
   const ranked = sortLeaders(all, "profit");
   const rankOf = new Map(ranked.map((l, i) => [l.wallet, i + 1]));
@@ -158,8 +163,24 @@ export function SmartMoneyBoard() {
         )}
       </div>
 
-      <CopyTrades leaders={all} />
+      <div role="tablist" aria-label="Smart Money" className="flex gap-1 border-b border-border">
+        {(
+          [
+            ["wallets", "Wallets", Brain, null],
+            ["copy", "Copy trading", CopyIcon, running || null],
+          ] as const
+        ).map(([k, label, Icon, n]) => (
+          <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} className={`-mb-px flex h-10 items-center gap-2 border-b-2 px-3 text-sm transition-colors ${view === k ? "border-emerald text-text" : "border-transparent text-text-2 hover:text-text"}`}>
+            <Icon size={15} strokeWidth={1.75} />
+            {label}
+            {n != null && <span className="rounded-full bg-emerald/15 px-1.5 font-mono text-[11px] text-emerald">{n}</span>}
+          </button>
+        ))}
+      </div>
 
+      {view === "copy" && <CopyHub leaders={all} />}
+
+      {view === "wallets" && (
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
         {/* The board */}
         <div className="min-w-0 overflow-hidden rounded-2xl border border-border bg-surface">
@@ -235,7 +256,7 @@ export function SmartMoneyBoard() {
                           <td className="px-3 text-right font-mono text-xs text-text-2">{l.sol_balance != null ? sol(l.sol_balance) : "—"}</td>
                           <td className="pr-4 text-right">
                             <span className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                              <CopyButton leader={l} />
+                              <CopyButton leader={l} label={`Smart #${rank}`} />
                               <PortfolioLink wallet={l.wallet} />
                               <MonitorButton wallet={l.wallet} rank={rank} />
                               <TradesToggle open={open === l.wallet} count={tradesOf(l.wallet).length} onClick={() => toggle(l.wallet)} />
@@ -267,6 +288,7 @@ export function SmartMoneyBoard() {
           <LiveFeed live={live} now={now} rankOf={rankOf} />
         </aside>
       </div>
+      )}
 
       <p className="max-w-3xl text-xs leading-5 text-muted">
         Profit is realised on sells only, from trades Kixo decoded since it started watching. The copy score is what copying each trade 3 seconds late made after 0.5% fees each way: a wallet can win while its copiers lose. Past results do not predict future ones, and following a wallet is not a recommendation.
