@@ -31,6 +31,7 @@ mod callouts;
 mod posts;
 mod messages;
 mod admin_live;
+mod rate_guard;
 mod support;
 mod jupiter;
 mod metadata;
@@ -655,6 +656,7 @@ async fn main() -> Result<()> {
         // Every /admin/ route: allowed addresses only, lockout after wrong keys (admin_guard.rs).
         .layer(axum::middleware::from_fn_with_state(admin_state.clone(), feature_maintenance))
         .layer(axum::middleware::from_fn(admin_guard::guard_admin))
+        .layer(axum::middleware::from_fn(rate_guard::guard))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .with_state(state);
