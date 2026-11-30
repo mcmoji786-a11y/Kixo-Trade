@@ -211,6 +211,8 @@ struct AppState {
     ingest_cmd: mpsc::UnboundedSender<monexa_ingest::IngestCommand>,
     /// Graduated coins whose PumpSwap pool is streamed, by mint.
     watches: Mutex<HashMap<String, Watch>>,
+    /// Trade pages open right now, by mint (poll_viewed reads it).
+    viewing: Mutex<HashMap<String, usize>>,
     /// Pool discovery (DexScreener) and quote token prices (Jupiter).
     pools: pools::Pools,
     /// Pool transactions to fetch and decode: (mint, signature, attempts).
@@ -281,6 +283,7 @@ async fn main() -> Result<()> {
         chain_holders: Arc::default(),
         ingest_cmd: cmd_tx,
         watches: Mutex::new(HashMap::new()),
+        viewing: Mutex::new(HashMap::new()),
         pools: pools::Pools::default(),
         tx_queue: tx_queue_tx,
         refresh: broadcast::channel(256).0,
@@ -303,6 +306,7 @@ async fn main() -> Result<()> {
     tokio::spawn(save_charts(state.clone()));
     tokio::spawn(expire_watches(state.clone()));
     tokio::spawn(fetch_pool_txs(state.clone(), tx_queue_rx));
+    tokio::spawn(poll_viewed(state.clone()));
     tokio::spawn(process_events(state.clone(), ingest_rx));
     tokio::spawn(poll_markets(state.clone()));
     tokio::spawn(prune_launches(state.clone()));
@@ -1473,6 +1477,7 @@ fn restore_chart(state: &AppState, mint: &str) -> bool {
 /// Tokens we do not decode get `{"type":"untracked"}` and the socket closes.
 async fn stream_token(mut socket: WebSocket, state: Arc<AppState>, mint: String) {
     let _page = presence::TradeGuard::new();
+    let _view = PageView::new(state.clone(), mint.clone());
     let mut rx = state.trades.subscribe();
     let mut refresh = state.refresh.subscribe();
     // Graduated coins (curve complete, or not on our board at all) trade in a PumpSwap
@@ -1681,6 +1686,154 @@ impl Drop for Viewer {
         {
             w.viewers = w.viewers.saturating_sub(1);
             w.last_seen = Instant::now();
+        }
+    }
+}
+
+/// One open trade page for a coin, counted in `AppState::viewing` while it lives.
+struct PageView {
+    state: Arc<AppState>,
+    mint: String,
+}
+
+impl PageView {
+    fn new(state: Arc<AppState>, mint: String) -> Self {
+        *state.viewing.lock().expect("viewing lock").entry(mint.clone()).or_default() += 1;
+        Self { state, mint }
+    }
+}
+
+impl Drop for PageView {
+    fn drop(&mut self) {
+        let mut v = self.state.viewing.lock().expect("viewing lock");
+        if let Some(n) = v.get_mut(&self.mint) {
+            *n -= 1;
+            if *n == 0 {
+                v.remove(&self.mint);
+            }
+        }
+    }
+}
+
+/// Coins polled at once (each costs a call every round, plus its new transactions).
+const POLL_MAX: usize = 4;
+const POLL_EVERY: Duration = Duration::from_millis(1500);
+
+/// While Helius is unavailable (quota used up, or the saver on) the live stream runs on
+/// free nodes that drop most events, so open trade pages fell minutes behind. For the
+/// coins people are viewing, this asks the RPC router (Shyft and the fallback nodes) for
+/// the newest transactions of their pool or bonding curve every 1.5 s and hands them to
+/// the ingest engine as if they had come from the stream: same decoding, counted once.
+/// On Helius it does nothing.
+async fn poll_viewed(state: Arc<AppState>) {
+    let rpc_url = state.config.helius_rpc_url();
+    // Per polled account: the signatures already handled in its newest page.
+    let mut known: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    // Graduated coins whose pool watch was started (once each).
+    let mut starting: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut tick = tokio::time::interval(POLL_EVERY);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        tick.tick().await;
+        // A coin that graduated while its page was open: its trades moved to the PumpSwap
+        // pool, which nobody watched yet (the page asked for the curve). Watch it now.
+        let graduated: Vec<String> = {
+            let viewing: Vec<String> = state.viewing.lock().expect("viewing lock").keys().cloned().collect();
+            let watches = state.watches.lock().expect("watches lock");
+            let board = state.board.lock().expect("board lock");
+            viewing
+                .into_iter()
+                .filter(|m| !watches.contains_key(m) && board.tokens.get(m).is_some_and(|t| t.market.as_ref().is_some_and(|k| k.complete)))
+                .collect()
+        };
+        for m in graduated {
+            if starting.insert(m.clone()) {
+                let st = state.clone();
+                tokio::spawn(async move {
+                    if is_memecoin(&st, &m).await && watch_pool(&st, &m).await {
+                        tracing::info!(mint = %m, "graduated while viewed: watching its pool");
+                    }
+                });
+            }
+        }
+        starting.retain(|m| state.viewing.lock().expect("viewing lock").contains_key(m));
+        if monexa_common::primary_up() && !monexa_common::helius_saving() {
+            known.clear();
+            continue;
+        }
+        // (mint, account) for every viewed coin we can follow: its watched pool, or its
+        // bonding curve while it is still on one.
+        let targets: Vec<(String, String)> = {
+            let viewing: Vec<String> = state.viewing.lock().expect("viewing lock").keys().cloned().collect();
+            let watches = state.watches.lock().expect("watches lock");
+            let board = state.board.lock().expect("board lock");
+            viewing
+                .into_iter()
+                .filter_map(|m| {
+                    if let Some(w) = watches.get(&m) {
+                        return Some((m, w.pool.clone()));
+                    }
+                    let t = board.tokens.get(&m)?;
+                    let curve = t.market.as_ref().is_none_or(|k| !k.complete) && !t.token.bonding_curve.is_empty();
+                    curve.then(|| (m.clone(), t.token.bonding_curve.clone()))
+                })
+                .take(POLL_MAX)
+                .collect()
+        };
+        known.retain(|a, _| targets.iter().any(|(_, t)| t == a));
+        for (mint, account) in targets {
+            let Some(page) = rpc::signatures_page(&state.http, &rpc_url, &account, None, 25).await else {
+                continue;
+            };
+            let first = !known.contains_key(&account);
+            let seen = known.entry(account.clone()).or_default();
+            // Oldest first, so the newest trade is applied last and sets the price.
+            let fresh: Vec<String> = page
+                .iter()
+                .rev()
+                .filter(|(s, _, _, ok)| *ok && !seen.contains(s))
+                .map(|(s, _, _, _)| s.clone())
+                .collect();
+            let mut next: std::collections::HashSet<String> = page.iter().map(|(s, _, _, _)| s.clone()).collect();
+            // The first look only marks what is there: the page's history already has it.
+            if first || fresh.is_empty() {
+                *seen = next;
+                continue;
+            }
+            for (sig, tx) in fresh.iter().zip(rpc::transactions(&state.http, &rpc_url, &fresh).await) {
+                let Some(tx) = tx else {
+                    // Not readable yet: try it again next round.
+                    next.remove(sig);
+                    continue;
+                };
+                let lines: Vec<&str> = tx["meta"]["logMessages"]
+                    .as_array()
+                    .map(|a| a.iter().filter_map(|l| l.as_str()).collect())
+                    .unwrap_or_default();
+                // pump.fun curves and PumpSwap log their trades: the ingest engine reads them.
+                let logged = lines
+                    .iter()
+                    .any(|l| l.contains(monexa_ingest::pumpfun::PROGRAM_ID) || l.contains(monexa_ingest::pumpswap::PROGRAM_ID));
+                if logged {
+                    let text = json!({ "params": { "result": {
+                        "context": { "slot": tx["slot"] },
+                        "value": { "signature": sig, "err": null, "logs": lines },
+                    } } })
+                    .to_string();
+                    let _ = state.ingest_cmd.send(monexa_ingest::IngestCommand::Replay(text));
+                    continue;
+                }
+                // Other pools (Raydium, Orca, Meteora): the universal decoder reads the swap.
+                let watch = state.watches.lock().expect("watches lock").get(&mint).map(|w| (w.spec.clone(), w.factor));
+                let Some((spec, factor)) = watch else { continue };
+                let Some(swap) = txdecode::decode(&tx, &spec) else { continue };
+                let trade = swap_trade(&mint, swap, factor);
+                let row = state.books.lock().expect("books lock").apply(sig, &trade);
+                if let Some(row) = row {
+                    let _ = state.trades.send((mint.clone(), row));
+                }
+            }
+            *seen = next;
         }
     }
 }
@@ -2034,10 +2187,11 @@ async fn expire_watches(state: Arc<AppState>) {
     loop {
         tick.tick().await;
         let expired: Vec<(String, String)> = {
+            let viewing: std::collections::HashSet<String> = state.viewing.lock().expect("viewing lock").keys().cloned().collect();
             let mut watches = state.watches.lock().expect("watches lock");
             let gone: Vec<String> = watches
                 .iter()
-                .filter(|(_, w)| w.viewers == 0 && w.last_seen.elapsed() > WATCH_GRACE)
+                .filter(|(m, w)| w.viewers == 0 && w.last_seen.elapsed() > WATCH_GRACE && !viewing.contains(*m))
                 .map(|(m, _)| m.clone())
                 .collect();
             gone.into_iter()

@@ -81,6 +81,11 @@ pub enum IngestCommand {
     /// reported as `PoolTx` for the gateway to fetch.
     WatchPool { pool: String, mint: String, decode_logs: bool },
     UnwatchPool { pool: String },
+    /// A logs notification built by the gateway from a transaction it fetched itself
+    /// (it polls the coins people are viewing while Helius is unavailable, since the
+    /// free nodes' streams drop most events). Handled exactly like one from the stream,
+    /// so it is decoded, counted once and moves the market the same way.
+    Replay(String),
 }
 
 /// Prefix that marks a pending subscription as a pool rather than a curve.
@@ -357,6 +362,7 @@ impl Engine {
                             subs.unsubscribe(&mut tx, id).await?;
                         }
                     }
+                    IngestCommand::Replay(text) => self.handle(&text, &mut tx, &mut subs, out, stats).await?,
                 },
 
                 Some(mut token) = self.launched_rx.recv() => {

@@ -669,7 +669,12 @@ impl Books {
 
     /// A trade from the live stream, with the slot it landed in (bundle detection).
     pub fn apply_in_slot(&mut self, signature: &str, t: &Trade, slot: Option<u64>) -> Option<TradeRow> {
-        Some(self.books.get_mut(&t.mint)?.apply(signature, t, slot))
+        let b = self.books.get_mut(&t.mint)?;
+        // The same trade can come from the stream and from polling: count it once.
+        if b.trades.iter().take(300).any(|r| r.signature == signature) {
+            return None;
+        }
+        Some(b.apply(signature, t, slot))
     }
 
     pub fn snapshot(&self, mint: &str) -> Option<BookSnapshot> {

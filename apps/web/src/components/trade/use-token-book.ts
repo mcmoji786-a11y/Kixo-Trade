@@ -66,6 +66,20 @@ export function useTokenBook(mint: string): BookState {
       dexTimer = setInterval(load, 10_000);
     };
 
+    // A live book that arrived without candles while the pool chart is on screen waits
+    // here, its trades folded in. It takes over when a book with candles comes, or after
+    // PENDING_MS if none does (the gateway's history load failed): trades keep moving
+    // instead of the chart sitting on old history.
+    let pending: Extract<BookState, { status: "live" }> | null = null;
+    let pendingSince = 0;
+    const PENDING_MS = 20_000;
+    const promote = () => {
+      if (!pending || Date.now() - pendingSince < PENDING_MS || pending.candles.length === 0) return;
+      const live = pending;
+      pending = null;
+      set((prev) => (prev.status === "dex" ? live : prev));
+    };
+
     const connect = () => {
       const ws = new WebSocket(`${GATEWAY_WS}/ws/token/${encodeURIComponent(mint)}`);
       socket = ws;
@@ -82,8 +96,26 @@ export function useTokenBook(mint: string): BookState {
           const live: BookState = { status: "live", source: b.source, pool: b.pool, trades: b.trades, whales: b.whales ?? b.trades.filter((t) => t.whale), candles: b.candles, candleSecs: b.candle_secs, supply: b.supply };
           // A book without candles yet (its history is still loading on the gateway) does
           // not replace a pool chart already on screen; the next book, with candles, does.
-          set((prev) => (b.candles.length === 0 && prev.status === "dex" && prev.history.candles?.length ? prev : live));
+          set((prev) => {
+            if (b.candles.length === 0 && prev.status === "dex" && prev.history.candles?.length) {
+              if (!pending) pendingSince = Date.now();
+              pending = live as Extract<BookState, { status: "live" }>;
+              return prev;
+            }
+            pending = null;
+            return live;
+          });
         } else {
+          if (pending) {
+            const t = msg.trade;
+            pending = {
+              ...pending,
+              trades: [t, ...pending.trades].slice(0, MAX_TRADES),
+              whales: t.whale ? [t, ...pending.whales].slice(0, 100) : pending.whales,
+              candles: addTrade(pending.candles, pending.candleSecs, t),
+            };
+            promote();
+          }
           set((b) =>
             b.status !== "live"
               ? b
