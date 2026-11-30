@@ -35,8 +35,11 @@ export async function proxy(req: NextRequest) {
   const secret = secretPath();
 
   if (secret && path === `/${secret}`) {
-    // A relative Location: the absolute URL Next sees here is https://localhost:3103.
-    const res = new NextResponse(null, { status: 302, headers: { location: HIDDEN, "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" } });
+    // The address the visitor used (Host and the forwarded scheme), not Next's own view
+    // (https://localhost:3103 behind nginx).
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? req.nextUrl.host;
+    const scheme = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || req.nextUrl.protocol.replace(":", "");
+    const res = new NextResponse(null, { status: 302, headers: { location: `${scheme}://${host}${HIDDEN}`, "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" } });
     res.cookies.set(PASS, await passFor(secret), { httpOnly: true, secure: true, sameSite: "strict", path: HIDDEN, maxAge: PASS_SECS });
     return res;
   }
