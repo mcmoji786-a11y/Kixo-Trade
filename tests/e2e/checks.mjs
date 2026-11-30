@@ -1,6 +1,6 @@
 // Every end-to-end check, grouped by area. Each group gets fresh temporary accounts.
 // A group whose database update has not been run reports SKIP, not FAIL.
-import { BONK, check, GW, json, skip, sleep, tempUser } from "./lib.mjs";
+import { BONK, check, GW, json, skip, sleep, tempUser, WEB } from "./lib.mjs";
 
 const notSetUp = (t) => /not set up/i.test(t);
 
@@ -10,9 +10,9 @@ export const groups = {
     check("gateway answers /health", h === 200, h);
     const f = await fetch(`${GW}/features`).then((r) => r.json()).catch(() => null);
     check("feature switches load", !!f && typeof f === "object");
-    const web = await fetch("http://localhost:3000/").then((r) => r.status).catch(() => 0);
+    const web = await fetch(`${WEB}/`).then((r) => r.status).catch(() => 0);
     check("website answers", web === 200, web);
-    const missing = await fetch("http://localhost:3000/no-such-page-kixo").then((r) => r.status).catch(() => 0);
+    const missing = await fetch(`${WEB}/no-such-page-kixo`).then((r) => r.status).catch(() => 0);
     check("unknown page is a 404", missing === 404, missing);
     const s = await fetch(`${GW}/search?q=BONK`).then((r) => r.status).catch(() => 0);
     check("coin search answers", s === 200, s);
@@ -241,12 +241,12 @@ export const groups = {
     const cors = await fetch(`${GW}/social/me`, { method: "OPTIONS", headers: { origin: "https://evil.example", "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
     check("outside sites are not allowed by CORS", cors.headers.get("access-control-allow-origin") !== "https://evil.example" && cors.headers.get("access-control-allow-origin") !== "*");
     for (const p of ["/.env", "/.env.local", "/.git/config", "/../.env"]) {
-      const res = await fetch(`http://localhost:3000${p}`);
+      const res = await fetch(`${WEB}${p}`);
       check(`website does not serve ${p}`, res.status === 404 || res.status === 400, res.status);
     }
     const g = await fetch(`${GW}/.env`);
     check("gateway does not serve .env", g.status === 404, g.status);
-    const page = await fetch("http://localhost:3000/");
+    const page = await fetch(`${WEB}/`);
     const hd = (k) => page.headers.get(k) ?? "";
     check("website security headers", /DENY/i.test(hd("x-frame-options")) && /nosniff/.test(hd("x-content-type-options")) && /frame-ancestors/.test(hd("content-security-policy")) && !!hd("strict-transport-security"), [...page.headers.keys()].join(","));
     const html = await page.text();

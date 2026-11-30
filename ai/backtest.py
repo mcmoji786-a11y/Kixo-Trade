@@ -119,7 +119,9 @@ class Lab:
             price = g.price.values.astype(np.float64)
             sol = g.sol.values.astype(np.float32)
             buy = g.buy.values
-            wallet_codes, wallets = pd.factorize(g.wallet.values)
+            # A trade with no wallet (pools that do not log the trader) gets a code of its own:
+            # the default -1 broke np.bincount and stopped the whole test from loading.
+            wallet_codes, wallets = pd.factorize(g.wallet.values, use_na_sentinel=False)
             signed = np.where(buy, 1.0, -1.0) * g.token_amount.values.astype(np.float64)
             slot = g.slot.values
             first_slot = slot.min() if len(slot) else 0

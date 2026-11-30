@@ -20,6 +20,8 @@ export const env = Object.fromEntries(
 );
 
 export const GW = process.env.KIXO_GATEWAY ?? "http://localhost:8080";
+/** The website: the PC by default; KIXO_WEB=https://demo.kixo.trade checks the server. */
+export const WEB = process.env.KIXO_WEB ?? "http://localhost:3000";
 const SB = env.SUPABASE_URL;
 const admin = { apikey: env.SUPABASE_SERVICE_ROLE_KEY, authorization: `Bearer ${env.SUPABASE_SERVICE_ROLE_KEY}`, "content-type": "application/json" };
 
