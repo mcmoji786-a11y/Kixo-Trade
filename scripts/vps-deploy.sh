@@ -91,5 +91,5 @@ fi
 
 [ "$CODE" = 1 ] || exit 0
 echo "== code $(git rev-parse --short HEAD)"
-git archive --format=tar HEAD | $SSH 'rm -rf /opt/kixo/src.new && mkdir -p /opt/kixo/src.new && tar -xf - -C /opt/kixo/src.new && rsync -a --delete --exclude target --exclude node_modules --exclude .next /opt/kixo/src.new/ /opt/kixo/src/ && rm -rf /opt/kixo/src.new'
+git archive --format=tar HEAD | $SSH 'rm -rf ~/kixo-src.new && mkdir -p ~/kixo-src.new && tar -xf - -C ~/kixo-src.new && rsync -a --delete --exclude target --exclude node_modules --exclude .next ~/kixo-src.new/ /opt/kixo/src/ && rm -rf ~/kixo-src.new'
 $SSH 'bash /opt/kixo/src/scripts/vps-build.sh'
