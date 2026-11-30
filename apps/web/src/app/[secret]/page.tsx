@@ -10,6 +10,7 @@ import { AdminPreview } from "@/components/admin/admin-preview";
    (It used to be a rewrite in proxy.ts to /admin-preview; behind nginx Next fetched that
    over TLS from itself and failed with 500.) */
 
+export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Admin", robots: { index: false, follow: false }, referrer: "no-referrer" };
 
 function adminPath() {
