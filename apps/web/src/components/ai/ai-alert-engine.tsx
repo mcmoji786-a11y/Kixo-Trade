@@ -3,6 +3,9 @@
    the user holds on the demo account and the coin whose page is open, every few seconds,
    and says at once when a sharp drop, a rug-like fall or a hot move looks likely. One alert
    of a kind per coin every 2 minutes, so a coin that stays risky does not flood the screen.
+   The coin whose page is open also gets emergency alerts from its live trades (the creator
+   or a whale selling or buying, a fast fall or rise in 10 seconds), at most one of a kind
+   every 30 seconds, with one-click Buy and Sell on demo (real money only opens the coin).
    Admin switch "ai_alerts"; each user can turn it off in Settings, Notifications. */
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
@@ -14,18 +17,23 @@ import { pushToast } from "@/lib/toast";
 import { tokenHref } from "@/lib/open-token";
 import { scalpRead, type Scalp } from "@/lib/agent/scalp";
 import { liveMove, useNextMinutes } from "@/components/token/next-minutes";
+import { useRadarFeed } from "@/components/radar/use-radar-feed";
+import { useVenue } from "@/lib/execute";
+import { money, quickTrade } from "@/lib/quick-trade";
 
 /** At most this many held coins are watched at once (each keeps a live trade stream). */
 const MAX_HELD = 6;
 const QUIET_MS = 120_000;
+/** Emergency alerts from the open coin's live trades repeat sooner. */
+const LIVE_QUIET_MS = 30_000;
 /** The lines that make an alert. */
 const DROP_2M = 0.6;
 const HALF_10M = 0.4;
 
 const lastTold = new Map<string, number>();
 
-function tell(key: string, toast: Parameters<typeof pushToast>[0]) {
-  if (Date.now() - (lastTold.get(key) ?? 0) < QUIET_MS) return;
+function tell(key: string, toast: Parameters<typeof pushToast>[0], quiet = QUIET_MS) {
+  if (Date.now() - (lastTold.get(key) ?? 0) < quiet) return;
   lastTold.set(key, Date.now());
   pushToast(toast);
   if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState !== "visible") {
@@ -58,22 +66,47 @@ export function AiAlertEngine() {
   return (
     <>
       {list.map((c) => (
-        <CoinWatch key={c.mint} mint={c.mint} symbol={c.symbol} held={held.some((h) => h.mint === c.mint)} />
+        <CoinWatch key={c.mint} mint={c.mint} symbol={c.symbol} held={held.some((h) => h.mint === c.mint)} open={c.mint === open} />
       ))}
     </>
   );
 }
 
-function CoinWatch({ mint, symbol, held }: { mint: string; symbol: string; held: boolean }) {
+function CoinWatch({ mint, symbol, held, open }: { mint: string; symbol: string; held: boolean; open: boolean }) {
   const { book, s } = useNextMinutes(mint, null);
   const seen = useRef(0);
-  // The live tape, as each trade arrives: a fast move, the creator or a whale selling.
+  const { venue } = useVenue();
+  const { settings } = useSettings();
+  const feed = useRadarFeed();
+  const solUsd = feed.solUsd;
+  const known = feed.markets[mint]?.symbol ?? feed.tokens.find((t) => t.mint === mint)?.symbol;
+  const demo = useDemo();
+  const position = demo.mode === "demo" ? demo.account?.positions.find((p) => p.mint === mint) : undefined;
+  const buyUsd = settings.demo.buy_presets_usd[0] ?? 50;
+  // The live tape, as each trade arrives: the creator or a whale selling or buying, a
+  // fast fall or rise. For the open coin, an emergency alert with one-click trades (demo).
   useEffect(() => {
     const m = liveMove(book, Date.now() / 1000);
-    if (!m) return;
-    const name = symbol || `${mint.slice(0, 4)}…`;
-    tell(`${mint}:now-${m.key}`, { kind: "ai", tone: m.tone, title: `${name}: ${m.text.charAt(0).toLowerCase()}${m.text.slice(1)}`, body: m.tone === "bad" && held ? "You hold it: check it now" : "Open the coin to see it live", href: tokenHref(mint) });
-  }, [book, mint, symbol, held]);
+    if (!m || (!open && !held)) return;
+    const name = symbol || known || position?.symbol || `${mint.slice(0, 4)}…`;
+    const trade = (side: "buy" | "sell", value: number) => () => {
+      if (venue === "demo") void quickTrade({ venue, mint, symbol: name, side, value, solUsd, openedAt: position?.opened_at ?? null });
+    };
+    const actions =
+      open && venue === "demo"
+        ? [
+            { label: `Buy ${money(buyUsd)}`, tone: "good" as const, onClick: trade("buy", buyUsd) },
+            ...(position
+              ? [
+                  { label: "Sell 50%", tone: "bad" as const, onClick: trade("sell", 50) },
+                  { label: "Sell all", tone: "bad" as const, onClick: trade("sell", 100) },
+                ]
+              : []),
+          ]
+        : undefined;
+    const body = m.tone === "bad" ? (position ? "You hold it: sell now or keep watching" : "Careful buying now") : position ? "You hold it" : "Momentum: a quick scalp at small size, not a hold";
+    tell(`${mint}:now-${m.key}`, { kind: "ai", tone: m.tone, title: `${name}: ${m.text.charAt(0).toLowerCase()}${m.text.slice(1)}`, body, href: tokenHref(mint), actions }, open ? LIVE_QUIET_MS : QUIET_MS);
+  }, [book, mint, symbol, known, held, open, venue, buyUsd, solUsd, position]);
   useEffect(() => {
     if (!s || s.at === seen.current) return;
     seen.current = s.at;

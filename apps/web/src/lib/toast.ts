@@ -17,6 +17,8 @@ export type Toast = {
   figure?: string;
   /** One button, such as "View card". */
   action?: { label: string; onClick: () => void };
+  /** A row of buttons, such as an AI alert's Buy and Sell. */
+  actions?: { label: string; tone: "good" | "bad" | "info"; onClick: () => void }[];
   /** How long it stays, in ms (set by pushToast). */
   life?: number;
   /** A filled trade: shown with the trade layout (lib/trade-toast.ts). */
@@ -52,7 +54,7 @@ export function pushToast(t: Omit<Toast, "id">): number {
     if (n.sound && t.kind !== "sniper") playTone(t.tone !== "bad");
   }
   const id = next++;
-  const life = t.trade ? 12_000 : t.action ? 14_000 : LIFE_MS;
+  const life = t.trade ? 12_000 : t.action || t.actions?.length ? 14_000 : LIFE_MS;
   toasts = [{ ...t, id, life }, ...toasts].slice(0, MAX);
   emit();
   setTimeout(() => dismissToast(id), life);

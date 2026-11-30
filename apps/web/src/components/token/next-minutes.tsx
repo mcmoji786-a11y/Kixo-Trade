@@ -142,6 +142,8 @@ export function liveMove(book: NextMinutesState["book"], nowSecs: number): LiveM
   if (chg <= -8) return { tone: "bad", text: `Falling fast: ${chg.toFixed(0)}% in the last 10 seconds`, key: "down" };
   const whale = recent.find((t) => !t.is_buy && t.sol >= 5);
   if (whale) return { tone: "bad", text: `A whale just sold ${whale.sol.toFixed(1)} SOL`, key: "whale" };
+  const whaleBuy = recent.find((t) => t.is_buy && t.sol >= 5);
+  if (whaleBuy) return { tone: "good", text: `A whale just bought ${whaleBuy.sol.toFixed(1)} SOL`, key: "whale-buy" };
   if (chg >= 8) return { tone: "good", text: `Rising fast: +${chg.toFixed(0)}% in the last 10 seconds`, key: "up" };
   return null;
 }

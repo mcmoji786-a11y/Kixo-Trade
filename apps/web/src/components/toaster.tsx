@@ -115,6 +115,23 @@ function ToastCard({ t }: { t: Toast }) {
       </div>
       {/* Time left before it closes */}
       {t.life && <span className="toast-life absolute inset-x-0 bottom-0 h-px origin-left opacity-60" style={{ animationDuration: `${t.life}ms` }} aria-hidden="true"><span className={`block h-full w-full ${tone.bar}`} /></span>}
+      {t.actions && t.actions.length > 0 && (
+        <div className="mt-1.5 flex gap-1.5">
+          {t.actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => {
+                a.onClick();
+                dismissToast(t.id);
+              }}
+              className={`h-7 flex-1 rounded-md border font-mono text-[12px] transition-colors ${a.tone === "good" ? "border-positive/40 text-positive hover:bg-positive/10" : a.tone === "bad" ? "border-negative/40 text-negative hover:bg-negative/10" : "border-border text-text-2 hover:bg-surface-3 hover:text-text"}`}
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+      )}
       {t.action && (
         <div className="mt-1 flex justify-end">
           <button

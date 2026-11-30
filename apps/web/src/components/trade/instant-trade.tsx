@@ -5,15 +5,12 @@
    (lib/execute.ts), with the same danger check before a buy. */
 import { useState } from "react";
 import { Check, Loader2, Pencil, Zap } from "lucide-react";
-import { confirmDanger } from "@/components/safety/danger-confirm";
-import { execute, tradeErrorText, useVenue } from "@/lib/execute";
+import { useVenue } from "@/lib/execute";
+import { money, quickTrade } from "@/lib/quick-trade";
 import { updateSettings, useSettings } from "@/lib/settings";
-import { dismissToast, pushToast } from "@/lib/toast";
-import { tradeToast } from "@/lib/trade-toast";
+import { pushToast } from "@/lib/toast";
 import { useDemo } from "@/lib/demo";
 import { useRadarFeed } from "@/components/radar/use-radar-feed";
-
-const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: v >= 100 ? 0 : 2 });
 
 export function InstantTrade({ mint, symbol }: { mint: string; symbol: string }) {
   const { venue, why } = useVenue();
@@ -35,24 +32,10 @@ export function InstantTrade({ mint, symbol }: { mint: string; symbol: string })
       pushToast({ tone: "info", title: "Instant trade", body: why ?? "Not available" });
       return;
     }
-    if (side === "buy" && !(await confirmDanger(mint, symbol))) return;
     setBusy(key);
-    // Shown the moment the button is pressed; replaced by the fill when it lands.
-    const pending = pushToast({ tone: "info", title: side === "buy" ? `Buying ${venue === "demo" ? money(value) : `${value} SOL`} of ${symbol || "coin"}` : `Selling ${value}% of ${symbol || "coin"}`, body: "Filling at the live price" });
     try {
-      const f = await execute(venue, {
-        mint,
-        symbol,
-        side,
-        ...(side === "buy" ? (venue === "demo" ? { usd: value } : { sol: value }) : { fraction: value / 100 }),
-        solUsd,
-        source: "quick",
-      });
-      tradeToast({ venue, side, mint, symbol: f.symbol || symbol, usd: f.usd, sol: f.sol, tokens: f.tokens, priceUsd: f.priceUsd, feeUsd: f.feeUsd, realizedUsd: f.realizedUsd, openedAt: side === "sell" ? (held?.opened_at ?? null) : null, source: "quick" });
-    } catch (e) {
-      pushToast({ tone: "bad", title: `${side === "buy" ? "Buy" : "Sell"} failed: ${symbol || "coin"}`, body: tradeErrorText(e) });
+      await quickTrade({ venue, mint, symbol, side, value, solUsd, openedAt: held?.opened_at ?? null });
     } finally {
-      dismissToast(pending);
       setBusy(null);
     }
   };
