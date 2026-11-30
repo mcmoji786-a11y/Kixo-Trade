@@ -276,6 +276,7 @@ async fn helius_history_page(http: &reqwest::Client, api_key: &str, wallet: &str
         url.push_str("&before=");
         url.push_str(b);
     }
+    crate::helius_usage::enhanced();
     let res = http.get(&url).timeout(Duration::from_secs(15)).send().await.ok()?;
     if !res.status().is_success() {
         tracing::warn!(status = %res.status(), "wallet history failed");

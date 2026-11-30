@@ -256,6 +256,9 @@ async fn stream(url: &str, out: &mpsc::UnboundedSender<(String, String)>) -> any
                     Message::Close(_) => anyhow::bail!("closed by node"),
                     _ => continue,
                 };
+                if url.contains("helius-rpc.com") {
+                    crate::helius_usage::stream(text.len() as u64);
+                }
                 let Ok(v) = serde_json::from_str::<Value>(&text) else { continue };
                 if let Some(id) = v["id"].as_u64() {
                     if let Some(w) = pending.remove(&id) {

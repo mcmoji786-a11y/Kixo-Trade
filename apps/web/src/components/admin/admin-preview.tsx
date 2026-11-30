@@ -3,7 +3,8 @@
 import { KixoMark } from "@/components/brand";
 import { useEffect, useState } from "react";
 import { HeartPulse } from "lucide-react";
-import { SystemAdmin } from "./system-admin";
+import { SystemAdmin } from "./system-admin";
+import { HeliusUsage } from "./helius-usage";
 import { Activity, CalendarRange, LifeBuoy, UserRound, ClipboardList, FileClock, Gauge, Coins, KeyRound, Lock, Megaphone, Rocket, Settings2, ShieldCheck, SlidersHorizontal, ToggleRight, Users } from "lucide-react";
 import { adminFetch, OwnerNeeded } from "@/lib/admin";
 import { EarningsAdmin, UsersAdmin } from "./ops-admin";
@@ -128,7 +129,10 @@ function AdminApp() {
           {view === "system" && (
             <>
               <Title title="System health" sub="Is Kixo up, what went down in the last day, and every warning and error, grouped" />
-              <SystemAdmin />
+              <div className="flex flex-col gap-4">
+                <HeliusUsage />
+                <SystemAdmin />
+              </div>
             </>
           )}
           {view === "features" && <FeaturesEditor />}

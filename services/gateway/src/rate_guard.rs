@@ -90,7 +90,9 @@ fn take(ip: IpAddr, kind: u8) -> bool {
 pub async fn guard(ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Request, next: Next) -> Response {
     let path = req.uri().path().to_string();
     let visitor = public_visitor(&req);
-    if path.starts_with("/admin") && visitor.is_some() {
+    // From the internet the admin answers only the owner's own addresses (ADMIN_ALLOWED_IPS);
+    // everyone else gets 404, as if there were no admin.
+    if path.starts_with("/admin") && visitor.is_some_and(|ip| !crate::admin_guard::public_allowed(ip)) {
         return StatusCode::NOT_FOUND.into_response();
     }
     let ip = match visitor {

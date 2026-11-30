@@ -20,6 +20,9 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header X-Forwarded-Proto https;
+        # The visitor's real address, from Cloudflare (nginx only listens locally, behind
+        # the tunnel, so the header cannot be faked); the gateway reads it with TRUST_PROXY=1.
+        proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
         proxy_buffering off;

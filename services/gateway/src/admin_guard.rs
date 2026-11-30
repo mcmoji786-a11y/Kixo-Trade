@@ -54,6 +54,13 @@ fn visitor(addr: SocketAddr, req: &Request) -> IpAddr {
     addr.ip()
 }
 
+/// Whether a visitor from the internet (through the Cloudflare tunnel) may reach the admin
+/// at all: only an address named in ADMIN_ALLOWED_IPS, never a loopback one. Without the
+/// list the admin stays closed to the internet (rate_guard.rs answers 404).
+pub fn public_allowed(ip: IpAddr) -> bool {
+    !ip.is_loopback() && allowed_ips().is_some_and(|list| list.contains(&ip))
+}
+
 /// Whether this address may reach the admin now: allowed, and not locked out.
 fn blocked(ip: IpAddr) -> Option<StatusCode> {
     if allowed_ips().is_some_and(|list| !list.contains(&ip)) {
@@ -120,6 +127,12 @@ pub async fn guard_admin(ConnectInfo(addr): ConnectInfo<SocketAddr>, req: Reques
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loopback_never_counts_as_the_owner_from_the_internet() {
+        assert!(!public_allowed("127.0.0.1".parse().unwrap()));
+        assert!(!public_allowed("::1".parse().unwrap()));
+    }
 
     #[test]
     fn five_wrong_keys_lock_an_address_and_others_stay_open() {

@@ -216,6 +216,11 @@ async fn forward(r: &RouterState, body: Bytes, background: bool) -> (StatusCode,
                 match verdict(status, &text) {
                     Verdict::Answer => {
                         u.served.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if u.primary {
+                            if let Some(v) = &parsed {
+                                crate::helius_usage::rpc_body(v);
+                            }
+                        }
                         return (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), text);
                     }
                     Verdict::Bench(d, why) => {

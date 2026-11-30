@@ -5,6 +5,7 @@
 mod account;
 mod admin;
 mod admin_guard;
+mod helius_usage;
 mod demo;
 mod rug_exit;
 mod presence;
@@ -303,6 +304,7 @@ async fn main() -> Result<()> {
     ));
     // Charts survive restarts (data/candles.json.gz), saved every two minutes.
     candle_store::load();
+    tokio::spawn(helius_usage::save_loop(state.stats.clone()));
     tokio::spawn(save_charts(state.clone()));
     tokio::spawn(expire_watches(state.clone()));
     tokio::spawn(fetch_pool_txs(state.clone(), tx_queue_rx));
@@ -630,6 +632,7 @@ async fn main() -> Result<()> {
         .route("/health", get(health))
         .route("/ops/client-error", axum::routing::post(monitor::client_error))
         .route("/admin/system", get(monitor::admin_system))
+        .route("/admin/helius-usage", get(helius_usage::admin_usage))
         .route("/stats", get(stats_handler))
         .route("/metrics/public", get(metrics_handler))
         .route("/ws/new-tokens", get(ws_new_tokens))

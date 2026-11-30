@@ -95,6 +95,8 @@ const POOL_KEY: &str = "pool:";
 #[derive(Default)]
 pub struct IngestStats {
     pub bytes_received: AtomicU64,
+    /// Bytes received while the stream ran on Helius (billed per MB streamed).
+    pub helius_bytes: AtomicU64,
     pub messages_received: AtomicU64,
     pub tokens_detected: AtomicU64,
     pub trades_decoded: AtomicU64,
@@ -423,6 +425,9 @@ impl Engine {
                     match msg {
                         Message::Text(text) => {
                             stats.bytes_received.fetch_add(text.len() as u64, Ordering::Relaxed);
+                            if !on_fallback {
+                                stats.helius_bytes.fetch_add(text.len() as u64, Ordering::Relaxed);
+                            }
                             stats.messages_received.fetch_add(1, Ordering::Relaxed);
                             if text.contains("\"logsNotification\"") {
                                 last_logs = std::time::Instant::now();
