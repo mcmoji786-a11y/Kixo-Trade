@@ -19,6 +19,8 @@ install -m 755 target/release/monexa-gateway /opt/kixo/bin/monexa-gateway.new
 echo "== website"
 cd "$SRC/apps/web"
 pnpm install --frozen-lockfile --silent
+# Files the running site wrote (as kixo) under .next would stop the build from replacing them.
+[ -d .next ] && sudo chown -R "$(id -un)" .next
 # The env file is readable by root and kixo only.
 set -a
 source <(sudo cat /etc/kixo/web.env)
