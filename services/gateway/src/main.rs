@@ -310,7 +310,9 @@ async fn main() -> Result<()> {
     tokio::spawn(monitor::sample_loop(state.clone()));
     // Saves every launch and trade for the AI when COLLECT_DIR is set (collector.rs).
     collector::start(state.clone());
+    if primary() {
     tokio::spawn(seed_smart(state.clone()));
+    }
 
     // ALLOWED_ORIGIN may list several sites, comma separated. LAN_TESTING=1 (this PC only,
     // never on a server) also lets a phone on the same Wi-Fi open the app at
@@ -365,7 +367,9 @@ async fn main() -> Result<()> {
         .route("/demo/orders/{id}/cancel", axum::routing::post(demo::cancel_rule))
         .route("/price", get(demo::prices))
         .with_state(demo::DemoCtx { app: state.clone(), acct: acct.clone() });
+    if primary() {
     tokio::spawn(demo::watch_rules(demo::DemoCtx { app: state.clone(), acct: acct.clone() }));
+    }
     // Accounts: profile sync (account.rs).
     let kixo_sender = sender::Sender::new(state.http.clone(), state.config.helius_rpc_url());
     tokio::spawn(sender::run(kixo_sender.clone()));
@@ -449,7 +453,9 @@ async fn main() -> Result<()> {
         .route("/ws/news", get(news::ws))
         .with_state(news_ctx);
     let support_ctx = support::SupportCtx { app: state.clone(), acct: acct.clone(), admin: admin_state.clone(), live: support::Live::new() };
+    if primary() {
     tokio::spawn(support::presence_loop(support_ctx.clone()));
+    }
     let support_routes: Router<Arc<AppState>> = Router::new()
         .route("/support/diagnose", axum::routing::post(support::diagnose))
         .route("/support/tickets", get(support::list).post(support::create))
@@ -472,8 +478,12 @@ async fn main() -> Result<()> {
         .with_state(ActivityCtx { app: state.clone(), acct: acct.clone() });
 
     let alerts_ctx = alerts::AlertsCtx { acct: acct.clone(), admin: admin_state.clone(), state: state.clone(), http: state.http.clone() };
+    if primary() {
     alerts::spawn(alerts_ctx.clone());
+    }
+    if primary() {
     rug_exit::spawn(rug_exit::RugCtx { demo: demo::DemoCtx { app: state.clone(), acct: acct.clone() }, admin: admin_state.clone() });
+    }
     let alerts_ctx_for_x = alerts_ctx.clone();
     let emails_routes: Router<Arc<AppState>> = Router::new()
         .route("/admin/emails", get(emails::list))
@@ -489,10 +499,16 @@ async fn main() -> Result<()> {
         .route("/alerts/test", axum::routing::post(alerts::test))
         .with_state(alerts_ctx);
 
+    if primary() {
     tokio::spawn(social::backfill(acct.clone()));
+    }
+    if primary() {
     tokio::spawn(cleanup::run(acct.clone(), admin_state.clone()));
+    }
     let x_ctx = xtrack::XCtx { acct: acct.clone(), admin: admin_state.clone(), alerts: alerts_ctx_for_x.clone(), http: state.http.clone() };
+    if primary() {
     tokio::spawn(xtrack::run(x_ctx.clone()));
+    }
     let x_routes: Router<Arc<AppState>> = Router::new()
         .route("/x-tracker/status", get(xtrack::status))
         .route("/x-tracker/me", get(xtrack::me).put(xtrack::save))
@@ -508,7 +524,9 @@ async fn main() -> Result<()> {
         .with_state(dev_ctx);
 
     let strat_ctx = strategies::StratCtx { http: state.http.clone(), admin: admin_state.clone() };
+    if primary() {
     tokio::spawn(strategies::run(strat_ctx.clone()));
+    }
     let strat_routes: Router<Arc<AppState>> = Router::new()
         .route("/strategies", get(strategies::list_public))
         .route("/admin/strategies", get(strategies::admin_list))
@@ -545,7 +563,9 @@ async fn main() -> Result<()> {
         .route("/social/trades/{handle}", get(social::trades))
         .with_state(social::SocialCtx { acct: acct.clone(), admin: admin_state.clone(), app: state.clone() });
     let call_ctx = callouts::CallCtx { acct: acct.clone(), admin: admin_state.clone(), app: state.clone(), alerts: alerts_ctx_for_x.clone() };
+    if primary() {
     tokio::spawn(callouts::run(call_ctx.clone()));
+    }
     let callout_routes: Router<Arc<AppState>> = Router::new()
         .route("/callouts", get(callouts::feed).post(callouts::create))
         .route("/callouts/coin/{mint}", get(callouts::coin))
@@ -2466,6 +2486,14 @@ mod bot_tests {
         assert!(!looks_like_bot(&slow));
         assert!(!looks_like_bot(&[5, 4, 3]));
     }
+}
+
+/// The one gateway that does Kixo's shared work: running demo orders and rug exits, sending
+/// alerts and running the Telegram bot, X and callout jobs, cleanup and on-chain seeding.
+/// Kixo runs one such gateway (the server). A developer's copy sets KIXO_ROLE=dev and keeps
+/// the live feed, its own data and every page, without doing that work a second time.
+fn primary() -> bool {
+    std::env::var("KIXO_ROLE").map(|v| v.trim() != "dev").unwrap_or(true)
 }
 
 /// Where smart-money records are kept between restarts (gitignored).

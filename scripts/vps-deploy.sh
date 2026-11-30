@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# Sends Kixo to the VPS and runs it there (demo.kixo.trade). Run from the repo on the PC
+# (Git Bash):
+#
+#   bash scripts/vps-deploy.sh            # code: build and restart (every change, after commit)
+#   bash scripts/vps-deploy.sh --env      # also rewrite /etc/kixo/*.env from the PC's .env files
+#   bash scripts/vps-deploy.sh --data     # also send data/ (first time only: the server keeps its own)
+#   bash scripts/vps-deploy.sh --models   # also send the AI models (after training on the PC)
+#
+# Only committed code is sent (git archive HEAD). Secrets travel over SSH into root-owned
+# files readable by the kixo user only; nothing is printed. Real money stays off on the
+# server: its switches come from data/features.json, and --data forces them off.
+set -euo pipefail
+SERVER=administrator@209.209.40.179
+PORT=10059
+SSH="ssh -o BatchMode=yes -p $PORT $SERVER"
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+cd "$ROOT"
+MODELS_DIR=${KIXO_MODELS:-/e/KixoAI/models}
+PY=${PYTHON:-python}
+
+ENV=0 DATA=0 MODELS=0
+for a in "$@"; do
+  case "$a" in
+    --env) ENV=1 ;;
+    --data) DATA=1 ;;
+    --models) MODELS=1 ;;
+    *) echo "unknown option $a" && exit 1 ;;
+  esac
+done
+
+git diff --quiet HEAD -- . || echo "note: uncommitted changes are not sent (only $(git rev-parse --short HEAD))"
+
+if [ "$ENV" = 1 ]; then
+  echo "== secrets"
+  TMP=$(mktemp -d)
+  "$PY" -I - "$ROOT" "$TMP" <<'PY'
+import os, secrets, sys
+root, out = sys.argv[1], sys.argv[2]
+def read(p):
+    d = {}
+    for l in open(p, encoding="utf8").read().splitlines():
+        if "=" in l and not l.lstrip().startswith("#"):
+            k, v = l.split("=", 1)
+            d[k.strip()] = v.strip()
+    return d
+g = read(os.path.join(root, ".env"))
+# The server's own paths and role; the rest (keys, Supabase, RPC) as on the PC.
+g.update({"COLLECT_DIR": "/opt/kixo/collect", "AI_URL": "http://127.0.0.1:8090", "KIXO_BRAIN": "off", "KIXO_ROLE": "primary"})
+for k in ("LAN_TESTING", "KIXO_MOCK_STREAMS", "VOICE_URL"):
+    g.pop(k, None)
+w = read(os.path.join(root, "apps", "web", ".env.local"))
+w = {k: v for k, v in w.items() if k.startswith("NEXT_PUBLIC_SUPABASE")}
+w.update({
+    "NEXT_PUBLIC_GATEWAY_URL": "https://demo.kixo.trade/gw",
+    "NEXT_PUBLIC_SITE_URL": "https://demo.kixo.trade",
+    "NEXT_PUBLIC_NOINDEX": "1",
+    # The demo site has no admin page: a random address nobody knows.
+    "ADMIN_PATH": "x" + secrets.token_hex(16),
+})
+for name, d in (("gateway.env", g), ("web.env", w)):
+    with open(os.path.join(out, name), "w", encoding="utf8", newline="\n") as f:
+        f.write("".join(f"{k}={v}\n" for k, v in d.items()))
+PY
+  scp -q -P "$PORT" "$TMP/gateway.env" "$TMP/web.env" "$SERVER:/tmp/"
+  rm -rf "$TMP"
+  $SSH 'sudo install -o root -g kixo -m 640 /tmp/gateway.env /etc/kixo/gateway.env && sudo install -o root -g kixo -m 640 /tmp/web.env /etc/kixo/web.env && shred -u /tmp/gateway.env /tmp/web.env'
+fi
+
+if [ "$DATA" = 1 ]; then
+  echo "== data (first copy)"
+  tar -C "$ROOT" -czf - data | $SSH 'sudo tar -xzf - -C /opt/kixo/run && sudo chown -R kixo:kixo /opt/kixo/run/data && sudo chmod 600 /opt/kixo/run/data/secrets.json 2>/dev/null || true'
+  # Real money off on the server, whatever the PC had.
+  $SSH 'sudo /opt/kixo/venv/bin/python - <<"PY"
+import json
+p = "/opt/kixo/run/data/features.json"
+f = json.load(open(p))
+for k in ("real_trading", "wallet_deposits", "card_deposits", "kixo_wallet", "auto_wallet", "kixo_sender"):
+    f[k] = False
+json.dump(f, open(p, "w"))
+PY
+sudo chown kixo:kixo /opt/kixo/run/data/features.json'
+fi
+
+if [ "$MODELS" = 1 ]; then
+  echo "== AI models"
+  tar -C "$MODELS_DIR" -czf - --exclude='*_2026*' --exclude='backup*' . | $SSH 'sudo tar -xzf - -C /opt/kixo/models && sudo chown -R kixo:kixo /opt/kixo/models'
+fi
+
+echo "== code $(git rev-parse --short HEAD)"
+git archive --format=tar HEAD | $SSH 'rm -rf /opt/kixo/src.new && mkdir -p /opt/kixo/src.new && tar -xf - -C /opt/kixo/src.new && rsync -a --delete --exclude target --exclude node_modules --exclude .next /opt/kixo/src.new/ /opt/kixo/src/ && rm -rf /opt/kixo/src.new'
+$SSH 'bash /opt/kixo/src/scripts/vps-build.sh'
