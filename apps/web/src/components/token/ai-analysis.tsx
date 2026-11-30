@@ -54,6 +54,8 @@ const TONE: Record<Tone, string> = {
  *  never contradict the data: the AI model's chances for a new launch, otherwise the
  *  safety score from Kixo's checks. */
 export function outlook(risk: AiRisk | null, safety: Safety | null | undefined, ageSecs: number | null = null) {
+  // The launch score (minute 2) is stale on an older coin: the safety checks speak instead.
+  if (risk && ageSecs != null && ageSecs >= AI_WINDOW_S + FRESH_FOR_S) risk = null;
   if (risk) {
     const v = verdict(risk);
     const call: [Tone, string] =
@@ -622,7 +624,8 @@ function planInner(tone: Tone, risk: AiRisk | null, safety: Safety | null | unde
   const fewHolders = n?.holders != null && n.holders < 20;
   const falling = n?.change5m != null && n.change5m <= -30;
   const pumped = n?.change5m != null && n.change5m >= 100;
-  const v = risk ? verdict(risk).key : null;
+  // A stale launch score (an older coin) never decides the call.
+  const v = risk && (n?.ageSecs == null || freshScore(n)) ? verdict(risk).key : null;
   const watch = n?.devSoldAll ? "it trades without its creator now: exits can get crowded, so stick to your stop" : "if the creator starts selling, sell at once";
   const up = (x: number) => `+${Math.round((x - 1) * 100)}%`;
   const down = (x: number) => `${Math.round((x - 1) * 100)}%`;
@@ -848,11 +851,16 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   const [full, setFull] = useState(false);
   const fresh = freshScore(input.num);
   const buy = fresh ? scoreOf(sim) : null;
+  // The launch score (minute 2) only speaks for a coin that young: on an older coin it is
+  // stale and must not make the call, the rug risk or the outlook "high risk".
+  const liveRisk = fresh ? risk : null;
   const findings = scan.status === "done" ? scan.findings : [];
   const rug = rugRisk({
-    hour: risk?.dump ?? null,
+    hour: liveRisk?.dump ?? null,
     crashed: fresh ? (sim?.similar.crashed ?? null) : null,
-    tenMin: nm.s?.down50_10m ?? null,
+    // A pool coin's next-minutes read is an estimate (the model learned on launch curves):
+    // it informs, but never makes the rug risk high on its own.
+    tenMin: nm.estimate ? Math.min(nm.s?.down50_10m ?? 0, 0.39) || null : (nm.s?.down50_10m ?? null),
     down2m: nm.s?.down15_2m ?? null,
     safety: input.safety?.score ?? null,
     red: findings.filter((f) => f.tone === "bad").length,
@@ -860,8 +868,8 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
     buy,
   });
   const marketChances = established ? (market.v?.chances ?? null) : null;
-  const o = outlook(risk, input.safety, input.num?.ageSecs ?? null);
-  const call = o ? plan(o.tone, risk, input.safety, input.num, buy, marketChances, findings, rug.level === "High") : null;
+  const o = outlook(liveRisk, input.safety, input.num?.ageSecs ?? null);
+  const call = o ? plan(o.tone, liveRisk, input.safety, input.num, buy, marketChances, findings, rug.level === "High") : null;
   // What happens next, in plain words, for the next minute, 10 minutes and hour.
   const sc = nm.s;
   const why = nm.book.status === "loading" ? "connecting to live trades" : nm.curve ? "no trades in the last 2 minutes" : "made for new coins";
