@@ -1718,6 +1718,21 @@ impl Drop for PageView {
 /// Coins polled at once (each costs a call every round, plus its new transactions).
 const POLL_MAX: usize = 4;
 const POLL_EVERY: Duration = Duration::from_millis(1500);
+/// Transactions read per coin per round, at most.
+const POLL_TXS: usize = 12;
+
+/// The token account a pump.fun bonding curve holds its coins in. Every trade moves
+/// tokens through it, while bots spam the curve address itself with read-only "guard"
+/// transactions (seen: 27 in one second, none a trade), so it is the account to poll.
+fn curve_vault(mint: &str, standard: &monexa_ingest::pumpfun::TokenStandard) -> Option<String> {
+    let m = solana_tx::pubkey(mint).ok()?;
+    let program = match standard {
+        monexa_ingest::pumpfun::TokenStandard::Token2022 => pumpfun_tx::TOKEN_2022,
+        monexa_ingest::pumpfun::TokenStandard::Spl => pumpfun_tx::TOKEN,
+    };
+    let program = solana_tx::pubkey(program).ok()?;
+    Some(solana_tx::b58(&pumpfun_tx::ata(&pumpfun_tx::bonding_curve(&m), &m, &program)))
+}
 
 /// While Helius is unavailable (quota used up, or the saver on) the live stream runs on
 /// free nodes that drop most events, so open trade pages fell minutes behind. For the
@@ -1774,8 +1789,8 @@ async fn poll_viewed(state: Arc<AppState>) {
                         return Some((m, w.pool.clone()));
                     }
                     let t = board.tokens.get(&m)?;
-                    let curve = t.market.as_ref().is_none_or(|k| !k.complete) && !t.token.bonding_curve.is_empty();
-                    curve.then(|| (m.clone(), t.token.bonding_curve.clone()))
+                    let curve = t.market.as_ref().is_none_or(|k| !k.complete) && t.token.launchpad == "pump.fun";
+                    curve.then(|| curve_vault(&m, &t.token.standard)).flatten().map(|v| (m, v))
                 })
                 .take(POLL_MAX)
                 .collect()
@@ -1788,12 +1803,16 @@ async fn poll_viewed(state: Arc<AppState>) {
             let first = !known.contains_key(&account);
             let seen = known.entry(account.clone()).or_default();
             // Oldest first, so the newest trade is applied last and sets the price.
-            let fresh: Vec<String> = page
+            let mut fresh: Vec<String> = page
                 .iter()
                 .rev()
                 .filter(|(s, _, _, ok)| *ok && !seen.contains(s))
                 .map(|(s, _, _, _)| s.clone())
                 .collect();
+            // A burst beyond what one round can read: the newest ones matter most.
+            if fresh.len() > POLL_TXS {
+                fresh.drain(..fresh.len() - POLL_TXS);
+            }
             let mut next: std::collections::HashSet<String> = page.iter().map(|(s, _, _, _)| s.clone()).collect();
             // The first look only marks what is there: the page's history already has it.
             if first || fresh.is_empty() {
@@ -2491,6 +2510,16 @@ async fn img_proxy(State(state): State<Arc<AppState>>, Query(q): Query<ImgQuery>
         body,
     )
         .into_response()
+}
+
+#[cfg(test)]
+mod poll_tests {
+    #[test]
+    fn polls_the_curve_vault() {
+        // The address pumpfun_tx checks against a real mainnet trade.
+        let v = super::curve_vault("AJrmvtqcvHh4GXCgyQtef4KsjTRJ56JYpbERjSXMpump", &monexa_ingest::pumpfun::TokenStandard::Token2022);
+        assert_eq!(v.as_deref(), Some("NMzGHYny57G9wf8Ma7gxvEKFuwcuyKe9dLG2BGRLDdv"));
+    }
 }
 
 #[cfg(test)]
