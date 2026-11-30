@@ -21,20 +21,38 @@ const WHO: { key: Who; label: string }[] = [
   { key: "bundler", label: "Bundles" },
 ];
 
+function liveRow(t: TradeRow, solUsd: number | null): Row {
+  return {
+    key: t.signature,
+    ts: t.ts,
+    wallet: t.wallet,
+    buy: t.is_buy,
+    usd: solUsd ? t.sol * solUsd : null,
+    mcUsd: solUsd ? t.mc_sol * solUsd : null,
+    dev: t.dev,
+    whale: t.whale,
+    sniper: t.sniper,
+    bundler: !!t.bundler,
+  };
+}
+
+/** Rows from several sources, each trade once, newest first. */
+function mergeRows(...lists: Row[][]): Row[] {
+  const seen = new Set<string>();
+  const out: Row[] = [];
+  for (const list of lists) {
+    for (const r of list) {
+      if (seen.has(r.key)) continue;
+      seen.add(r.key);
+      out.push(r);
+    }
+  }
+  return out.sort((a, b) => b.ts - a.ts);
+}
+
 function rows(book: BookState, solUsd: number | null, supply: number | null): Row[] {
   if (book.status === "live") {
-    return book.trades.slice(0, 200).map((t: TradeRow) => ({
-      key: t.signature,
-      ts: t.ts,
-      wallet: t.wallet,
-      buy: t.is_buy,
-      usd: solUsd ? t.sol * solUsd : null,
-      mcUsd: solUsd ? t.mc_sol * solUsd : null,
-      dev: t.dev,
-      whale: t.whale,
-      sniper: t.sniper,
-      bundler: !!t.bundler,
-    }));
+    return book.trades.map((t) => liveRow(t, solUsd));
   }
   if (book.status === "dex") {
     return book.history.trades.slice(0, 200).map((t: DexTrade) => ({
@@ -113,14 +131,14 @@ export function LiveTradesColumn({ mint, book, solUsd, supply, now }: { mint: st
   const devWallet = market?.dev?.wallet ?? null;
   // The live tape, with the creator marked from market data when the book does not know it.
   const all = rows(book, solUsd, supply).map((r) => (devWallet && r.wallet === devWallet ? { ...r, dev: true } : r));
-  // Whales and Dev also reach back over the whole market's last day.
-  const merged = (extra: DexTrade[]) => {
-    const seen = new Set(all.map((r) => r.key));
-    const more = extra.filter((t) => !seen.has(t.signature)).map((t) => fromMarket(t, supply, devWallet, solUsd));
-    return [...all, ...more].sort((a, b) => b.ts - a.ts);
-  };
-  const base = who === "whale" && market ? merged(market.whales) : who === "dev" && market ? merged(market.dev_trades) : all;
-  const list = (who === "all" ? base : base.filter((r) => (who === "smart" ? smart.has(r.wallet) : r[who]))).slice(0, 150);
+  // A filter lists every matching trade Kixo holds, not just the recent tape: the book's
+  // whale list (however old) and its older dev, sniper and bundler trades. Whales and Dev
+  // also reach back over the whole market's last day.
+  const markDev = (r: Row) => (devWallet && r.wallet === devWallet ? { ...r, dev: true } : r);
+  const labelled = book.status === "live" ? [...book.whales, ...book.marked].map((t) => markDev(liveRow(t, solUsd))) : [];
+  const fromWide = who === "whale" && market ? market.whales : who === "dev" && market ? market.dev_trades : [];
+  const base = who === "all" ? all : mergeRows(all, labelled, fromWide.map((t) => fromMarket(t, supply, devWallet, solUsd)));
+  const list = who === "all" ? base.slice(0, 150) : base.filter((r) => (who === "smart" ? smart.has(r.wallet) : r[who])).slice(0, 400);
   const d = market?.dev;
   const note =
     who === "whale" && market?.ok

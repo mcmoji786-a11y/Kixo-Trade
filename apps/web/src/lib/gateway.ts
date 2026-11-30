@@ -175,7 +175,7 @@ export type Candle = { t: number; o: number; h: number; l: number; c: number; v:
 
 /** `source`: "curve" (pump.fun bonding curve) or the DEX of the live pool ("pumpswap", "raydium", "orca", "meteora"). */
 /** `whales`: trades of 5 SOL or more, newest first, kept even after they leave `trades`. */
-export type BookSnapshot = { source: string; pool: string | null; trades: TradeRow[]; candles: Candle[]; candle_secs: number; supply: number; whales?: TradeRow[] };
+export type BookSnapshot = { source: string; pool: string | null; trades: TradeRow[]; candles: Candle[]; candle_secs: number; supply: number; whales?: TradeRow[]; marked?: TradeRow[] };
 
 export type Position = {
   wallet: string;

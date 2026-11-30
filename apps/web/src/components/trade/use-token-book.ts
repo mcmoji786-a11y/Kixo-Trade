@@ -8,9 +8,23 @@ export type BookState =
   | { status: "untracked" }
   /** Not a pump.fun launch we decode: history from its main Solana DEX pool. */
   | { status: "dex"; history: DexHistory }
-  | { status: "live"; source: string; pool: string | null; trades: TradeRow[]; whales: TradeRow[]; candles: Candle[]; candleSecs: number; supply: number };
+  | { status: "live"; source: string; pool: string | null; trades: TradeRow[]; whales: TradeRow[]; marked: TradeRow[]; candles: Candle[]; candleSecs: number; supply: number };
 
 const MAX_TRADES = 500;
+const MAX_MARKED = 300;
+
+/** Adds a live trade to the tape. Dev, sniper and bundler trades pushed off its end move
+ *  to `marked`, so the column's filters keep listing them. */
+function withTrade<B extends { trades: TradeRow[]; whales: TradeRow[]; marked: TradeRow[] }>(b: B, t: TradeRow): B {
+  const all = [t, ...b.trades];
+  const dropped = all.slice(MAX_TRADES).filter((r) => r.dev || r.sniper || r.bundler);
+  return {
+    ...b,
+    trades: all.slice(0, MAX_TRADES),
+    whales: t.whale ? [t, ...b.whales].slice(0, 100) : b.whales,
+    marked: dropped.length ? [...dropped, ...b.marked].slice(0, MAX_MARKED) : b.marked,
+  };
+}
 
 /** Folds one trade into the base candles (same rule as the gateway). */
 function addTrade(candles: Candle[], secs: number, t: TradeRow): Candle[] {
@@ -93,7 +107,7 @@ export function useTokenBook(mint: string): BookState {
           loadDex();
         } else if (msg.type === "book") {
           const b = msg.book;
-          const live: BookState = { status: "live", source: b.source, pool: b.pool, trades: b.trades, whales: b.whales ?? b.trades.filter((t) => t.whale), candles: b.candles, candleSecs: b.candle_secs, supply: b.supply };
+          const live: BookState = { status: "live", source: b.source, pool: b.pool, trades: b.trades, whales: b.whales ?? b.trades.filter((t) => t.whale), marked: b.marked ?? [], candles: b.candles, candleSecs: b.candle_secs, supply: b.supply };
           // A book without candles yet (its history is still loading on the gateway) does
           // not replace a pool chart already on screen; the next book, with candles, does.
           set((prev) => {
@@ -108,23 +122,13 @@ export function useTokenBook(mint: string): BookState {
         } else {
           if (pending) {
             const t = msg.trade;
-            pending = {
-              ...pending,
-              trades: [t, ...pending.trades].slice(0, MAX_TRADES),
-              whales: t.whale ? [t, ...pending.whales].slice(0, 100) : pending.whales,
-              candles: addTrade(pending.candles, pending.candleSecs, t),
-            };
+            pending = { ...withTrade(pending, t), candles: addTrade(pending.candles, pending.candleSecs, t) };
             promote();
           }
           set((b) =>
             b.status !== "live"
               ? b
-              : {
-                  ...b,
-                  trades: [msg.trade, ...b.trades].slice(0, MAX_TRADES),
-                  whales: msg.trade.whale ? [msg.trade, ...b.whales].slice(0, 100) : b.whales,
-                  candles: addTrade(b.candles, b.candleSecs, msg.trade),
-                },
+              : { ...withTrade(b, msg.trade), candles: addTrade(b.candles, b.candleSecs, msg.trade) },
           );
         }
       };

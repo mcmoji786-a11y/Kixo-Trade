@@ -23,6 +23,10 @@ pub const WHALE_HOLDER_PCT: f64 = 1.0;
 const MIN_PRICED_LAMPORTS: u64 = 100_000;
 
 const MAX_TRADES: usize = 1_000;
+/// Newest trades a page gets in a book snapshot.
+const SNAPSHOT_TRADES: usize = 200;
+/// Older labelled trades a snapshot adds for the page's filters.
+const MARKED_ROWS: usize = 300;
 /// Base candle size. The browser aggregates to larger intervals.
 pub const CANDLE_SECS: i64 = 5;
 /// 5 s candles for 6 hours.
@@ -379,6 +383,9 @@ pub struct BookSnapshot {
     pub supply: f64,
     /// Trades of 5 SOL or more, newest first (up to MAX_WHALES), however old.
     pub whales: Vec<TradeRow>,
+    /// Older dev, sniper and bundler trades past the first `trades` rows (newest first,
+    /// up to MARKED_ROWS), so the page's filters list them all, not just recent ones.
+    pub marked: Vec<TradeRow>,
 }
 
 /// Holders, top traders and the dev wallet, sorted for the trade page tabs.
@@ -682,8 +689,9 @@ impl Books {
         Some(BookSnapshot {
             source: b.source.clone(),
             pool: b.pool.clone(),
-            trades: b.trades.iter().take(200).cloned().collect(),
+            trades: b.trades.iter().take(SNAPSHOT_TRADES).cloned().collect(),
             whales: b.whales.iter().cloned().collect(),
+            marked: b.trades.iter().skip(SNAPSHOT_TRADES).filter(|t| t.dev || t.sniper || t.bundler).take(MARKED_ROWS).cloned().collect(),
             candles: b.candles.iter().cloned().collect(),
             candle_secs: CANDLE_SECS,
             supply: b.supply,
