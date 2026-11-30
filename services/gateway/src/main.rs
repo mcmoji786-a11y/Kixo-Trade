@@ -632,6 +632,8 @@ async fn main() -> Result<()> {
         .route("/health", get(health))
         .route("/ops/client-error", axum::routing::post(monitor::client_error))
         .route("/admin/system", get(monitor::admin_system))
+        .route("/admin/ips", get(admin_guard::list_ips).post(admin_guard::add_ip))
+        .route("/admin/ips/{ip}", axum::routing::delete(admin_guard::remove_ip))
         .route("/admin/helius-usage", get(helius_usage::admin_usage))
         .route("/stats", get(stats_handler))
         .route("/metrics/public", get(metrics_handler))

@@ -4,7 +4,8 @@ import { KixoMark } from "@/components/brand";
 import { useEffect, useState } from "react";
 import { HeartPulse } from "lucide-react";
 import { SystemAdmin } from "./system-admin";
-import { HeliusUsage } from "./helius-usage";
+import { HeliusUsage } from "./helius-usage";
+import { AdminIps } from "./admin-ips";
 import { Activity, CalendarRange, LifeBuoy, UserRound, ClipboardList, FileClock, Gauge, Coins, KeyRound, Lock, Megaphone, Rocket, Settings2, ShieldCheck, SlidersHorizontal, ToggleRight, Users } from "lucide-react";
 import { adminFetch, OwnerNeeded } from "@/lib/admin";
 import { EarningsAdmin, UsersAdmin } from "./ops-admin";
@@ -741,6 +742,9 @@ function Team() {
   return (
     <>
       <Title title="Team and security" sub="Who can do what, and how the admin is protected" />
+      <div className="mb-6">
+        <AdminIps />
+      </div>
       <div className="grid gap-6 xl:grid-cols-2">
         <Card title="Roles">
           <ul className="flex flex-col gap-2">
