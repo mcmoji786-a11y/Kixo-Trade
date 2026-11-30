@@ -1,35 +1,53 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-/* The admin lives at a secret address: /<ADMIN_PATH> (apps/web/.env.local, server only,
-   never sent to browsers). The page's real route (/admin-preview) answers "not found" to
-   everyone who types it, so the admin cannot be found by guessing or from robots.txt.
-   Without ADMIN_PATH there is no way in at all. The gateway still checks the admin key,
-   the allowed addresses and the lockout on every admin call (admin_guard.rs). */
+/* The admin lives at a secret address: /<ADMIN_PATH> (server env only, never sent to
+   browsers; 16+ characters, else there is no way in at all). Opening it gives this browser
+   a pass (an httpOnly cookie holding a hash of the address) and sends it on to the admin
+   page, /admin-preview, which answers "not found" to anyone without the pass, so the admin
+   cannot be found by guessing or from robots.txt. The gateway still checks the admin key,
+   the allowed addresses and the lockout on every admin call (admin_guard.rs).
+   No rewrites: behind nginx (X-Forwarded-Proto https) Next treated a rewrite to its own
+   page as external and fetched https://localhost:3103 over TLS from itself (500). */
 
 const HIDDEN = "/admin-preview";
+const PASS = "kixo_admin_pass";
+/** The pass lasts half a day. */
+const PASS_SECS = 12 * 3600;
 
-/** The same request pointed at another page of this site. Built from `nextUrl` so Next
- *  serves it in-process: behind nginx (X-Forwarded-Proto https) `new URL(page, req.url)`
- *  became https://localhost:3103/..., which Next tried to fetch over TLS and failed (500). */
-function here(req: NextRequest, pathname: string) {
-  const url = req.nextUrl.clone();
-  url.pathname = pathname;
-  return url;
+function secretPath() {
+  const s = process.env.ADMIN_PATH?.trim().replace(/^\/+|\/+$/g, "") ?? "";
+  return s.length >= 16 ? s : null;
 }
 
-export function proxy(req: NextRequest) {
-  const path = req.nextUrl.pathname;
-  const secret = process.env.ADMIN_PATH?.trim().replace(/^\/+|\/+$/g, "");
+async function passFor(secret: string) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`kixo-admin:${secret}`));
+  return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+}
 
-  if (secret && secret.length >= 16 && path === `/${secret}`) {
-    const res = NextResponse.rewrite(here(req, HIDDEN));
+const notFound = () =>
+  new NextResponse("<!doctype html><title>Not found</title><p style=\"font-family:sans-serif;color:#888\">Not found</p>", {
+    status: 404,
+    headers: { "content-type": "text/html; charset=utf-8", "x-robots-tag": "noindex, nofollow", "cache-control": "no-store" },
+  });
+
+export async function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname;
+  const secret = secretPath();
+
+  if (secret && path === `/${secret}`) {
+    // A relative Location: the absolute URL Next sees here is https://localhost:3103.
+    const res = new NextResponse(null, { status: 302, headers: { location: HIDDEN, "cache-control": "no-store", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow" } });
+    res.cookies.set(PASS, await passFor(secret), { httpOnly: true, secure: true, sameSite: "strict", path: HIDDEN, maxAge: PASS_SECS });
+    return res;
+  }
+  if (path === HIDDEN || path.startsWith(`${HIDDEN}/`)) {
+    const pass = req.cookies.get(PASS)?.value;
+    if (!secret || !pass || pass !== (await passFor(secret))) return notFound();
+    const res = NextResponse.next();
     res.headers.set("x-robots-tag", "noindex, nofollow");
     res.headers.set("cache-control", "no-store");
     res.headers.set("referrer-policy", "no-referrer");
     return res;
-  }
-  if (path === HIDDEN || path.startsWith(`${HIDDEN}/`)) {
-    return NextResponse.rewrite(here(req, "/_not-found"), { status: 404 });
   }
   return NextResponse.next();
 }
