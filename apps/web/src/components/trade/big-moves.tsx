@@ -135,7 +135,6 @@ function BigMovesDialog({ moves, dev, solUsd, now, onClose }: { moves: TradeRow[
           {dev ? (
             <>
               <WalletLink address={dev.wallet} />
-              <CopyAddress value={dev.wallet} title="Copy the creator's wallet" className="text-muted" />
               <span className="text-xs text-text-2">
                 {dev.pct != null ? `holds ${dev.pct.toFixed(1)}%` : "holding not known"}
                 {dev.coins != null ? ` · made ${dev.coins} coin${dev.coins === 1 ? "" : "s"}` : ""}
