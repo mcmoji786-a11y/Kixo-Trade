@@ -11,6 +11,8 @@ export function AiRiskChip({ mint, ageSecs, size = "sm" }: { mint: string; ageSe
   const risk = useAiRisk(mint, on);
   const h = size === "md" ? "h-8 px-2.5 text-xs rounded-lg" : "h-6 px-2 text-[11px] rounded-full";
   if (!on) return null;
+  // The launch verdict speaks for a coin's first minutes only; later it is stale.
+  if (risk && ageSecs >= AI_WINDOW_S + 300) return null;
   if (!risk) {
     const left = Math.ceil(AI_WINDOW_S + 5 - ageSecs);
     if (!(left > 0) || left > AI_WINDOW_S + 30) return null;

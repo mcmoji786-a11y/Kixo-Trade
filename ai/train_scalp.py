@@ -152,6 +152,104 @@ def summary(sel):
     return {"trades": int(len(sel)), "coins": int(sel.mint.nunique()), "win_rate": round(float(sel.scalp_win.mean()), 4), "avg_return": round(float(r.mean()), 4), "median_return": round(float(r.median()), 4)}
 
 
+def once_per(rows, secs):
+    """At most one entry per coin every `secs` seconds (no overlapping trades on a coin)."""
+    rows = rows.sort_values("when")
+    keep, last = [], {}
+    for i, (m, w) in enumerate(zip(rows.mint.values, rows["when"].values)):
+        if w - last.get(m, -1e18) >= secs:
+            keep.append(i)
+            last[m] = w
+    return rows.iloc[keep]
+
+
+def old_words(up, down, strong, soft, wild):
+    """The popup's present words (apps/web next-minutes.tsx `lean`)."""
+    out = np.full(len(up), "Calm", dtype=object)
+    out[(up >= soft) & (up > down)] = "Leans up"
+    out[(down >= soft) & (down > up)] = "Leans down"
+    out[(up >= strong) & (up > down)] = "Likely to rise"
+    out[(down >= strong) & (down >= up)] = "Likely to fall"
+    out[(up >= wild) & (down >= wild)] = "Wild"
+    return out
+
+
+def first_words(pu, pd_, sure, margin, calm):
+    """The proposed words from the which-comes-first model: Up first, Down first, Calm or
+    Unclear (a big move is likely but the model cannot say which way)."""
+    out = np.full(len(pu), "Unclear", dtype=object)
+    out[(pu < calm) & (pd_ < calm)] = "Calm"
+    out[(pu >= sure) & (pu - pd_ >= margin)] = "Up first"
+    out[(pd_ >= sure) & (pd_ - pu >= margin)] = "Down first"
+    return out
+
+
+def first_move_check(te):
+    """Does the which-comes-first model say something clear, is it right, and does buying
+    on "Up first" make money after costs? Picked on the first half of the unseen days,
+    checked on the second half. The present popup words are tested the same way."""
+    mid = te["when"].median()
+    halves = {"search": te[te["when"] <= mid], "check": te[te["when"] > mid]}
+    out = {}
+    for tag, secs, move in (("1m", 60, 0.10), ("10m", 600, 0.30)):
+        res = {"move": move, "window_s": secs, "base_up_first": round(float(te[f"first_up_{tag}"].mean()), 4), "base_down_first": round(float(te[f"first_down_{tag}"].mean()), 4)}
+        # Every moment bought (no model): what the trade makes by itself.
+        res["buy_every_moment"] = {h: round(float(once_per(d, secs)[f"first_ret_{tag}"].mean()), 4) for h, d in halves.items()}
+        tried = []
+        for sure in (0.35, 0.40, 0.45, 0.50, 0.55, 0.60):
+            for margin in (0.05, 0.10, 0.20):
+                for calm in (0.15, 0.20, 0.25):
+                    row = {"sure": sure, "margin": margin, "calm": calm}
+                    for h, d in halves.items():
+                        w = first_words(d[f"p_first_up_{tag}"].values, d[f"p_first_down_{tag}"].values, sure, margin, calm)
+                        up = d[w == "Up first"]
+                        trades = once_per(up, secs)
+                        row[h] = {
+                            "unclear_share": round(float((w == "Unclear").mean()), 4),
+                            "words": {k: {"share": round(float((w == k).mean()), 4), "up_first": round(float(d[f"first_up_{tag}"].values[w == k].mean()), 4) if (w == k).any() else None, "down_first": round(float(d[f"first_down_{tag}"].values[w == k].mean()), 4) if (w == k).any() else None} for k in ("Up first", "Down first", "Calm", "Unclear")},
+                            "up_trades": int(len(trades)),
+                            "up_avg_return": round(float(trades[f"first_ret_{tag}"].mean()), 4) if len(trades) else None,
+                            "up_win_rate": round(float(trades[f"first_up_{tag}"].mean()), 4) if len(trades) else None,
+                        }
+                    tried.append(row)
+        # The pick: on the search half, the fewest "Unclear" among rules whose "Up first"
+        # really comes up first more often than not and whose "Down first" really falls
+        # first more often than not; ties go to the better Up-first trade.
+        def fine(r):
+            s = r["search"]["words"]
+            return (s["Up first"]["share"] > 0.002 and (s["Up first"]["up_first"] or 0) > 0.5 and (s["Down first"]["down_first"] or 0) > 0.5)
+        ok = [r for r in tried if fine(r)]
+        pick = min(ok, key=lambda r: (round(r["search"]["unclear_share"], 2), -(r["search"]["up_avg_return"] or -1))) if ok else None
+        res.update({"tried": tried, "pick": pick})
+        # The present words on the same moments, and buying on "Likely to rise".
+        strong, soft, wild, up_t, down_t = (0.5, 0.35, 0.4, "up10_1m", "down15_2m") if tag == "1m" else (0.4, 0.25, 0.35, "up30_10m", "down50_10m")
+        present = {}
+        for h, d in halves.items():
+            w = old_words(d[f"p_{up_t}"].values, d[f"p_{down_t}"].values, strong, soft, wild)
+            rise = once_per(d[w == "Likely to rise"], secs)
+            present[h] = {
+                "wild_share": round(float((w == "Wild").mean()), 4),
+                "likely_to_rise_trades": int(len(rise)),
+                "likely_to_rise_avg_return": round(float(rise[f"first_ret_{tag}"].mean()), 4) if len(rise) else None,
+                "likely_to_rise_up_first": round(float(rise[f"first_up_{tag}"].mean()), 4) if len(rise) else None,
+            }
+        res["present_words"] = present
+        out[tag] = res
+        p = pick
+        print(f"\nWHICH COMES FIRST, next {tag} (+/-{move:.0%}; every moment: up first {res['base_up_first']:.1%}, down first {res['base_down_first']:.1%}; buying every moment makes {res['buy_every_moment']['check']:+.2%})")
+        print(f"  present words, check half: Wild {present['check']['wild_share']:.1%} of moments; buying on Likely to rise: {present['check']['likely_to_rise_trades']} trades, avg {present['check']['likely_to_rise_avg_return'] if present['check']['likely_to_rise_avg_return'] is not None else float('nan'):+.2%}")
+        if p:
+            c = p["check"]
+            print(f"  proposed (sure {p['sure']}, margin {p['margin']}, calm {p['calm']}), check half: Unclear {c['unclear_share']:.1%}")
+            for k, v in c["words"].items():
+                if v["up_first"] is not None:
+                    print(f"    {k:<11} {v['share']:>6.1%} of moments   up first {v['up_first']:.1%}   down first {v['down_first']:.1%}")
+            print(f"  buying on Up first: {c['up_trades']} trades, won {c['up_win_rate'] if c['up_win_rate'] is not None else float('nan'):.1%}, avg {c['up_avg_return'] if c['up_avg_return'] is not None else float('nan'):+.2%} (search half {p['search']['up_avg_return']})")
+        else:
+            print("  no rule was right more often than not on the search half")
+    return out
+
+
 def main():
     print("building moments day by day...", flush=True)
     os.makedirs(OUT, exist_ok=True)
@@ -195,6 +293,7 @@ def main():
     chosen = max(good, key=lambda x: x["search"]["avg_return"]) if good else None
     proven = bool(chosen and chosen["search"]["avg_return"] > 0 and chosen["check"].get("trades", 0) >= 50 and chosen["check"]["avg_return"] > 0)
     report.update({"every_moment": {"search": summary(entries(search, -1)), "check": summary(entries(check, -1))}, "lines": tried, "pick": chosen, "proven": proven})
+    report["first_move"] = first_move_check(te)
     for name in (f"scalp_report_{stamp}.json", "scalp_report_latest.json"):
         with open(f"{OUT}/{name}", "w") as fh:
             json.dump(report, fh, indent=2)

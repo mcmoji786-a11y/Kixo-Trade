@@ -236,7 +236,7 @@ def stream_rows(keep_paths=None, lag_path=None, sources=("external", "live")):
             later = g[(g.ts > cut) & (g.ts <= cut + HORIZON)]
             lo = later.price.min() if len(later) else p0
             hi = later.price.max() if len(later) else p0
-            f.update({"mint": mint, "start": start, "src": src, "dump": int(lo <= DUMP * p0), "pump": int(hi >= PUMP * p0), "ret": trade_result(later, p0), "_buyers": early_buyers(early, creator)})
+            f.update({"mint": mint, "start": start, "src": src, "dump": int(lo <= DUMP * p0), "pump": int(hi >= PUMP * p0), "high_x": float(hi / p0) if p0 > 0 else 1.0, "ret": trade_result(later, p0), "_buyers": early_buyers(early, creator)})
             if keep_paths is not None and keep_paths(src, start):
                 f.update({"entry": float(p0), "t": (later.ts.values - cut).astype(float), "p": later.price.values.astype(float)})
             base.append(f)

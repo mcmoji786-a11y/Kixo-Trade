@@ -69,7 +69,7 @@ export function outlook(risk: AiRisk | null, safety: Safety | null | undefined, 
     return {
       tone: (v.key === "danger" ? "bad" : v.key === "careful" ? "warn" : v.key === "good" ? "good" : "muted") as Tone,
       word: v.label,
-      headline: `${pct(risk.dump)} chance it crashes 70%+ in the next hour, ${pct(risk.pump)} chance it doubles`,
+      headline: `${pct(risk.dump)} chance it crashes 70%+ in the next hour, ${pct2x(risk.pump)} chance it doubles`,
       source: "Kixo AI, from this coin's first 2 minutes of trades",
       call,
     };
@@ -321,74 +321,30 @@ export function freshScore(num?: Numbers) {
   return num?.ageSecs != null && num.ageSecs < AI_WINDOW_S + FRESH_FOR_S;
 }
 const AVOID_UNDER = 35;
+/** The Kixo Buy Score is retired (2026-12-01): on 102,499 coins over 14 days, walk-forward
+ *  with real trades, coins it scored highly crashed more often (54-59%) and lost more than
+ *  buying at random. Kept as a function so callers simply get "no score". */
 export function scoreOf(sim: Similar | undefined) {
-  return sim?.similar.trade != null ? buyScore(sim.similar.trade) : null;
+  void sim;
+  return null;
 }
 
-/** The Kixo Buy Score at the top of the analysis: how strongly Kixo recommends buying,
- *  as Buy X% / Avoid Y%, with what past coins like this one did. */
-function BuyScore({ risk, sim, watching, fresh, ageSecs }: { risk: AiRisk | null; sim: Similar | undefined; watching: boolean; fresh: boolean; ageSecs: number | null }) {
-  if (!risk) {
-    return (
-      <div className="mb-3 rounded-xl border border-border bg-bg/60 px-4 py-3 text-sm text-text-2">
-        <span className="font-medium text-text">Kixo Buy Score</span>{" "}
-        {watching ? "comes once Kixo AI has seen this coin's first 2 minutes" : "is made for new coins from their first 2 minutes; this one is older, so the read below uses its safety checks"}
-      </div>
-    );
-  }
-  const score = scoreOf(sim);
-  if (sim === null || (sim && score == null)) {
-    return <div className="mb-3 rounded-xl border border-border bg-bg/60 px-4 py-3 text-sm text-text-2">Kixo Buy Score: not enough past coins to compare yet</div>;
-  }
-  if (score == null || !sim) {
-    return (
-      <div className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-bg/60 px-4 py-3 text-sm text-text-2">
-        <Loader2 size={14} strokeWidth={1.5} className="animate-spin text-cyan" />
-        Working out the Kixo Buy Score from past coins like this one
-      </div>
-    );
-  }
-  if (!fresh) {
-    return (
-      <div className="mb-3 rounded-xl border border-border bg-bg/60 px-4 py-3 text-sm text-text-2">
-        <span className="font-medium text-text">Kixo Buy Score</span> was <span className="font-mono text-text">{score}/100</span> when Kixo AI scored this coin at about minute 2.
-        That was a call for buying then; it is now {ageSecs != null ? `${Math.round(ageSecs / 60)} minutes` : "much"} later, so it no longer applies. The read below uses the coin&apos;s signs now.
-      </div>
-    );
-  }
-  const verdictText = score >= 80 ? "Strong setup" : score >= BUY_AT ? "Good setup" : score < AVOID_UNDER ? "High risk: scalp only" : "No clear edge: quick trades only";
-  const tone = score >= BUY_AT ? "text-positive border-positive/40" : score < AVOID_UNDER ? "text-negative border-negative/40" : "text-warning border-warning/40";
-  const t = sim.similar.trade ?? 0;
-  return (
-    <div className={`mb-3 rounded-xl border-2 bg-bg/60 px-4 py-3 ${tone}`}>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm font-medium text-text">Kixo Buy Score</span>
-        <span className="font-mono text-2xl font-semibold">
-          {score}
-          <span className="text-sm text-muted">/100</span>
-        </span>
-      </div>
-      <div className="mt-2 flex h-2.5 overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
-        <span className="h-full bg-positive" style={{ width: `${score}%` }} />
-        <span className="h-full bg-negative/70" style={{ width: `${100 - score}%` }} />
-      </div>
-      <div className="mt-1 flex justify-between font-mono text-xs">
-        <span className="text-positive">Buy {score}%</span>
-        <span className="text-negative">Risk {100 - score}%</span>
-      </div>
-      <p className="mt-2 text-sm font-medium">{verdictText}</p>
-      <p className="mt-1 text-xs leading-5 text-text-2">
-        The {sim.similar.coins} past coins most like this one: an average trade {t >= 0 ? "made" : "lost"}{" "}
-        <span className="font-mono">{Math.abs(t * 100).toFixed(1)}%</span>; {Math.round((sim.similar.good_buy ?? 0) * 100)} in 100 rose 50%+,{" "}
-        {Math.round(sim.similar.crashed * 100)} in 100 crashed.
-      </p>
-      <p className="mt-1 text-[11px] text-muted">Checked on 7,132 past coins: scores of 66+ really made +5.6% a trade on average, scores under 35 lost 4.9%</p>
-    </div>
-  );
+/** The 2x chance, capped: above 40% the model promised more than came true (said 47-65%,
+ *  was 34-36%). */
+export function pct2x(x: number) {
+  return x > 0.4 ? "40%+" : pct(x);
 }
 
-/** Kixo AI's next-hour chances for an established coin (gateway /ai/market, trained by
- *  ai/train_market.py on the market board's minute-by-minute history). */
+/** Which comes first, as a person would say it, from the which-comes-first models:
+ *  lines picked on unseen days (train_scalp.py first_move_check). */
+function firstWords(up: number, down: number, move: string, sure: number): Lean {
+  const both = `${pct(up)} up first · ${pct(down)} down first (${move})`;
+  if (up < 0.25 && down < 0.25) return { word: "Calm", dir: "flat", detail: both };
+  if (up >= sure && up - down >= 0.05) return { word: "Leans up first", dir: "up", detail: both };
+  if (down >= sure && down - up >= 0.05) return { word: "Leans down first", dir: "down", detail: both };
+  return { word: "Either way", dir: "both", detail: both };
+}
+
 export type MarketChances = { up10: number; up20: number; down10: number; down20: number; green: number; up2_1m?: number; down2_1m?: number; up5_10m?: number; down5_10m?: number };
 type MarketForecastData = { chances: MarketChances; tested: { targets?: Record<string, { base_rate: number; auc: number }>; backtest?: Record<string, { trades: number; avg: number; win_rate: number }> } | null } | null;
 
@@ -528,7 +484,7 @@ function Prediction({ risk, num }: { risk: AiRisk; num?: Numbers }) {
 
       <div className="mt-3 flex flex-col gap-2.5">
         <Chance label="Crashes 70% or more" value={risk.dump} avg={sim?.all.crashed ?? null} bar="bg-negative" />
-        <Chance label="Doubles (2x)" value={risk.pump} avg={sim?.all.doubled ?? null} bar="bg-positive" />
+        <Chance label="Doubles (2x)" value={Math.min(risk.pump, 0.4)} avg={sim?.all.doubled ?? null} bar="bg-positive" />
       </div>
 
       {sim && (
@@ -775,7 +731,9 @@ type Turn = { q: string; a: string[] };
 
 /** The decision at the top of the analysis, readable in a few seconds: Kixo's call, the
  *  four numbers behind it, and the plan. Everything else is in the full analysis. */
-function Decision({ call, rug, timeline, live, buy, safety }: { call: ReturnType<typeof plan> | null; rug: Rug; timeline: [string, Lean][]; live: LiveMove | null; buy: number | null; safety: number | null }) {
+type Crash = { value: number; label: string } | null;
+
+function Decision({ call, rug, timeline, live, crash, safety }: { call: ReturnType<typeof plan> | null; rug: Rug; timeline: [string, Lean][]; live: LiveMove | null; crash: Crash; safety: number | null }) {
   if (!call) {
     return (
       <div className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-bg/60 px-4 py-4 text-sm text-text-2">
@@ -805,7 +763,7 @@ function Decision({ call, rug, timeline, live, buy, safety }: { call: ReturnType
       )}
       <dl className="mt-3 grid grid-cols-3 gap-px overflow-hidden rounded-lg border border-border bg-border">
         {cell("Rug risk", rug.level, rugCls)}
-        {cell("Buy Score", buy != null ? `${buy}/100` : "—", scoreCls(buy, 66, 35))}
+        {cell(crash?.label ?? "Crash chance", crash ? pct(crash.value) : "—", crash == null ? "text-muted" : crash.value >= 0.4 ? "text-negative" : crash.value >= 0.2 ? "text-warning" : "text-positive")}
         {cell("Safety", safety != null ? `${safety}/100` : "—", scoreCls(safety, 75, 50))}
       </dl>
       <p className="mt-3 text-xs text-muted">What happens next</p>
@@ -868,6 +826,15 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
     buy,
   });
   const marketChances = established ? (market.v?.chances ?? null) : null;
+  // The crash chance from the coin's situation now: its launch score while fresh, else the
+  // live next-10-minutes read (not on a pool estimate), else an older coin's next hour.
+  const crash: Crash = liveRisk
+    ? { value: liveRisk.dump, label: "Crash 70%+ · 1h" }
+    : nm.s?.down50_10m != null && !nm.estimate
+      ? { value: nm.s.down50_10m, label: "Halves · 10 min" }
+      : marketChances
+        ? { value: marketChances.down20, label: "Falls 20% · 1h" }
+        : null;
   const o = outlook(liveRisk, input.safety, input.num?.ageSecs ?? null);
   const call = o ? plan(o.tone, liveRisk, input.safety, input.num, buy, marketChances, findings, rug.level === "High") : null;
   // What happens next, in plain words, for the next minute, 10 minutes and hour.
@@ -877,7 +844,9 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   const timeline: [string, Lean][] = [
     [
       "Next 1 minute",
-      sc
+      sc && sc.first_up_1m != null && sc.first_down_1m != null
+        ? firstWords(sc.first_up_1m, sc.first_down_1m, "±10%", 0.35)
+        : sc
         ? lean(sc.up10_1m, sc.down15_2m, "of +10%", "of -15% within 2 min")
         : marketChances?.up2_1m != null && marketChances.down2_1m != null
           ? // Established coins move less (about 8% of minutes see a 2% move): lines to match.
@@ -886,7 +855,9 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
     ],
     [
       "Next 10 minutes",
-      sc && sc.up30_10m != null && sc.down50_10m != null
+      sc && sc.first_up_10m != null && sc.first_down_10m != null
+        ? firstWords(sc.first_up_10m, sc.first_down_10m, "±30%", 0.4)
+        : sc && sc.up30_10m != null && sc.down50_10m != null
         ? lean(sc.up30_10m, sc.down50_10m, "of +30%", "of falling to half", 0.4, 0.25, 0.35)
         : marketChances?.up5_10m != null && marketChances.down5_10m != null
           ? lean(marketChances.up5_10m, marketChances.down5_10m, "of +5%", "of -5%", 0.4, 0.25, 0.3)
@@ -899,7 +870,7 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
           ? lean(marketChances.up10, marketChances.down10, "of +10%", "of -10%")
           : none(market.done ? "no forecast for this coin" : "working it out")
         : risk
-          ? lean(risk.pump, risk.dump, "of doubling", "of losing most of its value", 0.4, 0.2)
+          ? lean(Math.min(risk.pump, 0.4), risk.dump, "of doubling", "of losing most of its value", 0.4, 0.2)
           : none("scored at minute 2"),
     ],
   ];
@@ -999,7 +970,7 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {/* The decision first: the call, four numbers and the plan */}
-          <Decision call={call} rug={rug} timeline={timeline} live={live} buy={buy} safety={input.safety?.score ?? null} />
+          <Decision call={call} rug={rug} timeline={timeline} live={live} crash={crash} safety={input.safety?.score ?? null} />
           <button type="button" onClick={() => setFull(!full)} aria-expanded={full} className="mb-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border py-2 text-xs text-text-2 transition-colors hover:bg-surface-2 hover:text-text">
             {full ? "Hide the full analysis" : "Show the full analysis"}
             <ChevronDown size={14} strokeWidth={1.75} className={`transition-transform ${full ? "rotate-180" : ""}`} />
@@ -1010,7 +981,7 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
           {/* The next 1, 2, 5 and 10 minutes, live from the coin's trades */}
           <NextMinutes nm={nm} />
           {/* Kixo's outlook and call for the hour, from the AI model or the safety checks */}
-          {established ? <MarketForecast data={market.v} loading={!market.done} /> : <BuyScore risk={risk} sim={sim} watching={watching} fresh={fresh} ageSecs={input.num?.ageSecs ?? null} />}
+          {established && <MarketForecast data={market.v} loading={!market.done} />}
           <Outlook risk={risk} safety={input.safety} num={input.num} sim={sim} market={marketChances} scan={findings} rugHigh={rug.level === "High"} />
 
           {/* What Kixo AI found when it checked this coin just now, and its short read */}

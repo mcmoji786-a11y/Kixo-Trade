@@ -17,6 +17,12 @@ export type Scalp = {
   /** The next 10 minutes: up 30%, and a fall to half (a rug). Missing before their first training. */
   up30_10m?: number;
   down50_10m?: number;
+  /** Which comes first (+10% or -10% within a minute; +30% or -30% within 10 minutes).
+   *  Missing until the server has the models (trained 2026-12-01). */
+  first_up_1m?: number;
+  first_down_1m?: number;
+  first_up_10m?: number;
+  first_down_10m?: number;
   /** The tested line: at or above it, a scalp is worth taking (null before training). */
   line: number | null;
   proven: boolean;

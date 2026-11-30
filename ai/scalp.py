@@ -104,7 +104,26 @@ def outcome(later_ts, later_price, now, p):
     # The next 10 minutes: a real move up, and a rug-like fall to half.
     o["up30_10m"] = int(o["hi_10m"] >= 1.30)
     o["down50_10m"] = int(o["lo_10m"] <= 0.50)
+    # Which comes first: the question a trader has. Within the window, the first price to
+    # reach +X% or -X% decides (neither: calm). "up10_1m" and "down15_2m" are often both
+    # true on a wild coin, which made the popup say "big swings both ways" half the time.
+    for secs, tag, move in ((60, "1m", 0.10), (600, "10m", 0.30)):
+        seg = later_price[later_ts <= now + secs]
+        first = 0
+        for q in seg:
+            if q >= (1 + move) * p:
+                first = 1
+                break
+            if q <= (1 - move) * p:
+                first = -1
+                break
+        o[f"first_up_{tag}"] = int(first == 1)
+        o[f"first_down_{tag}"] = int(first == -1)
+        # The trade on that question: buy now, sell at +X% or -X%, else at the window's end.
+        last = seg[-1] if len(seg) else p
+        exit_x = (1 + move) if first == 1 else (1 - move) if first == -1 else last / p
+        o[f"first_ret_{tag}"] = float(exit_x * (1 - COST) / (1 + COST) - 1)
     return o
 
 
-TARGETS = ["scalp_win", "up10_1m", "up20_2m", "up50_5m", "down15_2m", "up30_10m", "down50_10m"]
+TARGETS = ["scalp_win", "up10_1m", "up20_2m", "up50_5m", "down15_2m", "up30_10m", "down50_10m", "first_up_1m", "first_down_1m", "first_up_10m", "first_down_10m"]
