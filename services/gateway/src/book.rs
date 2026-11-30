@@ -131,6 +131,10 @@ struct Book {
     /// Trades of 5 SOL or more, kept apart: on a busy coin they fall out of the latest
     /// trades long before the hour the radar counts them over.
     whales: VecDeque<TradeRow>,
+    /// Launch-window buys, dev trades and the trades of sniper and bundler wallets, kept
+    /// apart (up to MARKED_ROWS) so the page's Early, Bundles and Dev filters still list
+    /// them after they fall out of the latest trades.
+    labelled: VecDeque<TradeRow>,
     candles: VecDeque<Candle>,
     wallets: HashMap<String, Position>,
     pending: VecDeque<Pending>,
@@ -168,6 +172,7 @@ impl Book {
             price_sol,
             trades: VecDeque::new(),
             whales: VecDeque::new(),
+            labelled: VecDeque::new(),
             candles: VecDeque::new(),
             wallets: HashMap::new(),
             pending: VecDeque::new(),
@@ -320,9 +325,26 @@ impl Book {
             self.whales.push_front(row.clone());
             self.whales.truncate(MAX_WHALES);
         }
+        // A launch-window buy may turn out to be a bundle only after more wallets buy in
+        // its slot, so every one is kept; flags are refreshed when a snapshot is taken.
+        if row.dev || row.sniper || row.bundler || early {
+            self.labelled.push_front(row.clone());
+            self.labelled.truncate(MARKED_ROWS);
+        }
         self.trades.truncate(MAX_TRADES);
         self.add_candle(t.timestamp, mc, sol);
         row
+    }
+
+    /// A trade row with its wallet's sniper and bundler flags as known now (a bundle is
+    /// found only once enough wallets bought in its slot, after the first rows were made).
+    fn flagged(&self, r: &TradeRow) -> TradeRow {
+        let mut r = r.clone();
+        if let Some(p) = self.wallets.get(&r.wallet).filter(|_| !r.wallet.is_empty()) {
+            r.sniper |= p.sniper;
+            r.bundler |= p.bundler;
+        }
+        r
     }
 
     fn add_candle(&mut self, ts: i64, mc: f64, vol: f64) {
@@ -450,6 +472,7 @@ impl Books {
             unit: supply.map_or(TOKEN_DECIMALS, |s| 10f64.powi(s.1 as i32)),
             price_sol: seed_trades.first().map_or(0.0, |t| t.price_sol),
             whales: seed_trades.iter().filter(|t| t.whale).take(MAX_WHALES).cloned().collect(),
+            labelled: VecDeque::new(),
             trades: seed_trades.into_iter().take(MAX_TRADES).collect(),
             candles: seed_candles.into_iter().collect(),
             wallets: HashMap::new(),
@@ -689,9 +712,9 @@ impl Books {
         Some(BookSnapshot {
             source: b.source.clone(),
             pool: b.pool.clone(),
-            trades: b.trades.iter().take(SNAPSHOT_TRADES).cloned().collect(),
+            trades: b.trades.iter().take(SNAPSHOT_TRADES).map(|r| b.flagged(r)).collect(),
             whales: b.whales.iter().cloned().collect(),
-            marked: b.trades.iter().skip(SNAPSHOT_TRADES).filter(|t| t.dev || t.sniper || t.bundler).take(MARKED_ROWS).cloned().collect(),
+            marked: b.labelled.iter().map(|r| b.flagged(r)).filter(|r| r.dev || r.sniper || r.bundler).collect(),
             candles: b.candles.iter().cloned().collect(),
             candle_secs: CANDLE_SECS,
             supply: b.supply,
@@ -865,6 +888,29 @@ mod tests {
         assert_eq!(w.snipers.iter().map(|p| p.wallet.as_str()).collect::<Vec<_>>(), ["SNIPE"]);
         // The trade list stays the live one.
         assert_eq!(books.snapshot("M").unwrap().trades.len(), 1);
+    }
+
+    #[test]
+    fn launch_trades_stay_for_the_filters() {
+        let mut books = Books::default();
+        books.add(&token());
+        books.apply("d", &trade("DEV", true, 1_000_000_000, 10_000_000_000, 100)).unwrap();
+        books.apply("s", &trade("SNIPE", true, 100_000_000, 1_000_000_000, 101)).unwrap();
+        for (i, w) in ["B1", "B2", "B3"].iter().enumerate() {
+            books.apply_in_slot(&format!("b{i}"), &trade(w, true, 100_000_000, 1_000_000_000, 110), Some(7)).unwrap();
+        }
+        // Far more later trades than the book keeps.
+        for i in 0..1_200 {
+            books.apply(&format!("t{i}"), &trade("LATE", i % 2 == 0, 10_000_000, 100_000_000, 500 + i)).unwrap();
+        }
+        let snap = books.snapshot("M").unwrap();
+        assert!(snap.trades.iter().all(|t| t.wallet == "LATE"), "the launch left the latest trades");
+        let sig = |s: &str| snap.marked.iter().find(|t| t.signature == s).cloned();
+        assert!(sig("d").is_some_and(|t| t.dev));
+        assert!(sig("s").is_some_and(|t| t.sniper));
+        // B1 bought before the bundle was known: its row is flagged now.
+        assert!(sig("b0").is_some_and(|t| t.bundler), "first bundle buyer flagged at snapshot");
+        assert!(sig("b2").is_some_and(|t| t.bundler));
     }
 
     #[test]

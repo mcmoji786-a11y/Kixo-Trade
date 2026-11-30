@@ -9,7 +9,7 @@ import { useEffect, useState } from "react";
 import { GATEWAY_HTTP, shortAddress, usd, type DexTrade, type TradeRow } from "@/lib/gateway";
 import type { BookState } from "./use-token-book";
 import { openWalletTracker } from "@/lib/tracker";
-import { useSmartWallets } from "@/lib/labels";
+import { useCoinLabels, useSmartWallets } from "@/lib/labels";
 
 type Row = { key: string; ts: number; wallet: string; buy: boolean; usd: number | null; mcUsd: number | null; dev: boolean; whale: boolean; sniper: boolean; bundler: boolean };
 type Who = "all" | "dev" | "smart" | "whale" | "sniper" | "bundler";
@@ -130,12 +130,22 @@ export function LiveTradesColumn({ mint, book, solUsd, supply, now }: { mint: st
   const smart = useSmartWallets();
   const market = useMarketTrades(mint);
   const devWallet = market?.dev?.wallet ?? null;
-  // The live tape, with the creator marked from market data when the book does not know it.
-  const all = rows(book, solUsd, supply).map((r) => (devWallet && r.wallet === devWallet ? { ...r, dev: true } : r));
+  const labels = useCoinLabels(mint);
+  // Rows are flagged from the creator (market data) and the coin's wallet labels too: a
+  // sniper's or bundler's later trades, and rows made before the wallet was known as one.
+  const markDev = (r: Row): Row => {
+    const l = r.wallet ? labels[r.wallet] : undefined;
+    return {
+      ...r,
+      dev: r.dev || (!!devWallet && r.wallet === devWallet) || !!l?.includes("dev"),
+      sniper: r.sniper || !!l?.includes("sniper"),
+      bundler: r.bundler || !!l?.includes("bundler"),
+    };
+  };
+  const all = rows(book, solUsd, supply).map(markDev);
   // A filter lists every matching trade Kixo holds, not just the recent tape: the book's
-  // whale list (however old) and its older dev, sniper and bundler trades. Whales and Dev
-  // also reach back over the whole market's last day.
-  const markDev = (r: Row) => (devWallet && r.wallet === devWallet ? { ...r, dev: true } : r);
+  // whale list (however old) and its launch, dev, sniper and bundler trades. Whales and
+  // Dev also reach back over the whole market's last day.
   const labelled = book.status === "live" ? [...book.whales, ...book.marked].map((t) => markDev(liveRow(t, solUsd))) : [];
   const fromWide = who === "whale" && market ? market.whales : who === "dev" && market ? market.dev_trades : [];
   const base = who === "all" ? all : mergeRows(all, labelled, fromWide.map((t) => fromMarket(t, supply, devWallet, solUsd)));
