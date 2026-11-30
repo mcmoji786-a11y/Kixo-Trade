@@ -67,6 +67,11 @@ Environment=KIXO_AI=/opt/kixo/models KIXO_AI_PORT=8090 KIXO_DATA=/opt/kixo/colle
 ExecStart=/opt/kixo/venv/bin/python -u ai/serve.py
 Restart=always
 RestartSec=5
+# Lower CPU and disk priority: its half-hourly sniper-test reload must not slow the
+# website and gateway on this 2-core server.
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
 NoNewPrivileges=true
 
 [Install]
