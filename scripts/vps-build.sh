@@ -27,7 +27,7 @@ NODE_OPTIONS=--max-old-space-size=2048 pnpm build 2>&1 | grep -E "Compiled|rror"
 test -f .next/BUILD_ID
 # The site runs as kixo and writes its image cache here; the next build (as this user) too.
 mkdir -p .next/cache
-chmod -R a+rwX .next/cache
+sudo chmod -R a+rwX .next/cache
 cd "$SRC"
 
 echo "== services"
