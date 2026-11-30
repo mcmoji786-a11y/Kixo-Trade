@@ -116,14 +116,20 @@ export function NextMinutes({ nm }: { nm: NextMinutesState }) {
 export type Lean = { word: string; dir: "up" | "down" | "flat" | "both" | "none"; detail: string };
 /** Checked against what coins really did (ai/check_next_minutes.py): when both chances are
  *  high the coin swings hard both ways, so that is said as one warning, not as up or down. */
+/** The way a person would say it. "Likely" only when it is more likely than not (50%+)
+ *  and clearly more than the other way; "Leans" when one way is clearly ahead; "Big moves
+ *  both ways" only when both are likely and close (71% up against 35% down leans up, it is
+ *  not "wild"); "Calm" when neither is likely. */
 export function lean(up: number | null | undefined, down: number | null | undefined, upSays: string, downSays: string, strong = 0.5, soft = 0.35, wild = 0.4): Lean {
   if (up == null || down == null) return { word: "—", dir: "none", detail: "" };
-  if (up >= wild && down >= wild) return { word: "Wild: big swings both ways", dir: "both", detail: `${pct(up)} up · ${pct(down)} down` };
-  if (down >= strong && down >= up) return { word: "Likely to fall", dir: "down", detail: `${pct(down)} chance ${downSays}` };
-  if (up >= strong && up > down) return { word: "Likely to rise", dir: "up", detail: `${pct(up)} chance ${upSays}` };
-  if (down >= soft && down > up) return { word: "Leans down", dir: "down", detail: `${pct(down)} chance ${downSays}` };
-  if (up >= soft && up > down) return { word: "Leans up", dir: "up", detail: `${pct(up)} chance ${upSays}` };
-  return { word: "Calm", dir: "flat", detail: `${pct(up)} up · ${pct(down)} down` };
+  const gap = up - down;
+  const likely = Math.max(strong, 0.5);
+  const both = `${pct(up)} up · ${pct(down)} down`;
+  if (up >= wild && down >= wild && Math.abs(gap) < 0.1) return { word: "Big moves both ways", dir: "both", detail: both };
+  if (down >= soft && -gap >= 0.1) return { word: down >= likely && -gap >= 0.2 ? "Likely to fall" : "Leans down", dir: "down", detail: up >= soft ? both : `${pct(down)} chance ${downSays}` };
+  if (up >= soft && gap >= 0.1) return { word: up >= likely && gap >= 0.2 ? "Likely to rise" : "Leans up", dir: "up", detail: down >= soft ? both : `${pct(up)} chance ${upSays}` };
+  if (up < soft && down < soft) return { word: "Calm", dir: "flat", detail: both };
+  return { word: "No clear direction", dir: "both", detail: both };
 }
 
 /** What is happening in the last 10 seconds of trades: a fast move, the creator selling, or

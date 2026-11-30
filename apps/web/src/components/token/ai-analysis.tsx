@@ -419,10 +419,16 @@ export function useMarketForecast(mint: string, enabled: boolean) {
  *  board), a small edge, so it is never called a buy. */
 const MARKET_BUY = { up10: 0.5, down10: 0.15 };
 const MARKET_AVOID_DOWN10 = 0.5;
+/** How far one way must be ahead of the other to call a direction. */
+const MARKET_GAP = 0.1;
 
+/** The next hour of an established coin, as a person would read it. A 10% move in an
+ *  hour is ordinary for a memecoin, so a likely 10% dip is "leans down", never "high risk";
+ *  when both a 10% rise and a 10% drop are likely, it simply swings. */
 function marketCall(c: MarketChances) {
   if (c.up10 >= MARKET_BUY.up10 && c.down10 <= MARKET_BUY.down10) return "lean" as const;
-  if (c.down10 >= MARKET_AVOID_DOWN10) return "avoid" as const;
+  if (c.down10 >= MARKET_AVOID_DOWN10 && c.down10 - c.up10 >= MARKET_GAP) return "avoid" as const;
+  if (c.up10 >= 0.5 && c.down10 >= 0.5) return "swings" as const;
   return "neutral" as const;
 }
 
@@ -447,13 +453,13 @@ function MarketForecast({ data, loading }: { data: MarketForecastData; loading: 
   const c = data.chances;
   const call = marketCall(c);
   const base = (k: string) => data.tested?.targets?.[k]?.base_rate ?? null;
-  const tone = call === "lean" ? "border-positive/40" : call === "avoid" ? "border-negative/40" : "border-border";
-  const line = call === "lean" ? "Leans up for the next hour (small edge)" : call === "avoid" ? "Likely to fall in the next hour" : "No clear direction for the next hour";
+  const tone = call === "lean" ? "border-positive/40" : call === "avoid" ? "border-warning/40" : "border-border";
+  const line = call === "lean" ? "Leans up for the next hour (small edge)" : call === "avoid" ? "Leans down for the next hour" : call === "swings" ? "Swings both ways this hour (normal)" : "No clear direction for the next hour";
   return (
     <div className={`mb-3 rounded-xl border-2 bg-bg/60 p-4 ${tone}`}>
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs text-muted">Kixo AI forecast · next hour</span>
-        <span className={`text-sm font-medium ${call === "lean" ? "text-positive" : call === "avoid" ? "text-negative" : "text-warning"}`}>{line}</span>
+        <span className={`text-sm font-medium ${call === "lean" ? "text-positive" : call === "avoid" ? "text-warning" : "text-text-2"}`}>{line}</span>
       </div>
       <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
         <Chance label="Goes up 10%+" value={c.up10} avg={base("up10")} bar="bg-positive" />
@@ -466,7 +472,7 @@ function MarketForecast({ data, loading }: { data: MarketForecastData; loading: 
         <span className="font-semibold text-negative">{howMany(c.down10)}</span> see it drop 10%+.
       </p>
       <p className="mt-1 text-[11px] text-muted">
-        From the coin&apos;s live market figures and its last 30 minutes, by a model tested on days it never saw. On those days its &quot;likely to fall&quot; calls lost 5.4% a trade on average; its &quot;leans up&quot; calls made only about +0.6%. A forecast, not a promise
+        From the coin&apos;s live market figures and its last 30 minutes, by a model tested on days it never saw. On those days, buying when it expected a fall lost 5.4% a trade on average, and its &quot;leans up&quot; calls made only about +0.6%. A 10% move in an hour is normal for a memecoin. A forecast, not a promise
       </p>
     </div>
   );
@@ -680,8 +686,31 @@ function planInner(tone: Tone, risk: AiRisk | null, safety: Safety | null | unde
   if (market && marketCall(market) === "lean" && !n?.devSoldAll && tone !== "bad") {
     return { ...good, title: "Leans up this hour", sub: `Kixo AI sees a ${pct(market.up10)} chance it rises 10%+ within the hour and ${pct(market.down10)} that it drops 10%+`, steps: ["Size: 2 to 3% of your balance", `Take profit at +10%${at(1.1)}`, `Stop loss -8%${at(0.92)}`] };
   }
+  // Real danger (the creator gone, red flags, a high crash chance) is handled below; a
+  // likely 10% dip of an established coin is ordinary, so it says wait, not "high risk".
+  const established = market && !n?.devSoldAll && red.length < 2 && v !== "danger";
+  if (established && marketCall(market) === "avoid") {
+    return {
+      tone: "warn" as Tone,
+      title: "Leans down this hour: wait",
+      sub: `Kixo AI sees a ${pct(market.down10)} chance it dips 10%+ and ${pct(market.up10)} that it rises 10%+ within the hour. Moves of 10% are normal for a coin like this; a better entry usually comes after the dip`,
+      stepsTitle: "What to do",
+      steps: ["Don't buy yet: wait until Next 10 minutes stops leaning down", `If you hold it: keep a stop loss at -10%${at(0.9)}`, "When you do buy: 1 to 2% of your balance"],
+      watch,
+    };
+  }
+  if (established && marketCall(market) === "swings") {
+    return {
+      tone: "muted" as Tone,
+      title: "Swings both ways this hour",
+      sub: `Both a 10% rise (${pct(market.up10)}) and a 10% drop (${pct(market.down10)}) are likely within the hour: normal for memecoins, no clear direction`,
+      stepsTitle: "Trade plan",
+      steps: ["Small size: 1 to 2% of your balance", `Take profit at +10%${at(1.1)}, stop loss -8%${at(0.92)}`, "Don't hold through a big drop"],
+      watch,
+    };
+  }
   if (market && marketCall(market) === "avoid") {
-    return scalp(`Kixo AI sees a ${pct(market.down10)} chance it drops 10%+ within the hour. Not one to hold`);
+    return scalp(`Kixo AI sees a ${pct(market.down10)} chance it drops 10%+ within the hour, with warning signs on this coin`);
   }
   // The Kixo Buy Score, tested on thousands of past coins (66+ made +5.6% a trade).
   if (buy != null && buy >= 80 && !n?.devSoldAll && v !== "danger") {
