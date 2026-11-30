@@ -35,6 +35,16 @@ server {
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header X-Forwarded-Proto https;
         proxy_read_timeout 120s;
+        # While the website restarts (a deploy, a few seconds), a short page that reloads
+        # by itself instead of Cloudflare's "Bad gateway".
+        proxy_intercept_errors on;
+        error_page 502 503 504 = @updating;
+    }
+    location @updating {
+        default_type text/html;
+        add_header Cache-Control "no-store" always;
+        add_header Retry-After "3" always;
+        return 503 '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="3"><title>Kixo is updating</title><style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0a;color:#e6e6e6;font:15px/1.5 system-ui,sans-serif}main{text-align:center;padding:24px}p{margin:6px 0;color:#9a9a9a}b{color:#10b981;font-weight:500}</style></head><body><main><b>Kixo</b><h1 style="font-size:18px;font-weight:500;margin:12px 0 4px">Updating, back in a few seconds</h1><p>This page reloads by itself</p></main></body></html>';
     }
 }
 
