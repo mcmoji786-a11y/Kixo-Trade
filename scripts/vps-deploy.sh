@@ -92,4 +92,10 @@ fi
 [ "$CODE" = 1 ] || exit 0
 echo "== code $(git rev-parse --short HEAD)"
 git archive --format=tar HEAD | $SSH 'rm -rf ~/kixo-src.new && mkdir -p ~/kixo-src.new && tar -xf - -C ~/kixo-src.new && rsync -a --delete --exclude target --exclude node_modules --exclude .next ~/kixo-src.new/ /opt/kixo/src/ && rm -rf ~/kixo-src.new'
-$SSH 'bash /opt/kixo/src/scripts/vps-build.sh'
+# The build runs on its own on the VPS (a dropped SSH connection must not stop it halfway);
+# this waits for it and shows its log.
+$SSH 'nohup bash /opt/kixo/src/scripts/vps-build.sh > ~/kixo-build.log 2>&1 < /dev/null & echo $! > ~/kixo-build.pid'
+echo "building on the VPS (log: ~/kixo-build.log)"
+until $SSH -o ConnectTimeout=20 'kill -0 $(cat ~/kixo-build.pid) 2>/dev/null' 2>/dev/null; [ $? -eq 1 ]; do sleep 20; done
+$SSH 'cat ~/kixo-build.log'
+$SSH 'grep -q "^gateway: 200" ~/kixo-build.log'

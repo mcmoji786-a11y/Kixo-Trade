@@ -19,8 +19,9 @@ install -m 755 target/release/monexa-gateway /opt/kixo/bin/monexa-gateway.new
 echo "== website"
 cd "$SRC/apps/web"
 pnpm install --frozen-lockfile --silent
+# The env file is readable by root and kixo only.
 set -a
-. /etc/kixo/web.env
+source <(sudo cat /etc/kixo/web.env)
 set +a
 NODE_OPTIONS=--max-old-space-size=2048 pnpm build 2>&1 | grep -E "Compiled|rror" | head -5
 test -f .next/BUILD_ID
