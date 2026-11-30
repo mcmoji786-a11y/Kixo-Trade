@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { GATEWAY_WS, type FeedEvent, type FeedToken, type MarketToken } from "@/lib/gateway";
+import { GATEWAY_HTTP, GATEWAY_WS, type FeedEvent, type FeedToken, type MarketToken } from "@/lib/gateway";
 
 export type RadarToken = FeedToken & { arrived?: boolean };
 export type FeedStatus = "connecting" | "live" | "reconnecting";
@@ -119,17 +119,46 @@ export function reportPage(path: string) {
   if (ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "page", path }));
 }
 
+/** The snapshot comes over HTTP (compressed on the way, several times smaller than on the
+ *  socket) while the socket carries only updates; updates that arrive first wait for it.
+ *  If the HTTP snapshot fails, the socket brings it as before. */
+let snapshotOverHttp = true;
+
 function connect() {
-  const socket = new WebSocket(`${GATEWAY_WS}/ws/new-tokens`);
+  const http = snapshotOverHttp;
+  const socket = new WebSocket(`${GATEWAY_WS}/ws/new-tokens${http ? "?skip=snapshot" : ""}`);
   ws = socket;
+  let waiting: FeedEvent[] | null = http ? [] : null;
+  if (http) {
+    fetch(`${GATEWAY_HTTP}/feed/snapshot`, { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<FeedEvent>) : Promise.reject(new Error(String(r.status)))))
+      .then((snap) => {
+        if (ws !== socket) return;
+        state = { ...state, updatedAt: Date.now() };
+        apply(snap);
+        const queued = waiting ?? [];
+        waiting = null;
+        queued.forEach(apply);
+      })
+      .catch(() => {
+        // Fall back to the socket's own snapshot.
+        snapshotOverHttp = false;
+        if (ws === socket) socket.close();
+      });
+  }
   socket.onopen = () => {
     delay = 1000;
     set({ status: "live" });
     if (lastPath) socket.send(JSON.stringify({ type: "page", path: lastPath }));
   };
   socket.onmessage = (e) => {
+    const msg = JSON.parse(e.data) as FeedEvent;
+    if (waiting) {
+      waiting.push(msg);
+      return;
+    }
     state = { ...state, updatedAt: Date.now() };
-    apply(JSON.parse(e.data));
+    apply(msg);
   };
   socket.onclose = () => {
     // A socket we already replaced or closed on purpose must not touch the current one.

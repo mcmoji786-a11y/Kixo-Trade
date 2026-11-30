@@ -629,6 +629,7 @@ async fn main() -> Result<()> {
         .route("/stats", get(stats_handler))
         .route("/metrics/public", get(metrics_handler))
         .route("/ws/new-tokens", get(ws_new_tokens))
+        .route("/feed/snapshot", get(feed_snapshot_http))
         .route("/search", get(search_handler))
         .route("/token/{mint}", get(token_handler))
         .route("/token/{mint}/wallets", get(wallets_handler))
@@ -1038,8 +1039,39 @@ fn spawn_metadata(state: Arc<AppState>, token: NewToken) {
     });
 }
 
+#[derive(serde::Deserialize)]
+struct FeedQuery {
+    /// "snapshot": the page loads the snapshot over HTTP (GET /feed/snapshot, compressed by
+    /// Cloudflare, several times smaller) and the socket only carries the updates.
+    skip: Option<String>,
+}
+
+/// The board as the radar feed starts: every live coin (newest first) with its creator's
+/// record, the market board, the chart series and smart-money counts.
+fn feed_snapshot(state: &AppState) -> String {
+    let board = state.board.lock().expect("board lock");
+    // Creator records grow while a coin is live: report them as of now.
+    let creators = state.creators.lock().expect("creators lock");
+    let mut tokens: Vec<FeedToken> = board
+        .tokens
+        .values()
+        .map(|t| FeedToken { dev_report: Some(creators.report(&t.token.creator, &t.token.mint)), ..t.clone() })
+        .collect();
+    tokens.sort_by(|a, b| b.token.timestamp.cmp(&a.token.timestamp));
+    json!({ "type": "snapshot", "sol_usd": board.sol_usd, "tokens": tokens, "markets": board.markets.all(), "sparks": board.spark_series(), "smart": board.smart }).to_string()
+}
+
+/// `GET /feed/snapshot`: the radar feed's snapshot over plain HTTP, so it travels compressed.
+async fn feed_snapshot_http(State(state): State<Arc<AppState>>) -> Response {
+    axum::response::IntoResponse::into_response((
+        [(axum::http::header::CONTENT_TYPE, "application/json"), (axum::http::header::CACHE_CONTROL, "no-store")],
+        feed_snapshot(&state),
+    ))
+}
+
 async fn ws_new_tokens(
     ws: WebSocketUpgrade,
+    Query(q): Query<FeedQuery>,
     State(state): State<Arc<AppState>>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     headers: axum::http::HeaderMap,
@@ -1051,31 +1083,22 @@ async fn ws_new_tokens(
         .and_then(|v| v.split(',').next())
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(addr.ip());
+    let snapshot = q.skip.as_deref() != Some("snapshot");
     ws.on_upgrade(move |socket| async move {
         let live = presence::LiveGuard::new(Some(ip));
-        stream_tokens(socket, state, live.0).await
+        stream_tokens(socket, state, live.0, snapshot).await
     })
 }
 
 /// Send the board snapshot (newest first), then every feed event as it happens.
-async fn stream_tokens(mut socket: WebSocket, state: Arc<AppState>, session: usize) {
+async fn stream_tokens(mut socket: WebSocket, state: Arc<AppState>, session: usize, snapshot: bool) {
     // Subscribe before taking the snapshot so no event falls in the gap.
     let mut rx = state.feed.subscribe();
-    let msg = {
-        let board = state.board.lock().expect("board lock");
-        // Creator records grow while a coin is live: report them as of now.
-        let creators = state.creators.lock().expect("creators lock");
-        let mut tokens: Vec<FeedToken> = board
-            .tokens
-            .values()
-            .map(|t| FeedToken { dev_report: Some(creators.report(&t.token.creator, &t.token.mint)), ..t.clone() })
-            .collect();
-        tokens.sort_by(|a, b| b.token.timestamp.cmp(&a.token.timestamp));
-        json!({ "type": "snapshot", "sol_usd": board.sol_usd, "tokens": tokens, "markets": board.markets.all(), "sparks": board.spark_series(), "smart": board.smart })
-            .to_string()
-    };
-    if socket.send(Message::Text(msg.into())).await.is_err() {
-        return;
+    if snapshot {
+        let msg = feed_snapshot(&state);
+        if socket.send(Message::Text(msg.into())).await.is_err() {
+            return;
+        }
     }
 
     loop {
