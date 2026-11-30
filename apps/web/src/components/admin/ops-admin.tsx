@@ -42,8 +42,8 @@ function ExportButton({ kind, label }: { kind: "users" | "trades" | "transfers";
 
 /* ---------------- Users ---------------- */
 
-type UserRow = { id: string; email: string | null; provider: string | null; created_at: string; last_sign_in_at: string | null; wallet: string | null; two_fa: boolean; paused: string | null };
-type UsersReply = { total: number; matches: number; with_wallet: number; users: UserRow[] };
+type UserRow = { id: string; email: string | null; provider: string | null; created_at: string; last_sign_in_at: string | null; wallet: string | null; two_fa: boolean; paused: string | null; waitlist?: number | null };
+export type UsersReply = { total: number; matches: number; with_wallet: number; waitlist?: number; new_today?: number; users: UserRow[] };
 
 export function UsersAdmin() {
   const [q, setQ] = useState("");
@@ -52,15 +52,16 @@ export function UsersAdmin() {
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [onlyWaitlist, setOnlyWaitlist] = useState(false);
   useEffect(() => {
     let alive = true;
-    adminFetch<UsersReply>(`/admin/users?q=${encodeURIComponent(query)}&limit=200`)
+    adminFetch<UsersReply>(`/admin/users?q=${encodeURIComponent(query)}&limit=200${onlyWaitlist ? "&only=waitlist" : ""}`)
       .then((d) => alive && (setData(d), setError(null)))
       .catch((e) => alive && setError(message(e)));
     return () => {
       alive = false;
     };
-  }, [query, tick]);
+  }, [query, tick, onlyWaitlist]);
 
   return (
     <div className="flex flex-col gap-4">
@@ -75,11 +76,28 @@ export function UsersAdmin() {
           <Search size={14} strokeWidth={1.5} className="text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Email, Kixo wallet or user id" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted" />
         </form>
-        <ExportButton kind="users" label="Export users" />
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            aria-pressed={onlyWaitlist}
+            onClick={() => setOnlyWaitlist((v) => !v)}
+            className={`h-9 rounded-lg border px-3 text-sm transition-colors ${onlyWaitlist ? "border-emerald/40 bg-surface-3 text-text" : "border-border text-text-2 hover:text-text"}`}
+          >
+            Waitlist only
+          </button>
+          <ExportButton kind="users" label="Export users" />
+        </div>
       </div>
       {data && (
         <p className="text-xs text-text-2">
-          <span className="font-mono tabular-nums text-text">{data.total}</span> accounts · <span className="font-mono tabular-nums text-text">{data.with_wallet}</span> with a Kixo wallet
+          <span className="font-mono tabular-nums text-text">{data.total}</span> accounts
+          {data.waitlist != null && (
+            <>
+              {" "}
+              · <span className="font-mono tabular-nums text-text">{data.waitlist}</span> joined through the waitlist (they sign in with the same account at launch)
+            </>
+          )}{" "}
+          · <span className="font-mono tabular-nums text-text">{data.with_wallet}</span> with a Kixo wallet
           {query && (
             <>
               {" "}
@@ -113,7 +131,10 @@ export function UsersAdmin() {
             ) : (
               data.users.map((u) => (
                 <tr key={u.id} onClick={() => setOpen(u.id)} className="cursor-pointer border-t border-border hover:bg-surface-2">
-                  <td className="px-4 py-2">{u.email ?? <span className="text-muted">no email</span>}</td>
+                  <td className="px-4 py-2">
+                    {u.email ?? <span className="text-muted">no email</span>}
+                    {u.waitlist != null && <span className="ml-2 rounded border border-emerald/30 px-1.5 py-px font-mono text-[10px] text-emerald">Waitlist #{u.waitlist}</span>}
+                  </td>
                   <td className="px-4 py-2 capitalize text-text-2">{u.provider ?? "—"}</td>
                   <td className="px-4 py-2 font-mono text-xs tabular-nums text-text-2">{date(u.created_at)}</td>
                   <td className="px-4 py-2 font-mono text-xs tabular-nums text-text-2">{date(u.last_sign_in_at)}</td>

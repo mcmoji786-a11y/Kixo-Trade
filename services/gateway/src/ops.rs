@@ -129,12 +129,19 @@ pub(crate) async fn all_users(c: &OpsCtx) -> Result<Vec<Value>, ApiErr> {
     }
     let wallets = c.acct.rest(reqwest::Method::GET, "kixo_wallets?select=user_id,pubkey,two_fa,created_at&limit=20000", None).await.unwrap_or(Value::Null);
     let by_user: HashMap<String, Value> = wallets.as_array().into_iter().flatten().filter_map(|w| Some((w["user_id"].as_str()?.to_string(), w.clone()))).collect();
+    // Waitlist sign-ups are the same accounts (they sign in with them at launch): their
+    // place on the list marks them.
+    let waitlist = c.acct.rest(reqwest::Method::GET, "waitlist_members?select=user_id,number,joined_at&limit=50000", None).await.unwrap_or(Value::Null);
+    let on_list: HashMap<String, Value> = waitlist.as_array().into_iter().flatten().filter_map(|w| Some((w["user_id"].as_str()?.to_string(), w.clone()))).collect();
     let users: Vec<Value> = raw
         .iter()
         .map(|u| {
             let id = u["id"].as_str().unwrap_or("").to_string();
             let w = by_user.get(&id);
+            let l = on_list.get(&id);
             json!({
+                "waitlist": l.map(|l| l["number"].clone()),
+                "waitlist_joined_at": l.map(|l| l["joined_at"].clone()),
                 "id": id,
                 "email": u["email"],
                 "provider": u["app_metadata"]["provider"],
@@ -154,6 +161,8 @@ pub(crate) async fn all_users(c: &OpsCtx) -> Result<Vec<Value>, ApiErr> {
 pub struct UsersQuery {
     q: Option<String>,
     limit: Option<usize>,
+    /// "waitlist": only accounts that joined through the waitlist.
+    only: Option<String>,
 }
 
 /// `GET /admin/users?q=`: accounts matching an email, wallet or id; newest first.
@@ -164,6 +173,7 @@ pub async fn users(State(c): State<OpsCtx>, headers: HeaderMap, Query(q): Query<
     let mut rows: Vec<Value> = all
         .iter()
         .filter(|u| needle.is_empty() || [&u["email"], &u["wallet"], &u["id"]].iter().any(|v| v.as_str().is_some_and(|s| s.to_lowercase().contains(&needle))))
+        .filter(|u| q.only.as_deref() != Some("waitlist") || !u["waitlist"].is_null())
         .cloned()
         .collect();
     rows.sort_by(|a, b| b["created_at"].as_str().cmp(&a["created_at"].as_str()));
@@ -174,7 +184,29 @@ pub async fn users(State(c): State<OpsCtx>, headers: HeaderMap, Query(q): Query<
         r["paused"] = json!(paused(&id));
     }
     let with_wallet = all.iter().filter(|u| !u["wallet"].is_null()).count();
-    Ok(Json(json!({ "total": all.len(), "matches": total, "with_wallet": with_wallet, "users": rows })))
+    let on_waitlist = all.iter().filter(|u| !u["waitlist"].is_null()).count();
+    // New today (UTC): created_at starts with today's date.
+    let today = {
+        let days = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400) as i64;
+        civil_date(days)
+    };
+    let new_today = all.iter().filter(|u| u["created_at"].as_str().is_some_and(|c| c.starts_with(&today))).count();
+    Ok(Json(json!({ "total": all.len(), "matches": total, "with_wallet": with_wallet, "waitlist": on_waitlist, "new_today": new_today, "users": rows })))
+}
+
+/// "YYYY-MM-DD" for a count of days since 1970 (UTC), without a date library.
+fn civil_date(days: i64) -> String {
+    // Howard Hinnant's days-to-civil algorithm.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// `GET /admin/users/{id}`: one account with its wallet balance, trades, transfers and
@@ -342,6 +374,16 @@ pub async fn export(State(c): State<OpsCtx>, headers: HeaderMap, Path(kind): Pat
     };
     crate::platform::audit(None, "export", json!({ "kind": kind }));
     Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8"), (header::CONTENT_DISPOSITION, "attachment")], body))
+}
+
+#[cfg(test)]
+mod date_tests {
+    #[test]
+    fn civil_dates() {
+        assert_eq!(super::civil_date(0), "1970-01-01");
+        assert_eq!(super::civil_date(20_787), "2026-11-30");
+        assert_eq!(super::civil_date(19_782), "2024-02-29");
+    }
 }
 
 #[cfg(test)]

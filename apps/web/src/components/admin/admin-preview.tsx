@@ -3,12 +3,12 @@
 import { KixoMark } from "@/components/brand";
 import { useEffect, useState } from "react";
 import { HeartPulse } from "lucide-react";
-import { SystemAdmin } from "./system-admin";
-import { HeliusUsage } from "./helius-usage";
+import { SystemAdmin } from "./system-admin";
+import { HeliusUsage } from "./helius-usage";
 import { AdminIps } from "./admin-ips";
 import { Activity, CalendarRange, LifeBuoy, UserRound, ClipboardList, FileClock, Gauge, Coins, KeyRound, Lock, Megaphone, Rocket, Settings2, ShieldCheck, SlidersHorizontal, ToggleRight, Users } from "lucide-react";
 import { adminFetch, OwnerNeeded } from "@/lib/admin";
-import { EarningsAdmin, UsersAdmin } from "./ops-admin";
+import { EarningsAdmin, UsersAdmin, type UsersReply } from "./ops-admin";
 import { MarketingAdmin } from "./marketing-admin";
 import { AdminGate, AdminSignOut, ApiKeys, AuditLog, OwnerUnlock, PlatformSettings } from "./platform-admin";
 import { ALL_ON, FEATURE_LIST, type Features } from "@/lib/features";
@@ -228,6 +228,18 @@ function Overview({ live, go }: { live: RewardsConfig; go: (v: View) => void }) 
   const days30 = (p?.days ?? []).slice(-30);
   const date = new Date().toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   const avgSession = p && p.sessions.length ? p.sessions.reduce((t, x) => t + x.secs, 0) / p.sessions.length : null;
+  // Accounts (waitlist sign-ups included: the same accounts sign in at launch).
+  const [users, setUsers] = useState<UsersReply | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => adminFetch<UsersReply>("/admin/users?limit=1").then((u) => alive && setUsers(u)).catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
 
   return (
     <>
@@ -240,6 +252,14 @@ function Overview({ live, go }: { live: RewardsConfig; go: (v: View) => void }) 
           <span className={`h-1.5 w-1.5 rounded-full ${m ? "live-ring bg-emerald" : "bg-negative"}`} />
           {m ? "Live data, every 5 s" : "Gateway offline"}
         </span>
+      </div>
+
+      {/* Accounts */}
+      <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Kpi label="Total users" value={users?.total} sub="Every Kixo account" accent />
+        <Kpi label="From the waitlist" value={users?.waitlist} sub="Sign in at launch with the same account" />
+        <Kpi label="New today" value={users?.new_today} sub="Accounts since midnight UTC" />
+        <Kpi label="With a Kixo wallet" value={users?.with_wallet} sub="Ready to trade" />
       </div>
 
       {/* Key numbers */}
