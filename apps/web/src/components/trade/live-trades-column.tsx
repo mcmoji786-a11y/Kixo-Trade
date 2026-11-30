@@ -4,6 +4,7 @@
    picks who to show (dev, smart money, whales, early buyers, bundlers). While this column
    is on screen the panel below leaves out its own Trades and Whales tabs, so nothing is
    shown twice. */
+import { RowsSkeleton } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { GATEWAY_HTTP, shortAddress, usd, type DexTrade, type TradeRow } from "@/lib/gateway";
 import type { BookState } from "./use-token-book";
@@ -171,9 +172,16 @@ export function LiveTradesColumn({ mint, book, solUsd, supply, now }: { mint: st
         <span className="w-8 text-right">Age</span>
       </div>
       <ol className="min-h-0 flex-1 overflow-y-auto">
-        {list.length === 0 && (
-          <li className="px-3 py-6 text-center text-xs text-muted">{book.status === "loading" ? "Loading trades" : who === "all" ? "No trades yet" : "No trades from these wallets yet"}</li>
-        )}
+        {list.length === 0 &&
+          (book.status === "loading" || (book.status === "untracked" && !book.empty) ? (
+            <li>
+              <RowsSkeleton rows={14} />
+            </li>
+          ) : (
+            <li className="px-3 py-6 text-center text-xs text-muted">
+              {book.status === "untracked" && book.empty ? "No recent trades found for this coin" : who === "all" ? "No trades yet" : "No trades from these wallets yet"}
+            </li>
+          ))}
         {list.map((r) => (
           <li key={r.key} className="row-in grid h-6 grid-cols-[1fr_1fr_1fr_auto] items-center gap-2 px-3 font-mono text-[11px] tabular-nums hover:bg-surface-2">
             <span className={r.buy ? "text-positive" : "text-negative"}>{r.usd == null ? "—" : usd(r.usd)}</span>

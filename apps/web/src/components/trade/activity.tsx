@@ -1,5 +1,6 @@
 "use client";
 
+import { RowsSkeleton } from "@/components/ui/skeleton";
 import { WalletLink } from "@/components/tracker/wallet-tracker";
 import { useMemo, useState } from "react";
 import { useFeatures } from "@/lib/features";
@@ -125,7 +126,7 @@ export function Activity({
       {filterable && book.status !== "loading" && <WhoFilter who={who} setWho={setWho} labels={labels} smart={smart} />}
 
       {book.status === "loading" ? (
-        <Empty>Loading</Empty>
+        <RowsSkeleton rows={8} cols={6} height="h-8" />
       ) : book.status === "dex" && tab === "holders" && wallets?.holders.length ? (
         <div className="relative h-[520px] lg:h-auto lg:min-h-[420px] lg:flex-1">
           <div className="absolute inset-0 overflow-y-auto">
@@ -138,7 +139,11 @@ export function Activity({
           for now
         </Empty>
       ) : book.status === "untracked" ? (
-        <Empty>Loading trades from this coin&apos;s pool</Empty>
+        book.empty ? (
+          <Empty>No trades or holders found for this coin yet. They show here as soon as it trades</Empty>
+        ) : (
+          <RowsSkeleton rows={8} cols={6} height="h-8" label="Finding this coin's trading pool" />
+        )
       ) : (
         <div className="relative h-[520px] lg:h-auto lg:min-h-[420px] lg:flex-1">
         <div className="absolute inset-0 overflow-y-auto">

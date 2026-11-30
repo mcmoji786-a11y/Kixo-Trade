@@ -1,5 +1,6 @@
 "use client";
 
+import { ChartSkeleton } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight,
@@ -516,7 +517,11 @@ export function PriceChart({
         <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-3">
           <span className="mr-2 font-mono text-muted">
             {book.status === "untracked"
-              ? `Live since opened · ${samples}s`
+              ? samples > 0
+                ? `Live since opened · ${samples}s`
+                : book.empty
+                  ? "No trading pool found"
+                  : "Finding its pool"
               : book.status === "loading"
                 ? "Loading"
                 : book.status === "dex"
@@ -593,9 +598,17 @@ export function PriceChart({
               </span>
             </div>
           )}
-          {data.length === 0 && book.status !== "loading" && (
-            <p className="absolute inset-0 z-10 flex items-center justify-center text-sm text-muted">Waiting for the first trade</p>
-          )}
+          {data.length === 0 &&
+            (book.status === "loading" || (book.status === "untracked" && !book.empty) ? (
+              <ChartSkeleton label={book.status === "loading" ? "Loading chart" : "Finding this coin's trading pool"} />
+            ) : book.status === "untracked" && book.empty ? (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 px-6 text-center">
+                <p className="text-sm text-text-2">No trades to chart</p>
+                <p className="max-w-sm text-xs text-muted">Kixo found no trading pool for this coin, or it has not traded recently. The chart starts by itself when it does</p>
+              </div>
+            ) : (
+              <p className="absolute inset-0 z-10 flex items-center justify-center text-sm text-muted">Waiting for the first trade</p>
+            ))}
           <div ref={box} className="relative h-full w-full" />
           {tradersOn && <TraderPins chart={chartObj} data={data} tf={tf} pins={pins} />}
         </div>

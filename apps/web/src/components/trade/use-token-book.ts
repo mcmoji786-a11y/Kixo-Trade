@@ -5,7 +5,9 @@ import { GATEWAY_HTTP, GATEWAY_WS, type BookSnapshot, type Candle, type DexHisto
 
 export type BookState =
   | { status: "loading" }
-  | { status: "untracked" }
+  /** Not on our decoder. `empty`: no pool or trades found for it either (checked again
+   *  every 10 s), so the page says so instead of loading forever. */
+  | { status: "untracked"; empty?: boolean }
   /** Not a pump.fun launch we decode: history from its main Solana DEX pool. */
   | { status: "dex"; history: DexHistory }
   | { status: "live"; source: string; pool: string | null; trades: TradeRow[]; whales: TradeRow[]; marked: TradeRow[]; candles: Candle[]; candleSecs: number; supply: number };
@@ -63,6 +65,8 @@ export function useTokenBook(mint: string): BookState {
           // `null`: no pool known yet (or the indexer is busy); try again next round.
           const history = res.ok ? ((await res.json()) as DexHistory | null) : null;
           if (closed) return;
+          // A clear "none" (not a busy provider): tell the page there is nothing to load.
+          if (res.ok && !history && !found) set((b) => (b.status === "untracked" && !b.empty ? { status: "untracked", empty: true } : b));
           if (!history) {
             if (!found && onMissing) {
               clearInterval(dexTimer);

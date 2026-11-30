@@ -402,3 +402,25 @@ body {
 .nav-scroll:hover {
   scrollbar-color: var(--mx-surface-3) transparent;
 }
+
+/* Loading placeholders: the shape of what is coming, with a slow tone sweep inside one
+   neutral (no colour), so a loading page reads as calm rather than broken. */
+@keyframes skel {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+.skel {
+  background: linear-gradient(90deg, var(--mx-surface-2) 0%, var(--mx-surface-3) 50%, var(--mx-surface-2) 100%);
+  background-size: 200% 100%;
+  animation: skel 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+    background: var(--mx-surface-2);
+  }
+}
