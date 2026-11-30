@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Kixo public demo on the VPS: nginx on 127.0.0.1:3190 serves demo.kixo.trade from the
-# founder's PC (an SSH tunnel brings the site to :3102 and the gateway to :3108), and sends
-# kixo.trade/demo there. The Cloudflare Tunnel routes demo.kixo.trade and kixo.trade/demo to
+# services on this VPS (vps-build.sh: the website on :3103, the gateway on :8080), and sends
+# kixo.trade/demo there. (Until 2026-11-30 an SSH tunnel brought them from the PC.) The Cloudflare Tunnel routes demo.kixo.trade and kixo.trade/demo to
 # nginx; everything else stays as it was (the waitlist on :3100).
 set -euo pipefail
 
@@ -15,7 +15,7 @@ server {
 
     # The gateway (API and live sockets), without the /gw prefix.
     location /gw/ {
-        proxy_pass http://127.0.0.1:3108/;
+        proxy_pass http://127.0.0.1:8080/;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
@@ -25,7 +25,7 @@ server {
         proxy_buffering off;
     }
     location / {
-        proxy_pass http://127.0.0.1:3102;
+        proxy_pass http://127.0.0.1:3103;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header Upgrade $http_upgrade;

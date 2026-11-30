@@ -6,6 +6,7 @@
 #   bash scripts/vps-deploy.sh --env      # also rewrite /etc/kixo/*.env from the PC's .env files
 #   bash scripts/vps-deploy.sh --data     # also send data/ (first time only: the server keeps its own)
 #   bash scripts/vps-deploy.sh --models   # also send the AI models (after training on the PC)
+#   bash scripts/vps-deploy.sh --models --no-code   # only the models (the nightly training)
 #
 # Only committed code is sent (git archive HEAD). Secrets travel over SSH into root-owned
 # files readable by the kixo user only; nothing is printed. Real money stays off on the
@@ -19,12 +20,13 @@ cd "$ROOT"
 MODELS_DIR=${KIXO_MODELS:-/e/KixoAI/models}
 PY=${PYTHON:-python}
 
-ENV=0 DATA=0 MODELS=0
+ENV=0 DATA=0 MODELS=0 CODE=1
 for a in "$@"; do
   case "$a" in
     --env) ENV=1 ;;
     --data) DATA=1 ;;
     --models) MODELS=1 ;;
+    --no-code) CODE=0 ;;
     *) echo "unknown option $a" && exit 1 ;;
   esac
 done
@@ -87,6 +89,7 @@ if [ "$MODELS" = 1 ]; then
   tar -C "$MODELS_DIR" -czf - --exclude='*_2026*' --exclude='backup*' . | $SSH 'sudo tar -xzf - -C /opt/kixo/models && sudo chown -R kixo:kixo /opt/kixo/models'
 fi
 
+[ "$CODE" = 1 ] || exit 0
 echo "== code $(git rev-parse --short HEAD)"
 git archive --format=tar HEAD | $SSH 'rm -rf /opt/kixo/src.new && mkdir -p /opt/kixo/src.new && tar -xf - -C /opt/kixo/src.new && rsync -a --delete --exclude target --exclude node_modules --exclude .next /opt/kixo/src.new/ /opt/kixo/src/ && rm -rf /opt/kixo/src.new'
 $SSH 'bash /opt/kixo/src/scripts/vps-build.sh'

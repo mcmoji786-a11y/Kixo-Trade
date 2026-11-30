@@ -50,3 +50,10 @@ if ($LASTEXITCODE -ne 0) { Write-Log "strategy lab failed: see ai-lab.log"; exit
 $lab = (Get-Content "$Logs\ai-lab.log" | Select-String -Pattern "current Auto trade" | Select-Object -First 1 | ForEach-Object { $_.Line.Trim() })
 Write-Log "lab: $lab"
 Write-Log "done; the AI service switches to the new models within a minute"
+
+# The server (demo.kixo.trade) gets the new models too; its AI service reloads them by itself.
+$Bash = "C:\Program Files\Git\bin\bash.exe"
+if (Test-Path $Bash) {
+    & $Bash -lc "cd '/e/Moxnexa Trade' && bash scripts/vps-deploy.sh --models --no-code" *> "$Logs\vps-models.log"
+    if ($LASTEXITCODE -eq 0) { Write-Log "models sent to the server" } else { Write-Log "sending models to the server failed: see vps-models.log" }
+}
