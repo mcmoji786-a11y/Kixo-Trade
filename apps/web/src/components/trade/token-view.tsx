@@ -1,5 +1,6 @@
 "use client";
-
+
+import { ChartSkeleton, RowsSkeleton } from "@/components/ui/skeleton";
 import { AgentDock } from "@/components/agent/agent-dock";
 import { LiveTradesColumn } from "./live-trades-column";
 import { CoinProfile } from "./coin-profile";
@@ -441,6 +442,7 @@ function Cell({ k, v, title }: { k: string; v: React.ReactNode; title?: string }
 }
 
 function Missing({ mint, loading }: { mint: string; loading: boolean }) {
+  if (loading) return <PageSkeleton />;
   return (
     <section className="mx-auto mt-16 max-w-md rounded-xl border border-border bg-surface p-6 text-center">
       <h1 className="text-base font-medium text-text">{loading ? "Loading token" : "Not a tracked Solana memecoin"}</h1>
@@ -457,6 +459,52 @@ function Missing({ mint, loading }: { mint: string; loading: boolean }) {
   );
 }
 
+
+/** The trade page's outline while its token loads: header, figures strip, chart, trade
+ *  tape and ticket, so the page appears at once and fills in where it will be. */
+function PageSkeleton() {
+  return (
+    <div role="status" aria-label="Loading token" className="flex min-h-[calc(100dvh-3rem)] flex-col">
+      <div className="flex h-14 items-center gap-3 border-b border-border px-4">
+        <span className="skel size-9 rounded-lg" />
+        <span className="flex flex-col gap-1.5">
+          <span className="skel h-3.5 w-40 rounded" />
+          <span className="skel h-2.5 w-24 rounded" />
+        </span>
+        <span className="skel ml-4 h-5 w-24 rounded" />
+        <span className="ml-auto hidden gap-2 sm:flex">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className="skel h-8 w-9 rounded-lg" />
+          ))}
+          <span className="skel h-8 w-28 rounded-lg" />
+        </span>
+      </div>
+      <div className="flex h-9 items-center gap-6 overflow-hidden border-b border-border px-4">
+        {[14, 16, 20, 18, 22, 20, 16, 18].map((w, i) => (
+          <span key={i} className="skel h-2.5 shrink-0 rounded" style={{ width: `${w * 4}px` }} />
+        ))}
+      </div>
+      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[1fr_300px_340px]">
+        <div className="relative min-h-[420px] border-b border-border lg:border-r lg:border-b-0">
+          <ChartSkeleton label="Loading token" />
+        </div>
+        <div className="hidden border-r border-border pt-2 lg:block">
+          <RowsSkeleton rows={18} />
+        </div>
+        <div className="hidden flex-col gap-3 p-4 lg:flex">
+          <span className="skel h-9 rounded-lg" />
+          <span className="skel h-9 rounded-lg" />
+          <div className="grid grid-cols-4 gap-2">
+            {[0, 1, 2, 3].map((i) => (
+              <span key={i} className="skel h-9 rounded-lg" />
+            ))}
+          </div>
+          <span className="skel h-10 rounded-lg" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function Change({ v }: { v: number | null }) {
   return <span className={v == null ? "text-muted" : v > 0 ? "text-positive" : v < 0 ? "text-negative" : "text-text"}>{pct(v)}</span>;
