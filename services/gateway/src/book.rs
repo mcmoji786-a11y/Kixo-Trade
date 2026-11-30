@@ -608,8 +608,17 @@ impl Books {
             p.dev = true;
             p.sniper = false;
         }
-        for t in b.trades.iter_mut().chain(b.whales.iter_mut()).filter(|t| t.wallet == creator) {
+        for t in b.trades.iter_mut().chain(b.whales.iter_mut()).chain(b.labelled.iter_mut()).filter(|t| t.wallet == creator) {
             t.dev = true;
+        }
+        // The creator's trades already in the tape are kept for the Dev filters too.
+        let known: std::collections::HashSet<String> = b.labelled.iter().map(|t| t.signature.clone()).collect();
+        let mut devs: Vec<TradeRow> = b.trades.iter().filter(|t| t.dev && !known.contains(&t.signature)).cloned().collect();
+        if !devs.is_empty() {
+            devs.extend(b.labelled.drain(..));
+            devs.sort_by(|a, b| b.ts.cmp(&a.ts));
+            devs.truncate(MARKED_ROWS);
+            b.labelled = devs.into();
         }
     }
 
@@ -875,12 +884,27 @@ mod tests {
     }
 
     #[test]
+    fn creator_learned_later_keeps_the_dev_trades() {
+        let mut books = Books::default();
+        books.add_pool("M", "pool", "pumpswap", None, Vec::new(), Vec::new());
+        books.apply("d1", &trade("DEV", false, 2_000_000_000, 10_000_000_000, 5_000)).unwrap();
+        books.apply("x1", &trade("OTHER", true, 100_000_000, 1_000_000_000, 5_001)).unwrap();
+        assert!(books.snapshot("M").unwrap().marked.is_empty(), "creator unknown: nothing marked");
+        books.set_creator("M", "DEV");
+        let snap = books.snapshot("M").unwrap();
+        assert!(snap.marked.iter().any(|t| t.signature == "d1" && t.dev));
+        assert!(snap.trades.iter().any(|t| t.signature == "d1" && t.dev));
+        assert!(!snap.marked.iter().any(|t| t.signature == "x1"));
+    }
+
+    #[test]
     fn launch_read_later_finds_dev_and_snipers() {
         let mut books = Books::default();
         books.add_pool("M", "pool", "pumpswap", None, Vec::new(), Vec::new());
         books.apply("live", &trade("LATE", true, 1_000_000_000, 10_000_000_000, 5_000)).unwrap();
         assert!(books.needs_launch("M"));
         books.set_creator("M", "DEV");
+        assert!(books.snapshot("M").unwrap().marked.iter().all(|t| t.wallet != "DEV" || t.dev), "dev rows in the filters list are the dev's");
         books.add_launch("M", 100, vec![("d".into(), trade("DEV", true, 1_000_000_000, 10_000_000_000, 100), Some(7)), ("s".into(), trade("SNIPE", true, 100_000_000, 1_000_000_000, 101), Some(8))]);
         assert!(!books.needs_launch("M"));
         let w = books.wallets("M", None).unwrap();

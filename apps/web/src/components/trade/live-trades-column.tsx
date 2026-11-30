@@ -72,7 +72,7 @@ function rows(book: BookState, solUsd: number | null, supply: number | null): Ro
   return [];
 }
 
-type MarketTrades = {
+export type MarketTrades = {
   dev: { wallet: string; pct: number | null; coins: number | null; graduated: number | null } | null;
   whale_usd: number;
   whales: DexTrade[];
@@ -82,7 +82,7 @@ type MarketTrades = {
 
 /** The coin's whale and creator trades from the whole market (gateway market-trades),
  *  refreshed every two minutes: the live book only has what Kixo saw since it started watching. */
-function useMarketTrades(mint: string) {
+export function useMarketTrades(mint: string) {
   const [state, setState] = useState<{ mint: string; v: MarketTrades }>({ mint, v: null });
   useEffect(() => {
     let alive = true;

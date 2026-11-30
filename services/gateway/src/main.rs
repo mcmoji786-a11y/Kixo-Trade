@@ -2358,6 +2358,11 @@ async fn market_trades_handler(State(state): State<Arc<AppState>>, Path(mint): P
     let recent = Some(dex::recent_cached(&state.dex, &mint));
     let token = token.flatten();
     let dev = creator.or_else(|| token.as_ref().and_then(|t| t.dev.clone()));
+    // A book that did not see the launch (a pool coin, or one opened later) learns its
+    // creator here, so the dev's trades and position are marked on every coin.
+    if let Some(d) = &dev {
+        state.books.lock().expect("books lock").set_creator(&mint, d);
+    }
     let mut dev_trades: Vec<dex::DexTrade> = Vec::new();
     if let Some(d) = &dev {
         for t in recent.iter().flatten().chain(big.as_ref().map(|(_, b)| b.iter()).into_iter().flatten()) {

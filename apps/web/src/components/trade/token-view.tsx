@@ -354,7 +354,7 @@ function Header({
           <KolBadge mint={r.mint} size="md" />
           <CoinCallsBadge mint={r.mint} />
           <span className="mx-1 h-4 w-px bg-border" />
-          <BigMovesButton book={book} solUsd={solUsd} now={now} />
+          <BigMovesButton mint={r.mint} book={book} solUsd={solUsd} supply={r.mcUsd && r.priceUsd ? r.mcUsd / r.priceUsd : null} now={now} />
           <PriceAlertButton mint={r.mint} symbol={r.symbol} mcUsd={r.mcUsd} />
           <CallButton mint={r.mint} symbol={r.symbol} mcUsd={r.mcUsd} />
           <NoteButton kind="coin" target={r.mint} label={r.symbol} />
