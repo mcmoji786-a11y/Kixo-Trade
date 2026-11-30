@@ -25,9 +25,10 @@ source <(sudo cat /etc/kixo/web.env)
 set +a
 NODE_OPTIONS=--max-old-space-size=2048 pnpm build 2>&1 | grep -E "Compiled|rror" | head -5
 test -f .next/BUILD_ID
-# The site runs as kixo and writes its image cache here; the next build (as this user) too.
-mkdir -p .next/cache
-sudo chmod -R a+rwX .next/cache
+# The site runs as kixo and writes its image cache and refreshed pages (route-cache) here;
+# the next build (as this user) too.
+mkdir -p .next/cache .next/server/route-cache
+sudo chmod -R a+rwX .next/cache .next/server
 cd "$SRC"
 
 echo "== services"
