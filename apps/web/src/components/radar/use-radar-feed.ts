@@ -124,10 +124,41 @@ export function reportPage(path: string) {
  *  If the HTTP snapshot fails, the socket brings it as before. */
 let snapshotOverHttp = true;
 
+/** A socket that has not opened by then is dropped and tried again: one stuck while
+ *  connecting (a network change, a laptop waking up) kept the page on "Reconnecting", and
+ *  browsers connect one socket per site at a time, so it held up the other tabs too. */
+const OPEN_WITHIN_MS = 8_000;
+/** The feed sends updates every second or so: an open socket silent this long is dead. */
+const SILENT_MS = 30_000;
+let watchdog: ReturnType<typeof setInterval> | undefined;
+
+/** Starts again at once (no back-off): the tab came back into view or the network returned. */
+function reconnectNow() {
+  if (listeners.size === 0) return;
+  if (ws?.readyState === WebSocket.OPEN && Date.now() - state.updatedAt < SILENT_MS) return;
+  clearTimeout(retry);
+  delay = 1000;
+  const old = ws;
+  ws = null;
+  old?.close();
+  connect();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("online", reconnectNow);
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && reconnectNow());
+}
+
 function connect() {
   const http = snapshotOverHttp;
   const socket = new WebSocket(`${GATEWAY_WS}/ws/new-tokens${http ? "?skip=snapshot" : ""}`);
   ws = socket;
+  const openTimer = setTimeout(() => {
+    if (ws === socket && socket.readyState !== WebSocket.OPEN) socket.close();
+  }, OPEN_WITHIN_MS);
+  clearInterval(watchdog);
+  watchdog = setInterval(() => {
+    if (ws === socket && socket.readyState === WebSocket.OPEN && Date.now() - state.updatedAt > SILENT_MS) socket.close();
+  }, 10_000);
   let waiting: FeedEvent[] | null = http ? [] : null;
   if (http) {
     fetch(`${GATEWAY_HTTP}/feed/snapshot`, { cache: "no-store" })
@@ -147,7 +178,9 @@ function connect() {
       });
   }
   socket.onopen = () => {
+    clearTimeout(openTimer);
     delay = 1000;
+    state = { ...state, updatedAt: Date.now() };
     set({ status: "live" });
     if (lastPath) socket.send(JSON.stringify({ type: "page", path: lastPath }));
   };
@@ -161,13 +194,14 @@ function connect() {
     apply(msg);
   };
   socket.onclose = () => {
+    clearTimeout(openTimer);
     // A socket we already replaced or closed on purpose must not touch the current one.
     if (ws !== socket) return;
     ws = null;
     if (listeners.size === 0) return;
     set({ status: "reconnecting" });
     retry = setTimeout(connect, delay);
-    delay = Math.min(delay * 2, 15000);
+    delay = Math.min(delay * 2, 8000);
   };
 }
 
@@ -187,6 +221,7 @@ function subscribe(listener: () => void) {
     closeTimer = setTimeout(() => {
       if (listeners.size > 0) return;
       clearTimeout(retry);
+      clearInterval(watchdog);
       const socket = ws;
       ws = null;
       state = INITIAL;

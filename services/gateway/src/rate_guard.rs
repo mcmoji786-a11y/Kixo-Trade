@@ -27,7 +27,9 @@ use std::{
 const GENERAL_PER_MIN: usize = 240;
 const HEAVY_PER_MIN: usize = 60;
 /// Live sockets opened a minute (each stays open and is fed every trade).
-const SOCKETS_PER_MIN: usize = 30;
+// Mobile networks put many people behind one address (carrier NAT), and each Kixo tab
+// opens a few live sockets: 30 a minute held real visitors on "Reconnecting".
+const SOCKETS_PER_MIN: usize = 120;
 const WINDOW: Duration = Duration::from_secs(60);
 
 /// Calls that reach Solana RPC, an outside indexer or fetch from other sites.
