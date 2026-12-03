@@ -15,7 +15,7 @@ if ($ip -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { Write-Host "Could not read this P
 $remote = @'
 T=$(sudo -n grep '^ADMIN_TOKEN=' /etc/kixo/gateway.env | cut -d= -f2-)
 IP=__IP__
-if curl -s -H "x-admin-token: $T" http://127.0.0.1:8080/admin/ips | grep -q "\"$IP\""; then echo "already allowed"; else curl -s -o /dev/null -w "%{http_code} added" -H "x-admin-token: $T" -H "content-type: application/json" -d "{\"ip\":\"$IP\",\"label\":\"Founder PC (auto)\"}" http://127.0.0.1:8080/admin/ips; fi
+if curl -s -H "x-admin-token: $T" -H "x-forwarded-for: $IP" http://127.0.0.1:8080/admin/ips | grep -q '"listed":true'; then echo "already allowed"; else curl -s -o /dev/null -w "%{http_code} added" -H "x-admin-token: $T" -H "content-type: application/json" -d "{\"ip\":\"$IP\",\"label\":\"Founder PC (auto)\"}" http://127.0.0.1:8080/admin/ips; fi
 '@
 # Sent as base64: Windows PowerShell mangles quotes in arguments and piped text.
 $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($remote.Replace("__IP__", $ip) -replace "`r", "")))

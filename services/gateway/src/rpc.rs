@@ -107,7 +107,11 @@ async fn call(http: &reqwest::Client, url: &str, body: &Value) -> Option<Value> 
         .await
         .ok()?;
     if !res.status().is_success() {
-        tracing::warn!(status = %res.status(), "rpc error status");
+        // Which call failed, so a run of 429s or 400s can be traced to its caller.
+        let first = body.as_array().and_then(|a| a.first()).unwrap_or(body);
+        let method = first["method"].as_str().unwrap_or("?");
+        let batch = body.as_array().map_or(1, Vec::len);
+        tracing::warn!(status = %res.status(), method, batch, "rpc error status");
         return None;
     }
     res.json().await.ok()

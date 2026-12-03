@@ -5,7 +5,7 @@ import { Loader2, Plus, Trash2 } from "lucide-react";
 import { adminFetch } from "@/lib/admin";
 
 type Added = { ip: string; label: string; added: number };
-type Reply = { you: string; server: string[]; added: Added[]; max: number };
+type Reply = { you: string; listed?: boolean; server: string[]; added: Added[]; max: number };
 
 const isLoopback = (ip: string) => ip.startsWith("127.") || ip === "::1";
 const date = (t: number) => new Date(t * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
@@ -55,7 +55,7 @@ export function AdminIps() {
       </section>
     );
 
-  const listed = data.server.includes(data.you) || data.added.some((a) => a.ip === data.you);
+  const listed = data.listed ?? (data.server.includes(data.you) || data.added.some((a) => a.ip === data.you));
   const server = data.server.filter((s) => !isLoopback(s));
 
   return (

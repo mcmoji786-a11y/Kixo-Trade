@@ -63,18 +63,64 @@ fn added() -> &'static Mutex<Vec<AddedIp>> {
     A.get_or_init(|| Mutex::new(std::fs::read(IPS_FILE).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()))
 }
 
-/// The server's own list (ADMIN_ALLOWED_IPS), which the admin cannot change.
-fn server_ips() -> Vec<IpAddr> {
-    std::env::var("ADMIN_ALLOWED_IPS").map(|v| v.split(',').filter_map(|s| s.trim().parse().ok()).collect()).unwrap_or_default()
+/// One entry of the allow list: an address, or a block of them such as "59.103.44.0/24"
+/// (home internet hands out a new address in the same block every day or two).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Net {
+    base: IpAddr,
+    prefix: u8,
+}
+
+impl Net {
+    fn parse(s: &str) -> Option<Net> {
+        let s = s.trim();
+        let (addr, prefix) = match s.split_once('/') {
+            Some((a, p)) => (a.parse::<IpAddr>().ok()?, Some(p.trim().parse::<u8>().ok()?)),
+            None => (s.parse::<IpAddr>().ok()?, None),
+        };
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix = prefix.unwrap_or(max);
+        (prefix <= max).then_some(Net { base: addr, prefix })
+    }
+
+    fn single(ip: IpAddr) -> Net {
+        Net { base: ip, prefix: if ip.is_ipv4() { 32 } else { 128 } }
+    }
+
+    fn contains(&self, ip: &IpAddr) -> bool {
+        match (self.base, ip) {
+            (IpAddr::V4(b), IpAddr::V4(i)) => {
+                let m = if self.prefix == 0 { 0 } else { u32::MAX << (32 - self.prefix) };
+                (u32::from(b) & m) == (u32::from(*i) & m)
+            }
+            (IpAddr::V6(b), IpAddr::V6(i)) => {
+                let m = if self.prefix == 0 { 0 } else { u128::MAX << (128 - self.prefix) };
+                (u128::from(b) & m) == (u128::from(*i) & m)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::fmt::Display for Net {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let max = if self.base.is_ipv4() { 32 } else { 128 };
+        if self.prefix == max { write!(f, "{}", self.base) } else { write!(f, "{}/{}", self.base, self.prefix) }
+    }
+}
+
+/// The server's own list (ADMIN_ALLOWED_IPS: addresses or blocks), which the admin cannot change.
+fn server_ips() -> Vec<Net> {
+    std::env::var("ADMIN_ALLOWED_IPS").map(|v| v.split(',').filter_map(Net::parse).collect()).unwrap_or_default()
 }
 
 /// The server's list and the admin's, or None when both are empty (any address).
-fn merged(mut server: Vec<IpAddr>, added: &[AddedIp]) -> Option<Vec<IpAddr>> {
-    server.extend(added.iter().map(|a| a.ip));
+fn merged(mut server: Vec<Net>, added: &[AddedIp]) -> Option<Vec<Net>> {
+    server.extend(added.iter().map(|a| Net::single(a.ip)));
     (!server.is_empty()).then_some(server)
 }
 
-fn allowed_ips() -> Option<Vec<IpAddr>> {
+fn allowed_ips() -> Option<Vec<Net>> {
     merged(server_ips(), &added().lock().expect("admin ips lock"))
 }
 
@@ -99,7 +145,9 @@ fn save_added(list: &[AddedIp]) {
 
 fn ips_reply(you: IpAddr) -> Value {
     let added = added().lock().expect("admin ips lock").clone();
-    json!({ "you": you, "server": server_ips(), "added": added, "max": MAX_ADDED })
+    let server: Vec<String> = server_ips().iter().map(|n| n.to_string()).collect();
+    let listed = allowed_ips().is_some_and(|l| l.iter().any(|n| n.contains(&you)));
+    json!({ "you": you, "listed": listed, "server": server, "added": added, "max": MAX_ADDED })
 }
 
 /// `GET /admin/ips`: the addresses that reach the admin, and the one asking.
@@ -130,7 +178,7 @@ pub async fn add_ip(ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: HeaderM
     let label: String = b.label.trim().chars().filter(|c| !c.is_control()).take(40).collect();
     {
         let mut list = added().lock().expect("admin ips lock");
-        if server_ips().contains(&ip) || list.iter().any(|a| a.ip == ip) {
+        if server_ips().iter().any(|n| n.contains(&ip)) || list.iter().any(|a| a.ip == ip) {
             return Err((StatusCode::CONFLICT, "Already on the list".into()));
         }
         if list.len() >= MAX_ADDED {
@@ -151,7 +199,7 @@ pub async fn remove_ip(ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: Head
     }
     let you = visitor_from(addr, &headers);
     let ip: IpAddr = ip.trim().parse().map_err(|_| (StatusCode::BAD_REQUEST, "Not an IP address".to_string()))?;
-    if ip == you && !server_ips().contains(&you) {
+    if ip == you && !server_ips().iter().any(|n| n.contains(&you)) {
         return Err((StatusCode::BAD_REQUEST, "This is the address you are using now: removing it would lock you out".into()));
     }
     {
@@ -171,12 +219,12 @@ pub async fn remove_ip(ConnectInfo(addr): ConnectInfo<SocketAddr>, headers: Head
 /// at all: only an address named in ADMIN_ALLOWED_IPS, never a loopback one. Without the
 /// list the admin stays closed to the internet (rate_guard.rs answers 404).
 pub fn public_allowed(ip: IpAddr) -> bool {
-    !ip.is_loopback() && allowed_ips().is_some_and(|list| list.contains(&ip))
+    !ip.is_loopback() && allowed_ips().is_some_and(|list| list.iter().any(|n| !n.base.is_loopback() && n.contains(&ip)))
 }
 
 /// Whether this address may reach the admin now: allowed, and not locked out.
 fn blocked(ip: IpAddr) -> Option<StatusCode> {
-    if allowed_ips().is_some_and(|list| !list.contains(&ip)) {
+    if allowed_ips().is_some_and(|list| !list.iter().any(|n| n.contains(&ip))) {
         return Some(StatusCode::NOT_FOUND);
     }
     let mut g = guard().lock().expect("admin guard lock");
@@ -245,10 +293,23 @@ mod tests {
     fn added_addresses_join_the_list() {
         let ip: IpAddr = "198.51.100.23".parse().unwrap();
         let server: IpAddr = "203.0.113.7".parse().unwrap();
-        let list = merged(vec![server], &[AddedIp { ip, label: "office".into(), added: 0 }]).unwrap();
-        assert!(list.contains(&ip) && list.contains(&server));
+        let list = merged(vec![Net::single(server)], &[AddedIp { ip, label: "office".into(), added: 0 }]).unwrap();
+        assert!(list.iter().any(|n| n.contains(&ip)) && list.iter().any(|n| n.contains(&server)));
         assert_eq!(merged(Vec::new(), &[]), None, "no list: any address, as before");
-        assert_eq!(merged(Vec::new(), &[AddedIp { ip, label: String::new(), added: 0 }]), Some(vec![ip]));
+        assert_eq!(merged(Vec::new(), &[AddedIp { ip, label: String::new(), added: 0 }]), Some(vec![Net::single(ip)]));
+    }
+
+    #[test]
+    fn blocks_of_addresses() {
+        let block = Net::parse("59.103.44.0/24").unwrap();
+        assert!(block.contains(&"59.103.44.215".parse().unwrap()));
+        assert!(block.contains(&"59.103.44.1".parse().unwrap()));
+        assert!(!block.contains(&"59.103.45.1".parse().unwrap()));
+        assert_eq!(block.to_string(), "59.103.44.0/24");
+        let one = Net::parse(" 203.0.113.7 ").unwrap();
+        assert!(one.contains(&"203.0.113.7".parse().unwrap()) && !one.contains(&"203.0.113.8".parse().unwrap()));
+        assert_eq!(one.to_string(), "203.0.113.7");
+        assert!(Net::parse("1.2.3.4/33").is_none() && Net::parse("nonsense").is_none());
     }
 
     #[test]
