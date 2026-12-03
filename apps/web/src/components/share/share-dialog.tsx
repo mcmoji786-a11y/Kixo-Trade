@@ -92,7 +92,7 @@ export function ShareDialog({
     let alive = true;
     let frame = 0;
     let v: HTMLVideoElement | null = null;
-    Promise.all([document.fonts.ready, bg.kind === "image" ? loadImage(bg.src) : Promise.resolve(null), loadImage("/brand/kixo-mark.png"), extraRef.current?.() ?? Promise.resolve(null)]).then(([, img, mark, more]) => {
+    Promise.all([document.fonts.ready, bg.kind === "image" ? loadImage(bg.src) : Promise.resolve(null), loadImage("/brand/kixo-wordmark-on-dark.png"), extraRef.current?.() ?? Promise.resolve(null)]).then(([, img, mark, more]) => {
       const c = canvas.current;
       if (!alive || !c) return;
       c.width = W;

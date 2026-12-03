@@ -58,7 +58,7 @@ export function LoginPanel({ next: nextProp, inPopup = false, onDone }: { next?:
     <div className="w-full max-w-[400px]">
       {!inPopup && (
         <Link href="/" className="mb-8 flex items-center gap-2 text-sm text-text-2 hover:text-text">
-          <KixoLogo size={28} text="text-lg" />
+          <KixoLogo size={30} />
         </Link>
       )}
 

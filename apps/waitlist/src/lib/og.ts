@@ -26,6 +26,7 @@ export async function interFonts(): Promise<Font[]> {
 }
 
 export async function logo(): Promise<string> {
-  if (!mark) mark = `data:image/png;base64,${(await readFile(path.join(process.cwd(), "public", "kixo-mark.png"))).toString("base64")}`;
+  // The kixo wordmark (105 x 41), never typed in a font.
+  if (!mark) mark = `data:image/svg+xml;base64,${(await readFile(path.join(process.cwd(), "public", "kixo-wordmark-on-dark.svg"))).toString("base64")}`;
   return mark;
 }

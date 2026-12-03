@@ -1,6 +1,6 @@
 "use client";
 
-import { KixoMark } from "@/components/brand";
+import { KixoLogo } from "@/components/brand";
 import { useEffect, useState } from "react";
 import { HeartPulse } from "lucide-react";
 import { SystemAdmin } from "./system-admin";
@@ -77,8 +77,8 @@ function AdminApp() {
     <div className="flex min-h-screen bg-bg text-text">
       <aside className="flex w-60 shrink-0 flex-col border-r border-border bg-surface">
         <div className="flex h-14 items-center gap-2 border-b border-border px-5">
-          <KixoMark size={22} />
-          <span className="font-medium">Kixo Admin</span>
+          <KixoLogo size={28} />
+          <span className="text-sm text-text-2">Admin</span>
         </div>
         <nav className="flex flex-col gap-1 p-3">
           {NAV.map((n) => (

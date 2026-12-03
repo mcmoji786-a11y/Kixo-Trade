@@ -53,7 +53,7 @@ export function friendEmail(site: string, friend: string, s: FriendData): { subj
 
   <tr><td style="padding:0 4px 22px;background:${BG}">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
-      <td style="background:${BG};font-family:${FONT};font-size:22px;font-weight:700;color:${TEXT}"><img src="${site}/kixo-mark.png" width="28" height="28" alt="" style="vertical-align:middle;margin-right:8px;border:0">Kixo</td>
+      <td style="background:${BG};font-family:${FONT};font-size:22px;font-weight:700;color:${TEXT}"><img src="${site}/kixo-wordmark-on-dark.png" width="77" height="30" alt="Kixo" style="display:block;border:0"></td>
       <td align="right" style="background:${BG};font-family:${MONO};font-size:12px;color:${EMERALD}">&#9679; New referral</td>
     </tr></table>
   </td></tr>

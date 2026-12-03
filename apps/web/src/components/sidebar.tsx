@@ -1,6 +1,6 @@
 "use client";
 
-import { KixoMark } from "@/components/brand";
+import { KixoLogo, KixoMark } from "@/components/brand";
 import { useUnreadDm } from "@/lib/messages";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -84,9 +84,16 @@ export function NavList({ onNavigate, rail = false }: { onNavigate?: () => void;
 export function Logo({ compact = false, fade = false }: { compact?: boolean; fade?: boolean }) {
   return (
     <Link href="/discover" aria-label="Kixo home" className="flex min-h-9 min-w-9 items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-emerald">
-      <KixoMark size={28} />
-      {!compact && (
-        <span className={`text-xl font-semibold tracking-tight whitespace-nowrap text-text ${fade ? "opacity-0 transition-opacity duration-150 group-hover/side:opacity-100 group-has-[:focus-visible]/side:opacity-100" : ""}`}>Kixo</span>
+      {compact ? (
+        <KixoMark size={28} />
+      ) : fade ? (
+        // The rail shows the icon; when it opens, the wordmark takes its place.
+        <span className="grid items-center [&>*]:col-start-1 [&>*]:row-start-1">
+          <KixoMark size={28} className="transition-opacity duration-150 group-hover/side:opacity-0 group-has-[:focus-visible]/side:opacity-0" />
+          <KixoLogo size={28} className="opacity-0 transition-opacity duration-150 group-hover/side:opacity-100 group-has-[:focus-visible]/side:opacity-100" />
+        </span>
+      ) : (
+        <KixoLogo size={28} />
       )}
     </Link>
   );

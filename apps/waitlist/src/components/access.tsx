@@ -618,8 +618,7 @@ export function Pass({ s }: { s: Status | null }) {
     <figure className={`pass ${s ? "claimed" : ""}`} aria-label={s ? `Your pass: number ${s.position}` : "Early-access pass, unclaimed"}>
       <div className="pass-top">
         <span className="pass-brand">
-          <img src="/kixo-mark.png" alt="" width={22} height={22} />
-          Kixo
+          <img src="/kixo-wordmark-on-dark.svg" alt="Kixo" width={72} height={28} />
         </span>
         <span className="pass-kind">Early access</span>
       </div>

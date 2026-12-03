@@ -30,8 +30,7 @@ export default function Page() {
       <Reveal />
       <header className="nav">
         <a href="#top" className="brand">
-          <Image src="/kixo-mark.png" alt="" width={28} height={28} priority />
-          Kixo
+          <Image src="/kixo-wordmark-on-dark.svg" alt="Kixo" width={77} height={30} priority />
         </a>
         <nav className="nav-links" aria-label="Sections">
           <a href="#inside">Inside</a>

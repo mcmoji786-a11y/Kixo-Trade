@@ -280,7 +280,7 @@ export function SiteFooter() {
     <footer className="border-t border-border">
       <div className="mx-auto max-w-300 px-4 py-12 md:px-8">
         <div className="flex flex-col gap-8 md:flex-row md:justify-between">
-          <KixoLogo size={24} />
+          <KixoLogo size={28} />
           <nav className="flex flex-wrap gap-x-8 gap-y-3 text-sm text-text-2" aria-label="Footer">
             <Link href="/discover" className="hover:text-text">Discover</Link>
             <Link href="/radar" className="hover:text-text">Sol Radar</Link>

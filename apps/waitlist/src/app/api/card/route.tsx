@@ -35,8 +35,7 @@ async function draw(req: Request) {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 18 }}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={icon} width={64} height={64} alt="" />
-            <span style={{ fontSize: 46, fontWeight: 700, letterSpacing: -1 }}>Kixo</span>
+            <img src={icon} width={164} height={64} alt="Kixo" />
           </div>
           <span style={{ fontSize: 22, color: "#04130c", background: green, padding: "8px 18px", borderRadius: 999, fontWeight: 700, letterSpacing: 2 }}>EARLY ACCESS</span>
         </div>

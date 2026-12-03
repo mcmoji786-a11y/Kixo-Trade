@@ -106,13 +106,11 @@ export function paintFrame(g: CanvasRenderingContext2D, bg: HTMLImageElement | n
   }
   g.shadowColor = "rgba(0,0,0,0.45)";
   g.shadowBlur = 14;
-  if (mark) g.drawImage(mark, 56, 40, 76, 76);
-  g.fillStyle = C.text;
-  g.font = `600 56px ${f.sans}`;
-  g.fillText("Kixo", 146, 98);
+  // The kixo wordmark (public/brand), never typed in a font.
+  if (mark) g.drawImage(mark, 60, 44, 164, 64);
   g.fillStyle = C.text2;
   g.font = `400 20px ${f.sans}`;
-  g.fillText("Solana memecoin terminal", 148, 126);
+  g.fillText("Solana memecoin terminal", 62, 138);
 
   g.font = `500 22px ${f.sans}`;
   const lw = g.measureText(label.text).width + 36;

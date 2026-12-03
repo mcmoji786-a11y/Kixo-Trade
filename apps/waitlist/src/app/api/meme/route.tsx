@@ -94,8 +94,7 @@ async function draw(req: Request) {
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: TOP, padding: "0 48px", borderBottom: `3px solid ${GREEN}` }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={icon} width={50} height={50} alt="" />
-              <span style={{ fontSize: 44, fontWeight: 800 }}>Kixo</span>
+              <img src={icon} width={128} height={50} alt="Kixo" />
             </div>
             {name && <span style={{ fontSize: 40, fontWeight: 800, color: GREEN }}>{name}</span>}
           </div>
@@ -144,8 +143,7 @@ async function draw(req: Request) {
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={icon} width={54} height={54} alt="" />
-              <span style={{ fontSize: 46, fontWeight: 800 }}>Kixo</span>
+              <img src={icon} width={138} height={54} alt="Kixo" />
               {name && <span style={{ fontSize: 34, color: GREEN, fontWeight: 700, marginLeft: 12 }}>{name}</span>}
             </div>
             <span style={{ fontSize: 30, color: "#22d3ee", fontWeight: 700 }}>{link}</span>

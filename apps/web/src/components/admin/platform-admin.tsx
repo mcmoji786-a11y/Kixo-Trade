@@ -1,6 +1,6 @@
 "use client";
 
-import { KixoMark } from "@/components/brand";
+import { KixoLogo } from "@/components/brand";
 import { useEffect, useState } from "react";
 import { Check, KeyRound, Loader2, LogOut, ShieldCheck } from "lucide-react";
 import { GATEWAY_HTTP } from "@/lib/gateway";
@@ -39,8 +39,8 @@ export function AdminGate({ children }: { children: React.ReactNode }) {
         }}
       >
         <p className="flex items-center gap-2 font-medium">
-          <KixoMark size={24} />
-          Kixo Admin
+          <KixoLogo size={28} />
+          <span className="text-text-2">Admin</span>
         </p>
         <label htmlFor="admin-key" className="mt-6 block text-xs text-text-2">Admin key</label>
         <input id="admin-key" type="password" autoComplete="off" value={value} onChange={(e) => setValue(e.target.value)} className={`${input} mt-2 font-mono`} />

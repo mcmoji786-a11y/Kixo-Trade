@@ -13,6 +13,7 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#08090a",
     categories: ["finance", "productivity"],
     icons: [
+      { src: "/brand/kixo-app-icon.svg", sizes: "any", type: "image/svg+xml" },
       { src: "/brand/kixo-mark-128.png", sizes: "128x128", type: "image/png" },
       { src: "/brand/kixo-mark.png", sizes: "512x512", type: "image/png", purpose: "any" },
     ],

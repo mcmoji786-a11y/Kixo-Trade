@@ -9,6 +9,9 @@ export default function manifest(): MetadataRoute.Manifest {
     display: "standalone",
     background_color: "#050506",
     theme_color: "#050506",
-    icons: [{ src: "/kixo-mark.png", sizes: "512x512", type: "image/png" }],
+    icons: [
+      { src: "/kixo-app-icon.svg", sizes: "any", type: "image/svg+xml" },
+      { src: "/kixo-mark.png", sizes: "512x512", type: "image/png" },
+    ],
   };
 }
