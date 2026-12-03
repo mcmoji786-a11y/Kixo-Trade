@@ -7,6 +7,8 @@
 #   bash scripts/vps-deploy.sh --data     # also send data/ (first time only: the server keeps its own)
 #   bash scripts/vps-deploy.sh --models   # also send the AI models (after training on the PC)
 #   bash scripts/vps-deploy.sh --models --no-code   # only the models (the nightly training)
+#   bash scripts/vps-deploy.sh --vendor   # also send TradingView's Advanced Charts (licensed,
+#                                         # never in git): once, and after a new library version
 #
 # Only committed code is sent (git archive HEAD). Secrets travel over SSH into root-owned
 # files readable by the kixo user only; nothing is printed. Real money stays off on the
@@ -18,14 +20,16 @@ SSH="ssh -o BatchMode=yes -p $PORT $SERVER"
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 MODELS_DIR=${KIXO_MODELS:-/e/KixoAI/models}
+VENDOR_TV=${KIXO_TV_LIBRARY:-/e/KixoData/vendor/charting_library/charting_library}
 PY=${PYTHON:-python}
 
-ENV=0 DATA=0 MODELS=0 CODE=1
+ENV=0 DATA=0 MODELS=0 VENDOR=0 CODE=1
 for a in "$@"; do
   case "$a" in
     --env) ENV=1 ;;
     --data) DATA=1 ;;
     --models) MODELS=1 ;;
+    --vendor) VENDOR=1 ;;
     --no-code) CODE=0 ;;
     *) echo "unknown option $a" && exit 1 ;;
   esac
@@ -87,6 +91,12 @@ fi
 if [ "$MODELS" = 1 ]; then
   echo "== AI models"
   tar -C "$MODELS_DIR" -czf - --exclude='*_2026*' --exclude='backup*' . | $SSH 'sudo tar -xzf - -C /opt/kixo/models && sudo chown -R kixo:kixo /opt/kixo/models'
+fi
+
+if [ "$VENDOR" = 1 ]; then
+  echo "== TradingView library"
+  [ -f "$VENDOR_TV/charting_library.standalone.js" ] || { echo "no library at $VENDOR_TV"; exit 1; }
+  tar -C "$VENDOR_TV" -czf - . | $SSH 'sudo rm -rf /opt/kixo/vendor/charting_library.new && sudo mkdir -p /opt/kixo/vendor/charting_library.new && sudo tar -xzf - -C /opt/kixo/vendor/charting_library.new && sudo rm -rf /opt/kixo/vendor/charting_library && sudo mv /opt/kixo/vendor/charting_library.new /opt/kixo/vendor/charting_library && sudo chmod -R a+rX /opt/kixo/vendor'
 fi
 
 [ "$CODE" = 1 ] || exit 0

@@ -16,3 +16,7 @@ tests/security/last-report.json
 
 # The public demo build (scripts/kixo-demo.ps1)
 .next-demo/
+
+# TradingView Advanced Charts: licensed to Kixo only, never redistributed (this repo is
+# public). Kept in E:/KixoData/vendor and sent to the server by vps-deploy.sh --vendor.
+apps/web/public/charting_library/

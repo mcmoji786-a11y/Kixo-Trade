@@ -22,7 +22,7 @@ import { AiButton } from "@/components/token/ai-analysis";
 import { PriceAlertButton } from "@/components/token/price-alerts";
 import { CallButton, CoinCallsBadge } from "@/components/callouts/coin-calls";
 import { inputFromRow } from "@/lib/ai";
-import { PriceChart } from "./price-chart";
+import { TradeChart } from "./tv-chart";
 import { Splitter, useStoredSize } from "./splitter";
 import { useTokenBook, type BookState } from "./use-token-book";
 import { launchSignals, rowSignals, safetyScore, type Safety } from "@/lib/safety";
@@ -92,7 +92,7 @@ export function TokenView() {
         <div className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-[520px] md:h-(--chart-h)" style={{ "--chart-h": `${chartH}px` } as React.CSSProperties}>
             <section data-tour="trade-chart" className="h-full min-w-0 flex-1">
-              <PriceChart
+              <TradeChart
                 symbol={row.symbol}
                 mint={mint}
                 book={book}

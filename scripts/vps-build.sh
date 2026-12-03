@@ -19,6 +19,12 @@ install -m 755 target/release/monexa-gateway /opt/kixo/bin/monexa-gateway.new
 echo "== website"
 cd "$SRC/apps/web"
 pnpm install --frozen-lockfile --silent
+# TradingView's Advanced Charts: licensed to Kixo, never in git, kept on the server
+# (vps-deploy.sh --vendor) and served by the website from public/charting_library.
+if [ -d /opt/kixo/vendor/charting_library ]; then
+  rm -rf public/charting_library
+  cp -r /opt/kixo/vendor/charting_library public/charting_library
+fi
 # Files the running site wrote (as kixo) under .next would stop the build from replacing them.
 [ -d .next ] && sudo chown -R "$(id -un)" .next
 # The env file is readable by root and kixo only.

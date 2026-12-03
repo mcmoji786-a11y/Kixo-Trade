@@ -13,7 +13,7 @@ import { OwnerUnlock } from "./platform-admin";
 type State = "on" | "maintenance" | "off";
 
 const GROUPS: { name: string; keys: string[] }[] = [
-  { name: "Markets", keys: ["discover", "radar", "trade_page", "chart_marks", "onchain_top", "news", "x_tracker", "kol_tracker"] },
+  { name: "Markets", keys: ["discover", "radar", "trade_page", "chart_marks", "tv_chart", "onchain_top", "news", "x_tracker", "kol_tracker"] },
   { name: "Trading", keys: ["real_trading", "quick_buy", "demo", "demo_orders", "sniper", "sniper_backtest", "grid_trading", "copy_trading", "rug_exit", "loss_limit", "kixo_sender", "strategy_library"] },
   { name: "Kixo AI", keys: ["ai_risk", "ai_analysis", "ai_alerts", "ai_chat", "ai_autotrade", "auto_wallet", "safety_score", "danger_warning", "dev_record", "dev_api", "voice_agent"] },
   { name: "Wallets and money", keys: ["kixo_wallet", "wallet_deposits", "card_deposits", "wallet_monitor", "wallet_tracker", "wallet_labels", "smart_money", "portfolio", "pnl_calendar"] },

@@ -52,6 +52,7 @@ export type Features = {
   loss_limit: boolean;
   notes: boolean;
   chart_marks: boolean;
+  tv_chart: boolean;
   sniper_backtest: boolean;
   db_cleanup: boolean;
   kol_tracker: boolean;
@@ -126,6 +127,7 @@ export const ALL_ON: Features = {
   loss_limit: true,
   notes: true,
   chart_marks: true,
+  tv_chart: true,
   sniper_backtest: true,
   db_cleanup: true,
   kol_tracker: true,
@@ -190,6 +192,7 @@ export const FEATURE_LIST: { key: keyof Features; label: string; hint: string }[
   { key: "loss_limit", label: "Daily loss limit", hint: "Users set a daily loss; after it, buying stops until their midnight (selling always works). Off here: no limit is enforced" },
   { key: "notes", label: "Notes", hint: "Users' own private notes on coins and wallets, saved to their account (migration 0016)" },
   { key: "chart_marks", label: "Chart marks", hint: "Trade page chart: small marks where the creator and smart wallets bought or sold" },
+  { key: "tv_chart", label: "TradingView chart", hint: "Trade page chart on TradingView's Advanced Charts (drawing tools, indicators). Off: Kixo's own chart" },
   { key: "x_tracker", label: "X Tracker", hint: "Users pick X accounts; a post with a Solana contract address shows on the page and alerts them. Reading X needs X_BEARER_TOKEN on a paid X API plan (at most 40 accounts read)" },
   { key: "strategy_library", label: "Strategy Library", hint: "Strategies from YouTube, GitHub and X turned into sniper rules (Admin, Strategies), tested on real launches daily; users see published ones on the Sniper page" },
   { key: "dev_api", label: "Kixo AI API", hint: "Developer API keys (Settings) and /v1 endpoints: AI scores, recent scores, KOL coins. 60 calls a minute, 10,000 a day per key" },

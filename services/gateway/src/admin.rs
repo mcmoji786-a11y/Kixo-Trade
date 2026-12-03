@@ -210,6 +210,9 @@ pub struct FeatureFlags {
     pub loss_limit: bool,
     pub notes: bool,
     pub chart_marks: bool,
+    /// The trade page chart on TradingView's Advanced Charts (licensed; files kept out of
+    /// git). Off: Kixo's own chart.
+    pub tv_chart: bool,
     pub sniper_backtest: bool,
     /// Old automatic demo trades deleted every 6 hours (cleanup.rs).
     pub db_cleanup: bool,
@@ -297,6 +300,7 @@ impl Default for FeatureFlags {
             loss_limit: true,
             notes: true,
             chart_marks: true,
+            tv_chart: true,
             sniper_backtest: true,
             db_cleanup: true,
             kol_tracker: true,
