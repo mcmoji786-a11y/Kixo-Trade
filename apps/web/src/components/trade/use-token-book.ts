@@ -107,7 +107,9 @@ export function useTokenBook(mint: string): BookState {
         const msg = JSON.parse(e.data) as { type: "book"; book: BookSnapshot } | { type: "trade"; trade: TradeRow } | { type: "untracked" };
         if (msg.type === "untracked") {
           untracked = true;
-          set(() => ({ status: "untracked" }));
+          // The early history call already found no pool: say so at once (still checked
+          // again every 10 s).
+          set(() => (noPool ? { status: "untracked", empty: true } : { status: "untracked" }));
           loadDex();
         } else if (msg.type === "book") {
           const b = msg.book;
@@ -146,10 +148,15 @@ export function useTokenBook(mint: string): BookState {
     // Ask for the pool history at once, next to the live book: whichever comes first
     // fills the chart, so it is never empty on open; the live book takes over once it
     // has candles.
+    let noPool = false;
     const early = setTimeout(async () => {
       try {
         const res = await fetch(`${GATEWAY_HTTP}/token/${encodeURIComponent(mint)}/dex`);
         const history = res.ok ? ((await res.json()) as DexHistory | null) : null;
+        if (res.ok && !history) {
+          noPool = true;
+          set((b) => (b.status === "untracked" && !b.empty ? { status: "untracked", empty: true } : b));
+        }
         if (!closed && history?.candles?.length) set((b) => (b.status === "loading" || (b.status === "live" && b.candles.length === 0) ? { status: "dex", history } : b));
       } catch {
         // the live book will come
