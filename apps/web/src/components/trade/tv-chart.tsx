@@ -320,6 +320,10 @@ export function TvChart(props: { symbol: string; mint: string; book: BookState; 
         <span className="ml-auto pl-3 font-mono text-muted">
           {book.status === "loading" ? "Loading" : dex ? `${book.history.pool.name} · history` : live && book.source !== "curve" ? "Pool · live" : "bonding curve · live"}
         </span>
+        {/* Required by the TradingView license: a visible text link to tradingview.com. */}
+        <a href="https://www.tradingview.com/" target="_blank" rel="noopener" className="ml-3 shrink-0 text-muted transition-colors hover:text-text-2 hover:underline">
+          Charts powered by TradingView
+        </a>
       </div>
       <div className="relative min-h-0 flex-1">
         {!hasData && <ChartSkeleton label={book.status === "loading" ? "Loading chart" : "Waiting for the first trade"} />}
