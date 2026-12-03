@@ -85,11 +85,11 @@ export function Logo({ compact = false, fade = false }: { compact?: boolean; fad
   return (
     <Link href="/discover" aria-label="Kixo home" className="flex min-h-9 min-w-9 items-center gap-2 rounded focus-visible:outline-2 focus-visible:outline-emerald">
       {compact ? (
-        <KixoMark size={28} />
+        <KixoMark size={32} />
       ) : fade ? (
         // The rail shows the icon; when it opens, the wordmark takes its place.
         <span className="grid items-center [&>*]:col-start-1 [&>*]:row-start-1">
-          <KixoMark size={28} className="transition-opacity duration-150 group-hover/side:opacity-0 group-has-[:focus-visible]/side:opacity-0" />
+          <KixoMark size={40} className="transition-opacity duration-150 group-hover/side:opacity-0 group-has-[:focus-visible]/side:opacity-0" />
           <KixoLogo size={28} className="opacity-0 transition-opacity duration-150 group-hover/side:opacity-100 group-has-[:focus-visible]/side:opacity-100" />
         </span>
       ) : (
@@ -105,7 +105,7 @@ export function Sidebar() {
   return (
     <div className="sticky top-0 z-50 hidden h-screen w-14 shrink-0 md:block">
       <aside className="group/side absolute inset-y-0 left-0 z-40 flex w-14 flex-col overflow-hidden border-r border-border bg-surface transition-[width,box-shadow] duration-200 ease-out hover:w-56 hover:shadow-2xl hover:shadow-black/70 has-[:focus-visible]:w-56">
-        <div className="flex h-11 shrink-0 items-center border-b border-border pl-[13px]">
+        <div className="flex h-11 shrink-0 items-center border-b border-border pl-2">
           <Logo fade />
         </div>
         <div className="nav-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
