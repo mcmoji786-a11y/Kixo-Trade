@@ -16,6 +16,17 @@ export function KixoMark({ size = 20, className = "" }: { size?: number; classNa
   );
 }
 
+/** Just the x o, without the tile, cropped tight: for the sidebar rail, where the tile's
+ *  dark edge would only make the symbol look small. `width` is its width (height is half). */
+export function KixoGlyphs({ width = 44, className = "" }: { width?: number; className?: string }) {
+  return (
+    <svg viewBox="8 20 48 24" width={width} height={width / 2} className={`shrink-0 ${className}`} aria-hidden="true">
+      <path d="M12.1 26.5L23.1 37.5M23.1 26.5L12.1 37.5" stroke={X} strokeWidth="5.5" strokeLinecap="round" />
+      <circle cx="42.6" cy="32" r="8.5" fill="none" stroke={O} strokeWidth="6" />
+    </svg>
+  );
+}
+
 /** The kixo wordmark, for headers and footers. `size` is its height; it never goes below
  *  the brand's 72px minimum width. Pass ink="#111311" on light backgrounds. */
 export function KixoLogo({ size = 24, ink = INK, className = "" }: { size?: number; ink?: string; className?: string }) {
