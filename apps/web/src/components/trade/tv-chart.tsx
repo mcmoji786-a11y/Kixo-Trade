@@ -7,7 +7,6 @@
    TradingView asks for, with every new trade pushed to the open interval at once. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { price, usd, type Candle } from "@/lib/gateway";
-import { continuous } from "@/lib/candles";
 import { ChartSkeleton } from "@/components/ui/skeleton";
 import type { BookState } from "./use-token-book";
 import { PriceChart } from "./price-chart";
@@ -26,6 +25,12 @@ const MINUTES = ["1", "5", "15", "60"];
 const secsOf = (r: string) => (r.endsWith("S") ? Number(r.slice(0, -1)) : Number(r) * 60);
 
 let loading: Promise<any> | null = null;
+
+/** Runs `fn` once the chart is ready (chartReady() in this library version). */
+function ready(w: TvWidget, fn: () => void) {
+  if (typeof w.chartReady === "function") void w.chartReady().then(fn);
+  else w.onChartReady(fn);
+}
 function loadLibrary(): Promise<any> {
   const w = window as any;
   if (w.TradingView?.widget) return Promise.resolve(w.TradingView);
@@ -122,7 +127,9 @@ export function TvChart(props: { symbol: string; mint: string; book: BookState; 
     const s = srcRef.current;
     if (!s.scale) return [];
     const step = Math.max(secs, s.min);
-    return continuous(aggregate(s.base, step), step).map((c) => ({ time: c.t * 1000, open: c.o * s.scale, high: c.h * s.scale, low: c.l * s.scale, close: c.c * s.scale, volume: c.v * s.volScale }));
+    // Only the intervals that traded: TradingView lays bars side by side, so filling a quiet
+    // hour drew 720 flat 5-second bars, a long straight line between the real candles.
+    return aggregate(s.base, step).map((c) => ({ time: c.t * 1000, open: c.o * s.scale, high: c.h * s.scale, low: c.l * s.scale, close: c.c * s.scale, volume: c.v * s.volScale }));
   };
   const barsRef = useRef(bars);
   useEffect(() => {
@@ -263,7 +270,7 @@ export function TvChart(props: { symbol: string; mint: string; book: BookState; 
     const base = srcRef.current.base;
     const young = base.length < 2 || base[base.length - 1].t - base[0].t <= 30 * 60;
     try {
-      w.onChartReady(() => {
+      ready(w, () => {
         const chart = w.activeChart();
         const done = chart.setSymbol(ticker);
         if (before.min >= 60 && now.min < 60 && young) Promise.resolve(done).then(() => chart.setResolution("15S"));
@@ -281,7 +288,7 @@ export function TvChart(props: { symbol: string; mint: string; book: BookState; 
     const head = src.base[0]?.t ?? null;
     if (w && firstT.current != null && head !== firstT.current) {
       try {
-        w.onChartReady(() => w.activeChart().resetData());
+        ready(w, () => w.activeChart().resetData());
       } catch {
         // not ready yet
       }
