@@ -23,6 +23,8 @@ LAUNCHPADS = ["pump.fun", "letsbonk.fun", "bags", "met-dbc", "raydium-launchlab"
 # A wallet counts once it has this many earlier coins on record.
 MIN_RECORD = 2
 WHALE_SOL = 5.0
+# A wallet on this many earlier coins is a bot that buys nearly every launch.
+BOT_COINS = 200
 SYSTEM_PROGRAM = "BwWK17cbHxwWBKZkUYvzxLcNQ1YVyaFezduWbtm2de6s"
 
 
@@ -67,12 +69,16 @@ class WalletBook:
                     s[2] += x
 
     def features(self, buyers):
-        known = good = bad = pros = 0
+        known = good = bad = pros = bots = fresh = 0
         rate_sum = 0.0
         for w in buyers:
             s = self.stats.get(w)
+            if not s:
+                fresh += 1
             if not s or s[0] < MIN_RECORD:
                 continue
+            if s[0] >= BOT_COINS:
+                bots += 1
             n, d, x = s
             known += 1
             rate_sum += (d + 0.04) / (n + 1)
@@ -88,6 +94,10 @@ class WalletBook:
             "rep_bad": bad,
             "rep_pros": pros,
             "rep_dbl_rate": rate_sum / known if known else 0.0,
+            # Never seen on any earlier coin: fresh wallets, the usual bundler's tool.
+            "new_buyer_share": fresh / len(buyers) if buyers else 0.0,
+            # Bots that buy nearly every new coin in its first seconds.
+            "rep_bots": bots,
         }
 
     def save(self, path):
@@ -113,6 +123,82 @@ def early_buyers(early: pd.DataFrame, creator) -> list:
     if creator:
         b = b[b.wallet != creator]
     return [w for w in dict.fromkeys(b.wallet.tolist()) if isinstance(w, str) and w]
+
+
+class DevBook:
+    """Each creator's earlier coins and who bought them early. A coin whose early buyers
+    are the same wallets that bought the creator's earlier coins (the creator's own wallets,
+    or a group paid to pump) is a different coin from one strangers buy. Filled strictly in
+    time order, like WalletBook: a coin's buyers join once its first WINDOW seconds are over."""
+
+    KEEP = 300  # wallets kept per creator (the ones seen most often)
+
+    def __init__(self, data=None):
+        self.data = data or {}
+        self._pending = []
+
+    def add_later(self, ready_at, creator, buyers):
+        if creator:
+            heapq.heappush(self._pending, (ready_at, id(buyers), creator, buyers))
+
+    def advance(self, now):
+        while self._pending and self._pending[0][0] <= now:
+            _, _, creator, buyers = heapq.heappop(self._pending)
+            d = self.data.setdefault(creator, {"coins": 0, "w": {}})
+            d["coins"] += 1
+            w = d["w"]
+            for b in buyers:
+                w[b] = w.get(b, 0) + 1
+            if len(w) > self.KEEP * 2:
+                d["w"] = dict(sorted(w.items(), key=lambda kv: -kv[1])[: self.KEEP])
+
+    def features(self, creator, buyers):
+        d = self.data.get(creator) if creator else None
+        if not d:
+            return {"dev_seen_coins": 0, "dev_repeat_buyers": 0, "dev_repeat_share": 0.0}
+        rep = sum(1 for b in buyers if b in d["w"])
+        return {"dev_seen_coins": d["coins"], "dev_repeat_buyers": rep, "dev_repeat_share": rep / len(buyers) if buyers else 0.0}
+
+    def save(self, path):
+        with open(path + ".tmp", "w") as fh:
+            json.dump(self.data, fh, separators=(",", ":"))
+        os.replace(path + ".tmp", path)
+        return len(self.data)
+
+    @staticmethod
+    def load(path):
+        try:
+            with open(path) as fh:
+                return DevBook(json.load(fh))
+        except (OSError, ValueError):
+            return DevBook()
+
+
+def flow_features(early: pd.DataFrame, creator) -> dict:
+    """How the first WINDOW seconds traded, beyond the totals: how much of the buying was
+    one first block (a bundle), whether the first buyers already sold, how far the price is
+    off its peak, and whether selling took over at the end."""
+    buys = early[early.buy]
+    nondev = buys[buys.wallet != creator] if creator else buys
+    first_slot = early.slot.min()
+    total = float(nondev.sol.sum())
+    first = float(nondev[nondev.slot == first_slot].sol.sum())
+    firsts = list(dict.fromkeys(w for w in nondev.wallet.tolist() if isinstance(w, str) and w))[:10]
+    sold = set(early[~early.buy].wallet.dropna().tolist())
+    end = early.ts.iloc[-1]
+    tail = early[early.ts >= end - 30]
+    tail_sol = float(tail.sol.sum())
+    peak = float(early.price.max())
+    dev = early[early.wallet == creator] if creator else early.iloc[0:0]
+    dev_buy = float(dev[dev.buy].sol.sum())
+    return {
+        "first_slot_sol_share": first / total if total > 0 else 0.0,
+        "early_dumpers": sum(w in sold for w in firsts) / len(firsts) if firsts else 0.0,
+        "sellers": int(early[~early.buy].wallet.nunique()),
+        "from_peak": float(early.price.iloc[-1] / peak - 1) if peak > 0 else 0.0,
+        "late_sell_share": float(tail[~tail.buy].sol.sum() / tail_sol) if tail_sol > 0 else 0.0,
+        "dev_sell_ratio": float(dev[~dev.buy].sol.sum() / dev_buy) if dev_buy > 0 else 0.0,
+    }
 
 
 def features(early: pd.DataFrame, creator, launchpad, card, book: WalletBook | None = None) -> dict | None:
@@ -162,6 +248,7 @@ def features(early: pd.DataFrame, creator, launchpad, card, book: WalletBook | N
         "buy_pace": float(len(buys) / max(1.0, early.ts.iloc[-1] - start)),
     }
     out.update((book or WalletBook()).features(early_buyers(early, creator)))
+    out.update(flow_features(early, creator))
     if card.get("external"):
         # Imported public data has no social links and only part of the creator record:
         # unknown, not "none", so the model does not learn a false pattern.
@@ -179,6 +266,13 @@ FEATURES = [
     "top_wallet_share", "dev_buy_sol", "dev_sell_sol", "first_slot_buyers", "first3s_buyers", "mc_sol",
     "price_change", "has_x", "has_tg", "has_web", "dev_coins", "dev_rugged", "dev_died_fast", "dev_graduated",
     "whale_buys", "top3_share", "buy_pace", "rep_known", "rep_good", "rep_bad", "rep_pros", "rep_dbl_rate",
+]
+
+# Added 2026-12-04 (feature_lab.py decides whether they go live): fresh wallets, bots,
+# the creator's repeat buyers, bundles by SOL, early dumpers and the shape of the window.
+NEW_FEATURES = [
+    "new_buyer_share", "rep_bots", "dev_seen_coins", "dev_repeat_buyers", "dev_repeat_share",
+    "first_slot_sol_share", "early_dumpers", "sellers", "from_peak", "late_sell_share", "dev_sell_ratio",
 ]
 
 

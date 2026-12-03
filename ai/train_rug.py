@@ -21,7 +21,7 @@ import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 sys.path.insert(0, os.path.dirname(__file__))
-from features import FEATURES, WINDOW, WalletBook, early_buyers, features, model_columns, prepare  # noqa: E402
+from features import FEATURES, WINDOW, DevBook, WalletBook, early_buyers, features, model_columns, prepare  # noqa: E402
 
 DATA = os.environ.get("KIXO_DATA", "E:/KixoData/live")
 OUT = os.environ.get("KIXO_AI", "E:/KixoAI/models")
@@ -195,6 +195,8 @@ def stream_rows(keep_paths=None, lag_path=None, sources=("external", "live")):
     if not days:
         return pd.DataFrame(), WalletBook()
     book = WalletBook()
+    devs = DevBook()
+    book.devbook = devs
     frames, n_rows = [], 0
     lag_cut = day_start(days[-1][0]) - 86_400
     lag_saved = False
@@ -236,7 +238,7 @@ def stream_rows(keep_paths=None, lag_path=None, sources=("external", "live")):
             later = g[(g.ts > cut) & (g.ts <= cut + HORIZON)]
             lo = later.price.min() if len(later) else p0
             hi = later.price.max() if len(later) else p0
-            f.update({"mint": mint, "start": start, "src": src, "dump": int(lo <= DUMP * p0), "pump": int(hi >= PUMP * p0), "high_x": float(hi / p0) if p0 > 0 else 1.0, "ret": trade_result(later, p0), "_buyers": early_buyers(early, creator)})
+            f.update({"mint": mint, "start": start, "src": src, "dump": int(lo <= DUMP * p0), "pump": int(hi >= PUMP * p0), "high_x": float(hi / p0) if p0 > 0 else 1.0, "ret": trade_result(later, p0), "_buyers": early_buyers(early, creator), "_creator": creator})
             if keep_paths is not None and keep_paths(src, start):
                 f.update({"entry": float(p0), "t": (later.ts.values - cut).astype(float), "p": later.price.values.astype(float)})
             base.append(f)
@@ -246,7 +248,10 @@ def stream_rows(keep_paths=None, lag_path=None, sources=("external", "live")):
             if lag_path and not lag_saved and r["start"] >= lag_cut:
                 book.save(lag_path)
                 lag_saved = True
+            devs.advance(r["start"])
             r.update(book.features(r["_buyers"]))
+            r.update(devs.features(r["_creator"], r["_buyers"]))
+            devs.add_later(r["start"] + WINDOW, r.pop("_creator"), r["_buyers"])
             book.add_later(r["start"] + WINDOW + HORIZON, r.pop("_buyers"), r["pump"], r["dump"])
         n_day = len(base)
         if base:

@@ -62,7 +62,9 @@ fn cache() -> &'static Mutex<Cache> {
     if !g.loaded {
         g.loaded = true;
         if let Ok(text) = std::fs::read_to_string(FILE) {
-            for l in text.lines().filter_map(|l| serde_json::from_str::<Line>(l).ok()) {
+            // Read record by record, not line by line: older builds could write two
+            // records on one line when two lookups finished at once.
+            for l in serde_json::Deserializer::from_str(&text).into_iter::<Line>().map_while(Result::ok) {
                 match l.busy {
                     Some(b) => {
                         g.busy.insert(l.w, b);
@@ -82,7 +84,9 @@ fn persist(line: &Line) {
     use std::io::Write;
     let _ = std::fs::create_dir_all("data");
     if let (Ok(mut f), Ok(s)) = (std::fs::OpenOptions::new().create(true).append(true).open(FILE), serde_json::to_string(line)) {
-        let _ = writeln!(f, "{s}");
+        // One write per record, newline included, so records finishing at the same time
+        // never land on one line (writeln! wrote the record and the newline separately).
+        let _ = f.write_all(format!("{s}\n").as_bytes());
     }
 }
 
@@ -279,5 +283,12 @@ mod tests {
         assert_eq!(sender_in(&tx, "NOPE"), None);
         let self_send = json!({ "transaction": { "message": { "instructions": [ { "program": "system", "parsed": { "type": "transfer", "info": { "destination": "W", "source": "W" } } } ] } }, "meta": {} });
         assert_eq!(sender_in(&self_send, "W"), None, "a wallet does not fund itself");
+    }
+
+    #[test]
+    fn reads_records_written_on_one_line() {
+        let text = "{\"w\":\"A\",\"f\":\"F\",\"busy\":null}{\"w\":\"B\",\"f\":null,\"busy\":null}\n{\"w\":\"C\",\"busy\":true}\n";
+        let got: Vec<String> = serde_json::Deserializer::from_str(text).into_iter::<Line>().map_while(Result::ok).map(|l| l.w).collect();
+        assert_eq!(got, ["A", "B", "C"]);
     }
 }
