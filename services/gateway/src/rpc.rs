@@ -343,17 +343,33 @@ pub async fn transactions(
         }
         return out;
     }
-    // Many public nodes refuse batch requests: ask for each one on its own, side by side.
-    let singles = batch.into_iter().map(|b| async move { call(http, url, &b).await });
-    for (i, r) in futures_util::future::join_all(singles).await.into_iter().enumerate() {
-        if let Some(r) = r {
-            if r["result"].is_object() {
-                out[i] = Some(r["result"].clone());
+    // Many public nodes refuse batch requests, and this fallback runs when every node is
+    // busy: asking for all of them side by side set off a burst of 429s. Ask in small
+    // groups, one group at a time; a group that gets nothing waits a second and tries once
+    // more.
+    for (start, part) in batch.chunks(SINGLES_AT_ONCE).enumerate().map(|(n, c)| (n * SINGLES_AT_ONCE, c)) {
+        for attempt in 0..2 {
+            let replies = futures_util::future::join_all(part.iter().map(|b| call(http, url, b))).await;
+            let mut got = false;
+            for (k, r) in replies.into_iter().enumerate() {
+                if let Some(r) = r {
+                    if r["result"].is_object() {
+                        out[start + k] = Some(r["result"].clone());
+                        got = true;
+                    }
+                }
             }
+            if got || attempt == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
         }
     }
     out
 }
+
+/// Single transaction requests sent together when a batch was refused.
+const SINGLES_AT_ONCE: usize = 3;
 
 /// Block times of an account's latest transactions (all of them, failed included),
 /// newest first: how fast a wallet really trades across the whole chain.
