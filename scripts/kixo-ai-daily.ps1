@@ -57,5 +57,12 @@ while ($true) {
         Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "`"$Root\scripts\kixo-start.cmd`"" -WindowStyle Hidden
         Write-Log "Kixo started again"
     }
+    # The day's report (E:\Kixo AI Results\<date>): right after training, and once a day
+    # even when there was no training, so the live numbers and any problem still show.
+    $report = Join-Path "E:\Kixo AI Results" (Get-Date -Format "yyyy-MM-dd")
+    if ($due -or -not (Test-Path (Join-Path $report "report.html"))) {
+        & "E:\KixoAI\venv\Scripts\python.exe" "$Root\ai\daily_report.py" *> "E:\KixoData\logs\ai-report.log"
+        if ($LASTEXITCODE -eq 0) { Write-Log "report written: $report" } else { Write-Log "report failed: see ai-report.log" }
+    }
     Start-Sleep -Seconds 1800
 }
