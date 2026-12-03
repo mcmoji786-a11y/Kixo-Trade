@@ -2,8 +2,9 @@
 //! Cloudflare Tunnel, which adds `CF-Connecting-IP`):
 //!
 //! - Per visitor pace: at most GENERAL_PER_MIN calls a minute, and HEAVY_PER_MIN for the
-//!   calls that cost RPC or an outside service (wallet lookups, search, images, DEX
-//!   history), so one visitor cannot starve the rest. Answers 429 past it.
+//!   calls that cost RPC or an outside service (wallet lookups, search, DEX history),
+//!   and IMAGES_PER_MIN for coin pictures, so one visitor cannot starve the rest.
+//!   Answers 429 past it.
 //! - The admin is never reachable through the tunnel: a `/admin/...` call that carries
 //!   Cloudflare's visitor header is answered 404, whatever key it brings. The admin works
 //!   from this machine only.
@@ -25,7 +26,12 @@ use std::{
 };
 
 const GENERAL_PER_MIN: usize = 240;
-const HEAVY_PER_MIN: usize = 60;
+/// A coin page alone polls its pool history and market trades; 60 a minute, shared with
+/// images, left coin pages on "Finding its pool" (429) after a look at Discover.
+const HEAVY_PER_MIN: usize = 180;
+/// Coin pictures through the image proxy: a Discover page shows hundreds at once, so they
+/// count on their own and never use up the data calls' allowance.
+const IMAGES_PER_MIN: usize = 900;
 /// Live sockets opened a minute (each stays open and is fed every trade).
 // Mobile networks put many people behind one address (carrier NAT), and each Kixo tab
 // opens a few live sockets: 30 a minute held real visitors on "Reconnecting".
@@ -37,7 +43,6 @@ fn heavy(path: &str) -> bool {
     path.starts_with("/wallet/")
         || path.starts_with("/address/")
         || path.starts_with("/search")
-        || path.starts_with("/img")
         || (path.starts_with("/token/") && (path.ends_with("/dex") || path.ends_with("/market-trades") || path.ends_with("/profile")))
 }
 
@@ -60,6 +65,8 @@ fn book() -> &'static Mutex<Book> {
 fn kind(path: &str) -> u8 {
     if path.starts_with("/ws/") {
         2
+    } else if path.starts_with("/img") {
+        3
     } else if heavy(path) {
         1
     } else {
@@ -70,6 +77,7 @@ fn kind(path: &str) -> u8 {
 /// Whether this visitor may make one more call of this kind now (and counts it).
 fn take(ip: IpAddr, kind: u8) -> bool {
     let limit = match kind {
+        3 => IMAGES_PER_MIN,
         2 => SOCKETS_PER_MIN,
         1 => HEAVY_PER_MIN,
         _ => GENERAL_PER_MIN,
@@ -132,5 +140,11 @@ mod tests {
         assert!(take(a, 0), "general calls have their own count");
         assert!(take(b, 1), "another visitor is not affected");
         assert_eq!(kind("/ws/token/abc"), 2);
+        assert_eq!(kind("/img?u=x"), 3, "images have their own count");
+        let c: IpAddr = "203.0.113.9".parse().unwrap();
+        for _ in 0..IMAGES_PER_MIN {
+            assert!(take(c, 3));
+        }
+        assert!(take(c, 1), "a page full of images leaves the data calls free");
     }
 }
