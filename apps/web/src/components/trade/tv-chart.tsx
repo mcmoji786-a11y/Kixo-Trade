@@ -143,7 +143,10 @@ export function TvChart(props: { symbol: string; mint: string; book: BookState; 
       .then((TV) => {
         if (gone || !box.current) return;
         const secondsOk = srcRef.current.min < 60;
-        const resolutions = secondsOk ? [...SECONDS, ...MINUTES] : MINUTES;
+        // Every interval the chart may offer: the live book (5 s candles) often arrives a
+        // moment after the pool's minute history, and this list is read only once. Each
+        // coin's own list (resolveSymbol) narrows it.
+        const resolutions = [...SECONDS, ...MINUTES];
         const first = srcRef.current.base;
         const span = first.length >= 2 ? first[first.length - 1].t - first[0].t : 0;
         const datafeed = {
@@ -248,13 +251,23 @@ export function TvChart(props: { symbol: string; mint: string; book: BookState; 
     };
   }, [mint]);
 
-  // MC / Price or USD / SOL changed: load the series again under its new ticker.
+  // MC / Price or USD / SOL changed, or the live book replaced the minute history: load the
+  // series again under its new ticker. A young coin whose 5 s candles just arrived moves to
+  // 15 seconds, as it would have opened with them.
   useEffect(() => {
+    const before = parse(tickerRef.current);
     tickerRef.current = ticker;
     const w = widget.current;
     if (!w) return;
+    const now = parse(ticker);
+    const base = srcRef.current.base;
+    const young = base.length < 2 || base[base.length - 1].t - base[0].t <= 30 * 60;
     try {
-      w.onChartReady(() => w.activeChart().setSymbol(ticker));
+      w.onChartReady(() => {
+        const chart = w.activeChart();
+        const done = chart.setSymbol(ticker);
+        if (before.min >= 60 && now.min < 60 && young) Promise.resolve(done).then(() => chart.setResolution("15S"));
+      });
     } catch {
       // not ready yet: it starts with the current ticker
     }
