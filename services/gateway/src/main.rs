@@ -2260,11 +2260,13 @@ async fn update_smart(state: Arc<AppState>) {
     let mut tick = tokio::time::interval(Duration::from_secs(60));
     loop {
         tick.tick().await;
-        let (_, candidates) = {
+        // Heavy work on a 2-core server: told to tokio, so other tasks move to another
+        // thread instead of waiting behind it (the gateway stopped answering otherwise).
+        let (_, candidates) = tokio::task::block_in_place(|| {
             let books = state.books.lock().expect("books lock");
             let smart = state.smart.lock().expect("smart lock");
             smart.evaluate(books.all_positions(), now_unix())
-        };
+        });
         // Last check on the whole chain: our books only see coins we track, so a bot
         // can look calm there. More than BOT_TX_PER_MIN transactions a minute across its
         // latest BOT_SAMPLE is not a person.

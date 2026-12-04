@@ -213,6 +213,9 @@ pub struct SmartMoney {
     /// When the top coins were last read from the chain (unix seconds).
     #[serde(default)]
     pub seeded_at: i64,
+    /// `oldest()` once worked out (0: not yet); reset whenever results are dropped.
+    #[serde(skip)]
+    oldest_cache: std::sync::atomic::AtomicI64,
 }
 
 impl SmartMoney {
@@ -223,7 +226,12 @@ impl SmartMoney {
             if self.closed.len() >= MAX_WALLETS && !self.closed.contains_key(&p.wallet) {
                 continue;
             }
-            self.closed.entry(p.wallet.clone()).or_default().insert(mint.to_string(), CoinResult::of(p));
+            let r = CoinResult::of(p);
+            let c = self.oldest_cache.load(std::sync::atomic::Ordering::Relaxed);
+            if c > 0 && r.first_ts > 0 && r.first_ts < c {
+                self.oldest_cache.store(r.first_ts, std::sync::atomic::Ordering::Relaxed);
+            }
+            self.closed.entry(p.wallet.clone()).or_default().insert(mint.to_string(), r);
         }
     }
 
@@ -233,15 +241,67 @@ impl SmartMoney {
             coins.retain(|_, r| now - r.last_ts <= SMART_KEEP_SECS);
         }
         self.closed.retain(|_, c| !c.is_empty());
+        self.oldest_cache.store(0, std::sync::atomic::Ordering::Relaxed);
     }
 
     pub fn wallets(&self) -> usize {
         self.closed.len()
     }
 
-    /// Oldest trade in the records (unix seconds), or None when there are none.
+    /// Every wallet's totals over its stored results that pass `keep`, with its live
+    /// results (`live`) in place of stored ones for the same coin, and its best single
+    /// coin (SOL taken). Reads the record in place: copying 300,000 wallets' results into
+    /// a new map every minute held the books and froze the gateway on a 2-core server.
+    fn wallet_stats<'a>(
+        &'a self,
+        live: &'a HashMap<&'a str, HashMap<&'a str, CoinResult>>,
+        keep: impl Fn(&CoinResult) -> bool + 'a,
+    ) -> impl Iterator<Item = (&'a str, Stat, f64)> + 'a {
+        let stored = self.closed.iter().filter_map(move |(w, coins)| {
+            let own = live.get(w.as_str());
+            let mut s = Stat::default();
+            let mut best = 0.0f64;
+            for (m, r) in coins {
+                if own.is_some_and(|o| o.contains_key(m.as_str())) || !keep(r) {
+                    continue;
+                }
+                s.add(r);
+                best = best.max(r.realized_sol);
+            }
+            if let Some(o) = own {
+                for r in o.values() {
+                    s.add(r);
+                    best = best.max(r.realized_sol);
+                }
+            }
+            (s.coins > 0).then_some((w.as_str(), s, best))
+        });
+        // Live results were already chosen by the caller (the same `keep` rule).
+        let live_only = live.iter().filter(move |(w, _)| !self.closed.contains_key(**w)).map(move |(w, o)| {
+            let mut s = Stat::default();
+            let mut best = 0.0f64;
+            for r in o.values() {
+                s.add(r);
+                best = best.max(r.realized_sol);
+            }
+            (*w, s, best)
+        });
+        stored.chain(live_only)
+    }
+
+    /// Oldest trade in the records (unix seconds), or None when there are none. Cached:
+    /// walking every stored result on each leaderboard call was slow on a big record.
     pub fn oldest(&self) -> Option<i64> {
-        self.closed.values().flat_map(|c| c.values()).map(|r| r.first_ts).filter(|t| *t > 0).min()
+        use std::sync::atomic::Ordering;
+        let c = self.oldest_cache.load(Ordering::Relaxed);
+        if c > 0 {
+            return Some(c);
+        }
+        let v = self.closed.values().flat_map(|c| c.values()).map(|r| r.first_ts).filter(|t| *t > 0).min();
+        if let Some(v) = v {
+            self.oldest_cache.store(v, Ordering::Relaxed);
+        }
+        v
     }
 
     /// Smart wallets holding each live coin (mint -> count), and the smart-money
@@ -250,29 +310,23 @@ impl SmartMoney {
         let live: Vec<(&str, Vec<&Position>)> = live.collect();
         // Live results count too (a wallet can be proving itself right now); a live
         // book replaces a stored result for the same coin.
-        let mut results: HashMap<&str, HashMap<&str, CoinResult>> = self
-            .closed
-            .iter()
-            .map(|(w, coins)| (w.as_str(), coins.iter().map(|(m, r)| (m.as_str(), *r)).collect()))
-            .collect();
+        let mut live_res: HashMap<&str, HashMap<&str, CoinResult>> = HashMap::new();
         let mut holding: HashMap<&str, Vec<&str>> = HashMap::new();
         let mut touched: HashMap<&str, usize> = HashMap::new();
         for (mint, ps) in &live {
             for p in ps.iter() {
                 *touched.entry(p.wallet.as_str()).or_default() += 1;
                 if p.sells > 0 {
-                    results.entry(p.wallet.as_str()).or_default().insert(mint, CoinResult::of(p));
+                    live_res.entry(p.wallet.as_str()).or_default().insert(mint, CoinResult::of(p));
                 }
                 if p.balance > 0.0 {
                     holding.entry(p.wallet.as_str()).or_default().push(mint);
                 }
             }
         }
-        let mut leaders: Vec<Leader> = results
-            .iter()
-            .filter_map(|(w, coins)| {
-                let mut s = Stat::default();
-                coins.values().for_each(|r| s.add(r));
+        let mut leaders: Vec<Leader> = self
+            .wallet_stats(&live_res, |_| true)
+            .filter_map(|(w, s, _)| {
                 let smart = holding.get(w).map_or(0, Vec::len) <= SMART_MAX_LIVE_HOLDINGS
                     && touched.get(w).copied().unwrap_or(0) <= SMART_MAX_LIVE_TOUCHED
                     && now - s.last_ts <= SMART_ACTIVE_SECS
@@ -337,26 +391,20 @@ impl SmartMoney {
     /// Bots are left out with the same rules as smart money (scalping speed, too many
     /// trades per coin, a new coin every two minutes, dozens of live coins touched).
     pub fn top_traders<'a>(&self, live: impl Iterator<Item = (&'a str, Vec<&'a Position>)>, since: i64, limit: usize) -> Vec<TopTrader> {
-        let mut results: HashMap<&str, HashMap<&str, CoinResult>> = self
-            .closed
-            .iter()
-            .map(|(w, coins)| (w.as_str(), coins.iter().filter(|(_, r)| r.last_ts >= since).map(|(m, r)| (m.as_str(), *r)).collect()))
-            .collect();
         let mut touched: HashMap<&str, usize> = HashMap::new();
+        let mut live_res: HashMap<&str, HashMap<&str, CoinResult>> = HashMap::new();
         let live: Vec<(&str, Vec<&Position>)> = live.collect();
         for (mint, ps) in &live {
             for p in ps.iter() {
                 *touched.entry(p.wallet.as_str()).or_default() += 1;
                 if p.sells > 0 && p.last_ts >= since {
-                    results.entry(p.wallet.as_str()).or_default().insert(mint, CoinResult::of(p));
+                    live_res.entry(p.wallet.as_str()).or_default().insert(mint, CoinResult::of(p));
                 }
             }
         }
-        let mut out: Vec<TopTrader> = results
-            .iter()
-            .filter_map(|(w, coins)| {
-                let mut s = Stat::default();
-                coins.values().for_each(|r| s.add(r));
+        let mut out: Vec<TopTrader> = self
+            .wallet_stats(&live_res, |r| r.last_ts >= since)
+            .filter_map(|(w, s, best)| {
                 let hours = ((s.last_ts - s.first_ts).max(0) as f64 / 3600.0).max(1.0);
                 let days = (hours / 24.0).max(1.0);
                 let human_pace = s.coins as f64 / hours <= TOP_MAX_COINS_PER_HOUR && s.coins as f64 / days <= TOP_MAX_COINS_PER_DAY;
@@ -368,7 +416,7 @@ impl SmartMoney {
                     win_rate: (s.wins as f64 / s.coins as f64 * 1000.0).round() / 10.0,
                     realized_sol: (s.realized_sol * 1000.0).round() / 1000.0,
                     trades: s.trades,
-                    best_sol: (coins.values().map(|r| r.realized_sol).fold(0.0, f64::max) * 1000.0).round() / 1000.0,
+                    best_sol: (best * 1000.0).round() / 1000.0,
                     last_trade: s.last_ts,
                 })
             })
@@ -466,6 +514,26 @@ mod tests {
         }
         let (_, leaders) = s.evaluate(std::iter::empty(), 2_000);
         assert!(leaders.is_empty());
+    }
+
+    #[test]
+    fn a_live_result_replaces_the_stored_one_for_the_same_coin() {
+        let mut s = SmartMoney::default();
+        for i in 0..3 {
+            s.fold(&format!("C{i}"), [pos("pro", 2.0, 0.0)].iter());
+        }
+        // C0 live again, now a loss: counted once, with the live result.
+        let live = [pos("pro", -1.0, 0.0)];
+        let top = s.top_traders([("C0", live.iter().collect::<Vec<_>>())].into_iter(), 0, 10);
+        assert_eq!(top.len(), 1);
+        assert_eq!(top[0].coins, 3);
+        assert!((top[0].realized_sol - 3.0).abs() < 1e-9);
+        assert!((top[0].best_sol - 2.0).abs() < 1e-9);
+        // A wallet seen only live is counted too.
+        let fresh = [pos("new", 1.0, 0.0)];
+        let top = s.top_traders([("X", fresh.iter().collect::<Vec<_>>())].into_iter(), 0, 10);
+        assert!(top.iter().all(|t| t.wallet != "new"), "one coin is below the ranking minimum");
+        assert_eq!(s.oldest(), Some(1_000));
     }
 
     #[test]

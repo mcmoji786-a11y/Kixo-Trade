@@ -408,26 +408,35 @@ async fn snapshot_loop(state: Arc<crate::AppState>) {
     loop {
         tick.tick().await;
         let t = now();
-        let (sol_usd, launches, markets, smart, cards) = {
+        // The board is only copied while locked; turning it into JSON happens after, so
+        // the board is not held while thousands of rows are built (that starved the
+        // gateway's two threads on the server).
+        let (sol_usd, rows, all_markets, smart, cards) = {
             let b = state.board.lock().expect("board lock");
             let mut cards = Vec::new();
-            let launches: Vec<serde_json::Value> = b
+            let rows: Vec<(String, Option<monexa_ingest::market::MarketSnapshot>)> = b
                 .tokens
                 .values()
                 .map(|ft| {
-                    let mut row = ft.market.as_ref().map(|m| changing(&json!(m))).unwrap_or_else(|| json!({}));
-                    row["mint"] = json!(ft.token.mint);
                     // The card once, when its metadata has loaded.
                     if ft.meta.is_some() && !carded.contains(&ft.token.mint) {
                         carded.insert(ft.token.mint.clone());
                         cards.push(json!({ "t": t, "mint": ft.token.mint, "meta": ft.meta, "dev_report": ft.dev_report }));
                     }
-                    row
+                    (ft.token.mint.clone(), ft.market.clone())
                 })
                 .collect();
-            let markets: Vec<serde_json::Value> = b.markets.all().iter().map(|m| changing(&json!(m))).collect();
-            (b.sol_usd, launches, markets, b.smart.clone(), cards)
+            (b.sol_usd, rows, b.markets.all(), b.smart.clone(), cards)
         };
+        let launches: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(mint, market)| {
+                let mut row = market.as_ref().map(|m| changing(&json!(m))).unwrap_or_else(|| json!({}));
+                row["mint"] = json!(mint);
+                row
+            })
+            .collect();
+        let markets: Vec<serde_json::Value> = all_markets.iter().map(|m| changing(&json!(m))).collect();
         if carded.len() > 200_000 {
             carded.clear();
         }
