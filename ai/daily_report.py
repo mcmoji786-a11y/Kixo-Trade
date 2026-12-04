@@ -204,6 +204,12 @@ def early_block(s: dict) -> str:
 <p>Crashes it warned about beforehand: <b>{pct(d['warned'])}</b> · High risk warnings that were wrong: <b>{pct(d['false_alarm'])}</b> · fell by half or more: <b>{pct(d.get('high_fell_half'))}</b></p>"""
 
 
+def extra_links(day: str) -> str:
+    """Links to that day's other results, when they ran (range read, big test, labs)."""
+    names = {"range-test.html": "range read test", "big-test.html": "big test (every coin)", "feature-lab.html": "feature lab", "feature-lab-30s.html": "feature lab 30 s"}
+    return "".join(f' · <a href="{f}">{n}</a>' for f, n in names.items() if (OUT / day / f).exists())
+
+
 def day_page(day: str, s: dict) -> str:
     t, live, w = s["training"], s["live"], s["warnings"]
     warn = "".join(f"<li class=warn>{html.escape(x)}</li>" for x in w) or "<li class=ok>Everything ran normally</li>"
@@ -221,7 +227,7 @@ def day_page(day: str, s: dict) -> str:
     a, d = live["all"], live["last_24h"]
     return f"""<!doctype html><meta charset=utf-8><title>Kixo AI report {day}</title><style>{CSS}</style>
 <h1>Kixo AI: rug and crash detector, {day}</h1>
-<p class=muted>Made {html.escape(s['made'])} · <a href="../index.html">all days</a> · <a href="summary.json">raw numbers</a></p>
+<p class=muted>Made {html.escape(s['made'])} · <a href="../index.html">all days</a> · <a href="summary.json">raw numbers</a>{extra_links(day)}</p>
 <h2>Needs attention</h2><ul>{warn}</ul>
 <h2>Live on the server: last 24 hours</h2>
 <p>Every coin the AI scored 2 minutes after launch, and what the coin really did in the next hour.</p>

@@ -58,6 +58,28 @@ if ($LASTEXITCODE -eq 0) {
 }
 Remove-Item Env:KIXO_WINDOW -ErrorAction SilentlyContinue
 
+# The range read (higher or lower, by how much) and established coins' rise-or-drop-first:
+# retrained and re-tested every night; each window reaches the app only if it passes its
+# test (the scripts decide). Failures keep the models in use and do not stop the night.
+$env:KIXO_SCALP_EXTRA_DAYS = "12"
+& $Py "$Root\ai\train_range.py" *> "$Logs\ai-range.log"
+Write-Log ("range read: exit $LASTEXITCODE; " + ((Get-Content "$Logs\ai-range.log" | Select-String -Pattern "tested .* coins;" | ForEach-Object { $_.Line.Trim() }) -join " | "))
+& $Py "$Root\ai\train_market_first.py" *> "$Logs\ai-market-first.log"
+Write-Log ("market first-move: exit $LASTEXITCODE; " + ((Get-Content "$Logs\ai-market-first.log" | Select-String -Pattern "^\d+[mh] " | ForEach-Object { $_.Line.Trim() }) -join " | "))
+
+# Sundays: the big test on every coin (walk-forward), from the coin tables the training
+# above saved, so it needs no rebuild. Results: E:\Kixo AI Results\<date>\big-test.html.
+if ((Get-Date).DayOfWeek -eq "Sunday") {
+    $env:KIXO_EXTRA_DAYS = "0"
+    & $Py "$Root\ai\big_test.py" *> "$Logs\ai-bigtest-120.log"
+    Write-Log ("big test 2 min: " + ((Get-Content "$Logs\ai-bigtest-120.log" | Select-String -Pattern "^TESTED" | ForEach-Object { $_.Line.Trim() }) -join " "))
+    $env:KIXO_WINDOW = "30"
+    $env:KIXO_EXTRA_DAYS = "10"
+    & $Py "$Root\ai\big_test.py" *> "$Logs\ai-bigtest-30.log"
+    Write-Log ("big test 30 s: " + ((Get-Content "$Logs\ai-bigtest-30.log" | Select-String -Pattern "^TESTED" | ForEach-Object { $_.Line.Trim() }) -join " "))
+    Remove-Item Env:KIXO_WINDOW -ErrorAction SilentlyContinue
+}
+
 & $Py "$Root\ai\strategy_lab.py" *> "$Logs\ai-lab.log"
 if ($LASTEXITCODE -ne 0) { Write-Log "strategy lab failed: see ai-lab.log"; exit 1 }
 $lab = (Get-Content "$Logs\ai-lab.log" | Select-String -Pattern "current Auto trade" | Select-Object -First 1 | ForEach-Object { $_.Line.Trim() })
