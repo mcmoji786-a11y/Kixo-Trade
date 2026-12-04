@@ -161,7 +161,11 @@ def predict_market(body):
     out.update({k: round(float(b.predict(x)[0]), 4) for k, b in market_short_boosters.items()})
     # Which comes first, a rise or a drop (train_market_first.py), for each horizon that
     # proved itself: first_up_1h, first_down_1h, ...
-    out.update({k: round(float(b.predict(x)[0]), 4) for k, b in market_first_boosters.items()})
+    if market_first_boosters:
+        from train_market_first import flow_features
+
+        xf = pd.DataFrame([{**f, **flow_features(ts, ps, len(ts) - 1)}])
+        out.update({k: round(float(b.predict(xf[model_columns(b)])[0]), 4) for k, b in market_first_boosters.items()})
     return out
 
 

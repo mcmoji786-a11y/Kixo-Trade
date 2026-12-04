@@ -5,7 +5,7 @@
    model the read comes from Kixo's checks alone (lib/ai.ts quickRead). */
 import { useFeatures } from "@/lib/features";
 import { useEffect, useRef, useState } from "react";
-import { lean, liveMove, NextMinutes, rugRisk, RugRiskCard, useNextMinutes, type Lean, type LiveMove, type Rug } from "./next-minutes";
+import { liveMove, NextMinutes, rugRisk, RugRiskCard, useNextMinutes, type Lean, type LiveMove, type Rug } from "./next-minutes";
 import Link from "next/link";
 import { ArrowDownRight, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpRight, Check, ChevronDown, Loader2, Minus, Radio, Sparkle, X } from "lucide-react";
 import { analyze, type AnalysisInput, type AnalysisResult, type Numbers } from "@/lib/ai";
@@ -335,14 +335,46 @@ export function pct2x(x: number) {
   return x > 0.4 ? "40%+" : pct(x);
 }
 
-/** Which comes first, as a person would say it, from the which-comes-first models:
- *  lines picked on unseen days (train_scalp.py first_move_check). */
-function firstWords(up: number, down: number, move: string, sure: number): Lean {
-  const both = `${pct(up)} up first · ${pct(down)} down first (${move})`;
-  if (up < 0.25 && down < 0.25) return { word: "Calm", dir: "flat", detail: both };
-  if (up >= sure && up - down >= 0.05) return { word: "Leans up first", dir: "up", detail: both };
-  if (down >= sure && down - up >= 0.05) return { word: "Leans down first", dir: "down", detail: both };
-  return { word: "Either way", dir: "both", detail: both };
+/* "What happens next" always picks a side, in words anyone can read, with how sure it is.
+   A close call is still a call: it says Weak, and the user decides. */
+
+/** From the which-comes-first models (rise first / drop first, same size of move): of the
+ *  times the coin makes that move, how often it is the rise. */
+function firstCall(up: number, down: number, move: number, when: string): Lean {
+  const sum = up + down;
+  const upShare = sum > 0 ? up / sum : 0.5;
+  const isUp = upShare >= 0.5;
+  const share = isUp ? upShare : 1 - upShare;
+  const conf = share >= 0.65 ? "Strong" : share >= 0.57 ? "Medium" : "Weak";
+  const quiet = sum < 0.3 ? ` It may not move ${move}% at all.` : "";
+  return {
+    word: isUp ? "Goes up first" : "Goes down first",
+    dir: isUp ? "up" : "down",
+    conf,
+    detail: `${pct(share)} chance its next ${move}% move is ${isUp ? "up" : "down"}, not ${isUp ? "down" : "up"} (${when}).${quiet}`,
+  };
+}
+
+/** From reach-a-level models ("does it rise X% at some point", "does it fall Y% at some
+ *  point"): the side more likely to be reached. */
+function reachCall(up: number, down: number, upMove: string, downMove: string, when: string): Lean {
+  const isUp = up >= down;
+  const gap = Math.abs(up - down);
+  const conf = gap >= 0.15 ? "Strong" : gap >= 0.07 ? "Medium" : "Weak";
+  const lead = isUp ? `${pct(up)} chance it goes up ${upMove}` : `${pct(down)} chance it falls ${downMove}`;
+  const other = isUp ? `${pct(down)} chance it falls ${downMove}` : `${pct(up)} chance it goes up ${upMove}`;
+  return { word: isUp ? "Leans up" : "Leans down", dir: isUp ? "up" : "down", conf, detail: `${lead} ${when}; ${other}.` };
+}
+
+/** A new coin's hour from its launch score: losing most of its value against doubling. */
+function hourCall(dump: number, pump: number, suffix = ""): Lean {
+  const up = Math.min(pump, 0.4);
+  if (dump >= up) {
+    const conf = dump >= 0.4 ? "Strong" : dump >= 0.2 ? "Medium" : "Weak";
+    return { word: dump >= 0.2 ? "Likely to crash" : "Leans down", dir: "down", conf, detail: `${pct(dump)} chance it loses 70% or more within the hour; ${pct2x(pump)} chance it doubles.${suffix}` };
+  }
+  const conf = up >= 0.3 ? "Strong" : up >= 0.15 ? "Medium" : "Weak";
+  return { word: "Leans up", dir: "up", conf, detail: `${pct2x(pump)} chance it doubles within the hour; ${pct(dump)} chance it loses 70% or more.${suffix}` };
 }
 
 export type MarketChances = {
@@ -679,8 +711,11 @@ function planInner(tone: Tone, risk: AiRisk | null, safety: Safety | null | unde
   if (established && marketCall(market) === "swings") {
     return {
       tone: "muted" as Tone,
-      title: "Swings both ways this hour",
-      sub: `It is likely to move 10% within the hour either way (${pct(Math.min(market.up10, market.down10))}+ chance each), with no clear direction: normal for memecoins`,
+      title: market.up20 >= market.down20 ? "Big swings, leans up this hour" : "Big swings, leans down this hour",
+      sub:
+        market.up20 >= market.down20
+          ? `${pct(market.up20)} chance it goes up 20% this hour, ${pct(market.down20)} chance it falls 20%. It will likely move 10% both ways on the way (${pct(Math.min(market.up10, market.down10))}+ each)`
+          : `${pct(market.down20)} chance it falls 20% this hour, ${pct(market.up20)} chance it goes up 20%. It will likely move 10% both ways on the way (${pct(Math.min(market.up10, market.down10))}+ each)`,
       stepsTitle: "Trade plan",
       steps: ["Small size: 1 to 2% of your balance", `Take profit at +10%${at(1.1)}, stop loss -8%${at(0.92)}`, "Don't hold through a big drop"],
       watch,
@@ -790,11 +825,18 @@ function Decision({ call, rug, timeline, live, crash, safety }: { call: ReturnTy
           const Icon = l.dir === "up" ? ArrowUpRight : l.dir === "down" ? ArrowDownRight : l.dir === "both" ? ArrowUpDown : l.dir === "flat" ? ArrowRight : Minus;
           const cls = l.dir === "up" ? "text-positive" : l.dir === "down" ? "text-negative" : l.dir === "both" ? "text-warning" : l.dir === "flat" ? "text-text" : "text-muted";
           return (
-            <li key={label} className="flex items-center gap-2.5 px-3 py-2">
-              <span className="w-28 shrink-0 text-xs text-text-2">{label}</span>
-              <Icon size={16} strokeWidth={2} className={`shrink-0 ${cls}`} />
-              <span className={`text-sm font-medium ${cls}`}>{l.word}</span>
-              <span className="ml-auto truncate text-right text-[11px] text-muted">{l.detail}</span>
+            <li key={label} className="px-3 py-2">
+              <div className="flex items-center gap-2.5">
+                <span className="w-28 shrink-0 text-xs text-text-2">{label}</span>
+                <Icon size={16} strokeWidth={2} className={`shrink-0 ${cls}`} />
+                <span className={`text-sm font-medium ${cls}`}>{l.word}</span>
+                {l.conf && (
+                  <span className="ml-auto shrink-0 rounded border border-border px-1.5 text-[11px] text-text-2" title="How sure Kixo AI is about this call">
+                    {l.conf}
+                  </span>
+                )}
+              </div>
+              {l.detail && <p className="mt-0.5 pl-[7.625rem] text-xs leading-5 text-text-2">{l.detail}</p>}
             </li>
           );
         })}
@@ -867,26 +909,25 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
     [
       "Next 1 minute",
       sc && sc.first_up_1m != null && sc.first_down_1m != null
-        ? firstWords(sc.first_up_1m, sc.first_down_1m, "±10%", 0.35)
+        ? firstCall(sc.first_up_1m, sc.first_down_1m, 10, "next minute")
         : sc
-        ? lean(sc.up10_1m, sc.down15_2m, "of +10%", "of -15% within 2 min")
+        ? reachCall(sc.up10_1m, sc.down15_2m, "10% in the next minute", "15% within 2 minutes", "")
         : marketChances?.first_up_1m != null && marketChances.first_down_1m != null
-          ? firstWords(marketChances.first_up_1m, marketChances.first_down_1m, "±2%", 0.4)
+          ? firstCall(marketChances.first_up_1m, marketChances.first_down_1m, 2, "next minute")
         : marketChances?.up2_1m != null && marketChances.down2_1m != null
-          ? // Established coins move less (about 8% of minutes see a 2% move): lines to match.
-          lean(marketChances.up2_1m, marketChances.down2_1m, "of +2%", "of -2%", 0.3, 0.18, 0.25)
+          ? reachCall(marketChances.up2_1m, marketChances.down2_1m, "2%", "2%", "in the next minute")
           : none(established && !market.done ? "working it out" : why),
     ],
     [
       "Next 10 minutes",
       sc && sc.first_up_10m != null && sc.first_down_10m != null
-        ? firstWords(sc.first_up_10m, sc.first_down_10m, "±30%", 0.4)
+        ? firstCall(sc.first_up_10m, sc.first_down_10m, 30, "next 10 minutes")
         : sc && sc.up30_10m != null && sc.down50_10m != null
-        ? lean(sc.up30_10m, sc.down50_10m, "of +30%", "of falling to half", 0.4, 0.25, 0.35)
+        ? reachCall(sc.up30_10m, sc.down50_10m, "30%", "50%", "in the next 10 minutes")
         : marketChances?.first_up_10m != null && marketChances.first_down_10m != null
-          ? firstWords(marketChances.first_up_10m, marketChances.first_down_10m, "±5%", 0.45)
+          ? firstCall(marketChances.first_up_10m, marketChances.first_down_10m, 5, "next 10 minutes")
         : marketChances?.up5_10m != null && marketChances.down5_10m != null
-          ? lean(marketChances.up5_10m, marketChances.down5_10m, "of +5%", "of -5%", 0.4, 0.25, 0.3)
+          ? reachCall(marketChances.up5_10m, marketChances.down5_10m, "5%", "5%", "in the next 10 minutes")
           : none(established && !market.done ? "working it out" : why),
     ],
     [
@@ -894,16 +935,13 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
       established
         ? marketChances
           ? marketChances.first_up_1h != null && marketChances.first_down_1h != null
-            ? firstWords(marketChances.first_up_1h, marketChances.first_down_1h, "±10%", 0.5)
-            : lean(marketChances.up10, marketChances.down10, "of +10%", "of -10%")
+            ? firstCall(marketChances.first_up_1h, marketChances.first_down_1h, 10, "next hour")
+            : reachCall(marketChances.up20, marketChances.down20, "20%", "20%", "this hour")
           : none(market.done ? "no forecast for this coin" : "working it out")
         : risk
-          ? lean(Math.min(risk.pump, 0.4), risk.dump, "of doubling", "of losing most of its value", 0.4, 0.2)
+          ? hourCall(risk.dump, risk.pump)
           : early && watching
-            ? (() => {
-                const l = lean(Math.min(early.pump, 0.4), early.dump, "of doubling", "of losing most of its value", 0.4, 0.2);
-                return { ...l, detail: `${l.detail} · ${AI_EARLY_S}s read, surer at minute 2` };
-              })()
+            ? hourCall(early.dump, early.pump, ` From its first ${AI_EARLY_S} seconds; surer at minute 2.`)
             : none("scored at minute 2"),
     ],
   ];

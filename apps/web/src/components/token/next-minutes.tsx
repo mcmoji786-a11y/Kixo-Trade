@@ -113,7 +113,13 @@ export function NextMinutes({ nm }: { nm: NextMinutesState }) {
 
 /** One horizon in plain words: which way it leans and how sure. `strong` and `lean` are
  *  the chances at which a side is called likely or leaning. */
-export type Lean = { word: string; dir: "up" | "down" | "flat" | "both" | "none"; detail: string };
+export type Lean = {
+  word: string;
+  dir: "up" | "down" | "flat" | "both" | "none";
+  detail: string;
+  /** How sure the call is (the popup's "What happens next" always picks a side). */
+  conf?: "Strong" | "Medium" | "Weak";
+};
 /** Checked against what coins really did (ai/check_next_minutes.py): when both chances are
  *  high the coin swings hard both ways, so that is said as one warning, not as up or down. */
 /** The way a person would say it. "Likely" only when it is more likely than not (50%+)

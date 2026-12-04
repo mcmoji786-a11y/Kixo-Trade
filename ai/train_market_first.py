@@ -23,6 +23,7 @@ from pathlib import Path
 
 import lightgbm as lgb
 import numpy as np
+import pandas as pd
 from sklearn.metrics import roc_auc_score
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -37,6 +38,53 @@ PARAMS = dict(learning_rate=0.03, num_leaves=31, min_child_samples=200, colsampl
 # coins did, and the same for "down first".
 MARGIN = 0.15
 MIN_LIFT = 0.05
+
+
+# The minute-by-minute shape of the last half hour: direction often shows here first.
+FLOW = ["mom1", "mom3", "mom5", "mom10", "pos30", "dd30", "rise30", "upmins10", "streak", "vol5_30"]
+FEATURES = list(tm.FEATURES) + FLOW
+
+
+def flow_features(ts, ps, i):
+    """Short-term moves from one price a minute: the last 1 to 10 minutes, where the price
+    sits in its 30-minute range, how many of the last 10 minutes went up, the current run
+    of same-direction minutes, and whether it got jumpier. Shared with serve.py."""
+    t, p = ts[i], ps[i]
+
+    def back(sec):
+        j = np.searchsorted(ts, t - sec)
+        return ps[j] if j < i and abs(ts[j] - (t - sec)) <= max(60, sec // 3) else None
+
+    mom = {}
+    for k, sec in (("mom1", 60), ("mom3", 180), ("mom5", 300), ("mom10", 600)):
+        b = back(sec)
+        mom[k] = (p / b - 1) * 100 if b else 0.0
+    j30 = np.searchsorted(ts, t - 1800)
+    w = ps[j30 : i + 1]
+    hi, lo = (float(w.max()), float(w.min())) if len(w) else (p, p)
+    j10 = np.searchsorted(ts, t - 600)
+    d10 = np.diff(ps[j10 : i + 1])
+    d = np.diff(w)
+    streak = 0
+    if len(d):
+        sign = np.sign(d[-1])
+        for x in d[::-1]:
+            if np.sign(x) != sign or sign == 0:
+                break
+            streak += 1
+        streak *= int(sign)
+    lr = np.diff(np.log(w)) if len(w) > 2 else np.array([0.0])
+    v30 = float(np.std(lr)) if len(lr) > 3 else 0.0
+    v5 = float(np.std(lr[-5:])) if len(lr) >= 5 else 0.0
+    return {
+        **mom,
+        "pos30": (p - lo) / (hi - lo) if hi > lo else 0.5,
+        "dd30": (p / hi - 1) * 100 if hi > 0 else 0.0,
+        "rise30": (p / lo - 1) * 100 if lo > 0 else 0.0,
+        "upmins10": float((d10 > 0).mean()) if len(d10) else 0.5,
+        "streak": float(streak),
+        "vol5_30": v5 / v30 if v30 > 0 else 1.0,
+    }
 
 
 def first_move(ts, ps, i, secs, move):
@@ -66,18 +114,18 @@ def build(series, rows):
         ys = {h: first_move(ts, ps, i, secs, move) for h, (secs, move) in HORIZONS.items()}
         if ys["1h"] is None:
             continue
-        feats = {**feats, **tm.series_features(ts, ps, i)}
-        X.append([feats[k] for k in tm.FEATURES])
+        feats = {**feats, **tm.series_features(ts, ps, i), **flow_features(ts, ps, i)}
+        X.append([feats[k] for k in FEATURES])
         for h in HORIZONS:
             Y[h].append(np.nan if ys[h] is None else ys[h])
         T.append(t)
-    return np.array(X, dtype=np.float64), {h: np.array(v, dtype=np.float64) for h, v in Y.items()}, np.array(T)
+    return pd.DataFrame(X, columns=FEATURES, dtype=np.float64), {h: np.array(v, dtype=np.float64) for h, v in Y.items()}, np.array(T)
 
 
 def fit(X, y):
     cut = int(len(X) * 0.9)
     m = lgb.LGBMClassifier(n_estimators=3000, **PARAMS)
-    m.fit(X[:cut], y[:cut], eval_X=X[cut:], eval_y=y[cut:], eval_metric="auc", callbacks=[lgb.early_stopping(100, verbose=False)])
+    m.fit(X.iloc[:cut], y[:cut], eval_X=X.iloc[cut:], eval_y=y[cut:], eval_metric="auc", callbacks=[lgb.early_stopping(100, verbose=False)])
     m2 = lgb.LGBMClassifier(n_estimators=max(50, int((m.best_iteration_ or 500) * 1.1)), **PARAMS)
     m2.fit(X, y)
     return m2
@@ -89,7 +137,7 @@ def main():
     series, rows = tm.load()
     X, Y, T = build(series, rows)
     order = np.argsort(T)
-    X, T = X[order], T[order]
+    X, T = X.iloc[order].reset_index(drop=True), T[order]
     Y = {h: v[order] for h, v in Y.items()}
     print(f"  {len(X):,} samples", flush=True)
     if len(X) < 5000:
@@ -107,6 +155,8 @@ def main():
             yt = (y == val).astype(int)
             m = fit(X[ok_tr], yt[ok_tr])
             p = m.predict_proba(X[ok_te])[:, 1]
+            gain = dict(zip(FEATURES, m.booster_.feature_importance("gain")))
+            res[f"{name}_top_features"] = [k for k, _ in sorted(gain.items(), key=lambda kv: -kv[1])[:8]]
             preds[name] = p
             res[f"{name}_auc"] = float(roc_auc_score(yt[ok_te], p))
             res[f"{name}_base"] = float(yt[ok_te].mean())
