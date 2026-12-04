@@ -332,18 +332,24 @@ function draw(g: CanvasRenderingContext2D, w: number, h: number, m: Model, p: nu
   const padB = 12;
   const now = m.t0 + (m.t1 - m.t0) * p;
   const pct = (v: number) => (v / m.ref - 1) * 100;
-  const lo = Math.min(pct(m.lo), 0);
-  const hi = Math.max(pct(m.hi), 0);
-  const range = hi - lo || 1;
+  // Memecoins move 10x and more: past 4x between low and high the scale is logarithmic,
+  // so the part around the trade stays readable.
+  const loP = Math.min(m.lo, m.ref);
+  const hiP = Math.max(m.hi, m.ref);
+  const log = loP > 0 && hiP / loP > 4;
+  const k = (v: number) => (log ? Math.log(Math.max(v, loP)) : v);
+  const kLo = k(loP);
+  const kRange = k(hiP) - kLo || 1;
   const X = (t: number) => padL + ((t - m.t0) / (m.t1 - m.t0)) * (w - padL - padR);
-  const Y = (v: number) => padT + (1 - (pct(v) - lo) / range) * (h - padT - padB);
+  const Y = (v: number) => padT + (1 - (k(v) - kLo) / kRange) * (h - padT - padB);
   g.clearRect(0, 0, w, h);
 
   // Grid and % labels.
   g.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
   g.textBaseline = "middle";
   for (let i = 0; i <= 4; i++) {
-    const v = lo + (range * i) / 4;
+    const kv = kLo + (kRange * i) / 4;
+    const v = pct(log ? Math.exp(kv) : kv);
     const y = padT + (1 - i / 4) * (h - padT - padB);
     g.strokeStyle = C.grid;
     g.lineWidth = 1;
@@ -352,7 +358,7 @@ function draw(g: CanvasRenderingContext2D, w: number, h: number, m: Model, p: nu
     g.lineTo(w - padR, y);
     g.stroke();
     g.fillStyle = C.muted;
-    g.fillText(`${v >= 0 ? "+" : ""}${Math.round(v)}%`, w - padR + 8, y);
+    g.fillText(axis(v), w - padR + 8, y);
   }
   // The first buy's price.
   const y0 = Y(m.ref);
@@ -420,7 +426,7 @@ function draw(g: CanvasRenderingContext2D, w: number, h: number, m: Model, p: nu
     g.font = "500 11px ui-monospace, SFMono-Regular, Menlo, monospace";
     g.fillStyle = up ? C.pos : C.neg;
     const mv = pct(last.c);
-    const txt = `${mv >= 0 ? "+" : ""}${mv.toFixed(mv > -10 && mv < 10 ? 1 : 0)}%`;
+    const txt = mv >= 1000 ? axis(mv) : `${mv >= 0 ? "+" : ""}${mv.toFixed(mv > -10 && mv < 10 ? 1 : 0)}%`;
     g.fillText(txt, Math.min(X(last.t) + 8, w - padR - g.measureText(txt).width - 2), Math.max(padT + 6, Y(last.c) - 12));
   }
 
@@ -445,6 +451,12 @@ function draw(g: CanvasRenderingContext2D, w: number, h: number, m: Model, p: nu
 }
 
 /* ---------------- Words and numbers ---------------- */
+
+/** A move from the first buy: "+45%", "-80%", and "12x" once it is past +1000%. */
+function axis(v: number) {
+  if (v >= 1000) return `${Math.round(1 + v / 100)}x`;
+  return `${v >= 0 ? "+" : ""}${Math.round(v)}%`;
+}
 
 function summary(marks: ReplayMark[]) {
   const sells = marks.filter((m) => m.side === "sell");
