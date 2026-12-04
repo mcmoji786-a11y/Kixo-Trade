@@ -89,7 +89,9 @@ export function NewsFeed({ onClose }: { onClose?: () => void }) {
             </button>
           )}
         </label>
-        <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Filter news">
+        {/* One row that scrolls sideways: counts arriving with the news used to wrap it onto
+            another line and push the whole list down. */}
+        <div className="no-scrollbar mt-2 flex gap-1 overflow-x-auto" role="group" aria-label="Filter news">
           {NEWS_FILTERS.map((f) => (
             <button
               key={f.key}

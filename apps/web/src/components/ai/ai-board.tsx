@@ -221,6 +221,18 @@ const money = (v: number | null | undefined) => (v == null ? "—" : v >= 1e6 ? 
 /** Tab 1: the live feed of every coin the AI judged, the second-look picks, and its record. */
 function Picks({ data }: { data: Overview | null }) {
   const now = useNow();
+  // Until the first answer the order is not known (picks go above the feed when there are
+  // any), so placeholders hold the space instead of blocks appearing and pushing others.
+  if (!data)
+    return (
+      <div role="status" aria-label="Loading Kixo AI" className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="skel h-[560px] rounded-2xl" />
+        <div className="flex flex-col gap-4">
+          <div className="skel h-[220px] rounded-2xl" />
+          <div className="skel h-[320px] rounded-2xl" />
+        </div>
+      </div>
+    );
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="flex min-w-0 flex-col gap-4">
