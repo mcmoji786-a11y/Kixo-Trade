@@ -26,7 +26,7 @@ BACKUP = Path("E:/KixoData/server-backup")
 SERVER = ["-P", "10059", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes"]
 HOST = "administrator@209.209.40.179"
 REMOTE = "/opt/kixo/run/data"
-PULL = ["ai_outcomes.jsonl", "ai_ck_outcomes.jsonl", "funders.jsonl"]
+PULL = ["ai_outcomes.jsonl", "ai_ck_outcomes.jsonl", "funders.jsonl", "coin_wallets.jsonl"]
 
 # The app's own bands (apps/web: ai-board.tsx): dump chance 40%+ is "High risk".
 HIGH, MEDIUM = 0.40, 0.20
@@ -90,6 +90,10 @@ def bands(rows: list[dict]) -> dict:
     # Of the High warnings, how many were wrong (the coin did not crash).
     high = [r for r in rows if r.get("dump", 0) >= HIGH]
     out["false_alarm"] = (sum(not r.get("dumped") for r in high) / len(high)) if high else None
+    # A softer view of the same warnings: fell by half or more within the hour (still a big
+    # loss for a buyer), and the ones that doubled instead.
+    out["high_fell_half"] = (sum(r.get("low_x", 1) <= 0.5 for r in high) / len(high)) if high else None
+    out["high_doubled"] = (sum(bool(r.get("doubled")) for r in high) / len(high)) if high else None
     return out
 
 
@@ -102,6 +106,21 @@ def live_summary(rows: list[dict], now: float) -> dict:
         "all": bands(rows),
         "last_24h": bands(last_day),
         "newest_at": max((r["at"] for r in rows), default=None),
+    }
+
+
+def scan_summary(rows: list[dict], now: float) -> dict:
+    """The wallet scan (since 2026-12-04): how many launches had their dev and first buyers
+    checked, and how much of it was known when the AI judged them."""
+    day = [r for r in rows if now - r.get("at", 0) <= 86400]
+    ws = [w for r in day for w in r.get("wallets", [])]
+    known = [w for w in ws if w.get("known")]
+    fresh = [w for w in known if w.get("first")]
+    return {
+        "coins_24h": len(day),
+        "coins_all": len(rows),
+        "wallets_known": (len(known) / len(ws)) if ws else None,
+        "fresh_share": (len(fresh) / len(known)) if known else None,
     }
 
 
@@ -198,9 +217,13 @@ def day_page(day: str, s: dict) -> str:
 <p>Every coin the AI scored 2 minutes after launch, and what the coin really did in the next hour.</p>
 {band_table(d)}
 <p>Crashes it warned about beforehand: <b>{pct(d['warned'])}</b> · High risk warnings that were wrong: <b>{pct(d['false_alarm'])}</b></p>
+<p>High risk coins that fell by half or more: <b>{pct(d.get('high_fell_half'))}</b> · that doubled instead: <b>{pct(d.get('high_doubled'))}</b></p>
 <h2>Live on the server: everything since {html.escape(str(live['since']))}</h2>
 {band_table(a)}
 <p>Crashes it warned about beforehand: <b>{pct(a['warned'])}</b> · High risk warnings that were wrong: <b>{pct(a['false_alarm'])}</b></p>
+<p>High risk coins that fell by half or more: <b>{pct(a.get('high_fell_half'))}</b> · that doubled instead: <b>{pct(a.get('high_doubled'))}</b></p>
+<h2>Wallet scan (data for the next model)</h2>
+<p>Launches whose dev and first 20 buyers were checked (who funded them, how new, how active): <b>{s.get('scan', {}).get('coins_24h', 0):,}</b> in the last 24 hours, {s.get('scan', {}).get('coins_all', 0):,} in all. Known when the AI judged them: <b>{pct(s.get('scan', {}).get('wallets_known'))}</b> of the wallets; fresh wallets among them: <b>{pct(s.get('scan', {}).get('fresh_share'))}</b>.</p>
 <h2>Test on unseen days (tonight's training)</h2>
 {train}
 <p class=muted>"Crashed" = the price fell to 30% or less of its 2-minute price within the hour. This is a safety detector: it does not say what to buy.</p>
@@ -282,6 +305,7 @@ def main() -> int:
         "made": now.astimezone().strftime("%Y-%m-%d %H:%M"),
         "training": train,
         "live": live,
+        "scan": scan_summary(read_lines(BACKUP / "coin_wallets.jsonl"), now.timestamp()),
         "warnings": warnings(train, prev, live, problems, now.timestamp()),
     }
     folder = OUT / day

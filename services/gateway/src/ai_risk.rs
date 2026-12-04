@@ -153,6 +153,32 @@ struct Pending {
     launchpad: String,
     first_ts: Option<i64>,
     trades: Vec<Value>,
+    /// Whether its dev and first buyers are being checked (funders.rs `scan_launch`).
+    wallet_scan: bool,
+}
+
+/// A launch's wallets are checked once it is this old and has this many buyers: enough
+/// to be worth it, early enough to finish within its first 2 minutes.
+const SCAN_AFTER_S: i64 = 15;
+const SCAN_MIN_BUYERS: usize = 6;
+
+/// The dev, then the first buyers in buying order (funders.rs AUTO_WALLETS in all).
+fn launch_wallets(p: &Pending) -> Vec<String> {
+    let mut out = vec![p.creator.clone()];
+    for t in &p.trades {
+        if t["side"] != "buy" {
+            continue;
+        }
+        if let Some(w) = t["wallet"].as_str() {
+            if !w.is_empty() && !out.iter().any(|o| o == w) {
+                out.push(w.to_string());
+                if out.len() >= crate::funders::AUTO_WALLETS {
+                    break;
+                }
+            }
+        }
+    }
+    out
 }
 
 #[derive(Default)]
@@ -189,7 +215,7 @@ pub fn coin(t: &NewToken) {
     }
     s.pending.insert(
         t.mint.clone(),
-        Pending { creator: t.creator.clone(), launchpad: t.launchpad.clone(), first_ts: None, trades: Vec::new() },
+        Pending { creator: t.creator.clone(), launchpad: t.launchpad.clone(), first_ts: None, trades: Vec::new(), wallet_scan: false },
     );
 }
 
@@ -273,6 +299,27 @@ pub async fn run(ctx: AiCtx) {
                 }
             }
         }
+        // Launches old and busy enough: start checking their dev and first buyers, so the
+        // facts are in by the time the window closes (saved with the score for training).
+        if on && ctx.admin.wallet_scan() {
+            let due: Vec<(String, Vec<String>)> = {
+                let s = store().lock().expect("ai store lock");
+                s.pending
+                    .iter()
+                    .filter(|(_, p)| !p.wallet_scan && p.first_ts.is_some_and(|f| t >= f + SCAN_AFTER_S))
+                    .map(|(m, p)| (m.clone(), launch_wallets(p)))
+                    .filter(|(_, ws)| ws.len() > SCAN_MIN_BUYERS)
+                    .collect()
+            };
+            for (mint, wallets) in due {
+                if !crate::funders::scan_launch(ctx.app.clone(), mint.clone(), wallets) {
+                    break;
+                }
+                if let Some(p) = store().lock().expect("ai store lock").pending.get_mut(&mint) {
+                    p.wallet_scan = true;
+                }
+            }
+        }
         // Coins whose window closed (a few seconds of grace for late trades), and coins
         // that never traded: dropped after 10 minutes.
         let ready: Vec<(String, Pending)> = {
@@ -293,10 +340,18 @@ pub async fn run(ctx: AiCtx) {
                     out.push((m, p));
                 }
             }
+            drop(s);
             // Never-traded coins: the board drops them; drop them here too when gone.
-            let board = ctx.app.board.lock().expect("board lock");
-            for m in stale {
-                if !board.tokens.contains_key(&m) {
+            // The board is read with the AI store unlocked: the chat holds the board while
+            // it reads AI scores, and holding both the other way round froze the gateway
+            // (2026-12-04: every thread waited on the other's lock).
+            let gone: Vec<String> = {
+                let board = ctx.app.board.lock().expect("board lock");
+                stale.into_iter().filter(|m| !board.tokens.contains_key(m)).collect()
+            };
+            if !gone.is_empty() {
+                let mut s = store().lock().expect("ai store lock");
+                for m in gone {
                     s.pending.remove(&m);
                 }
             }
@@ -319,6 +374,10 @@ pub async fn run(ctx: AiCtx) {
                 let (s, k) = (l["v_sol"].as_f64().unwrap_or(0.0), l["v_tokens"].as_f64().unwrap_or(0.0));
                 if k > 0.0 { s / k } else { 0.0 }
             });
+            // What was known about its wallets when it was judged, for the next training.
+            if p.wallet_scan {
+                crate::funders::save_snapshot(&mint, t, crate::funders::snapshot(&launch_wallets(&p)));
+            }
             let body = json!({ "trades": p.trades, "creator": p.creator, "launchpad": p.launchpad, "card": card });
             // Its trades keep being collected for the AI's second look (ai_ck.rs).
             crate::ai_ck::follow(&mint, &p.creator, &p.launchpad, p.trades);
@@ -866,6 +925,19 @@ mod tests {
         let s = store().lock().unwrap();
         assert_eq!(s.pending["aiA"].trades.len(), 2);
         assert!(!s.pending.contains_key("aiB"));
+    }
+
+    #[test]
+    fn launch_wallets_are_the_dev_then_first_buyers_once_each() {
+        let t = |side: &str, w: &str| json!({ "side": side, "wallet": w });
+        let p = Pending {
+            creator: "DEV".into(),
+            launchpad: String::new(),
+            first_ts: Some(0),
+            trades: vec![t("buy", "DEV"), t("buy", "A"), t("sell", "S"), t("buy", "B"), t("buy", "A"), t("buy", "")],
+            wallet_scan: false,
+        };
+        assert_eq!(launch_wallets(&p), ["DEV", "A", "B"]);
     }
 }
 

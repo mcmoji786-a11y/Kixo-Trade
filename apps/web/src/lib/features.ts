@@ -53,6 +53,7 @@ export type Features = {
   notes: boolean;
   chart_marks: boolean;
   tv_chart: boolean;
+  wallet_scan: boolean;
   sniper_backtest: boolean;
   db_cleanup: boolean;
   kol_tracker: boolean;
@@ -128,6 +129,7 @@ export const ALL_ON: Features = {
   notes: true,
   chart_marks: true,
   tv_chart: true,
+  wallet_scan: true,
   sniper_backtest: true,
   db_cleanup: true,
   kol_tracker: true,
@@ -206,6 +208,7 @@ export const FEATURE_LIST: { key: keyof Features; label: string; hint: string }[
   { key: "tour", label: "Welcome tour", hint: "A one-minute guided tour of the platform for new users, step by step on the real screen. Users can replay it from Settings" },
   { key: "social", label: "Community", hint: "Trader profiles, following traders, the live trade feed, the leaderboard and one-tap copying of Kixo traders (demo trades only)" },
   { key: "ai_chat", label: "Ask Kixo AI: language model", hint: "The AI page's chat answers with a free language model (Gemini, Groq, OpenRouter keys in .env), kept to Solana and crypto. Off: built-in answers from Kixo's data only" },
+  { key: "wallet_scan", label: "Wallet scan", hint: "Kixo AI: each busy launch's dev and first 20 buyers are checked in the background (who funded them, how new and how active), saved for training. Uses the free RPC lane first" },
   { key: "ai_risk", label: "Kixo AI risk", hint: "Sol Radar and the trade page: the trained model's chance a new coin dumps 70%+ or doubles within an hour, judged from its first 2 minutes. Needs the AI service (ai/serve.py)" },
   { key: "auto_wallet", label: "Auto-trade wallet (24/7)", hint: "A second wallet whose key Kixo holds, so orders, grids, copies, the sniper and the AI agent trade 24/7. Its money can only go back to the user's main Kixo wallet" },
   { key: "wallet_monitor", label: "Wallet Monitor", hint: "Follow wallets and get alerts" },

@@ -213,6 +213,9 @@ pub struct FeatureFlags {
     /// The trade page chart on TradingView's Advanced Charts (licensed; files kept out of
     /// git). Off: Kixo's own chart.
     pub tv_chart: bool,
+    /// Wallet scan: each busy launch's dev and first buyers are checked in the background
+    /// (funder, age, activity) and saved with the AI's score for training (funders.rs).
+    pub wallet_scan: bool,
     pub sniper_backtest: bool,
     /// Old automatic demo trades deleted every 6 hours (cleanup.rs).
     pub db_cleanup: bool,
@@ -301,6 +304,7 @@ impl Default for FeatureFlags {
             notes: true,
             chart_marks: true,
             tv_chart: true,
+            wallet_scan: true,
             sniper_backtest: true,
             db_cleanup: true,
             kol_tracker: true,
@@ -524,6 +528,11 @@ impl AdminState {
 
     pub fn ai_risk(&self) -> bool {
         self.features.lock().expect("features lock").ai_risk
+    }
+
+    /// Whether new launches' wallets are checked for the AI (funders.rs `scan_launch`).
+    pub fn wallet_scan(&self) -> bool {
+        self.features.lock().expect("features lock").wallet_scan
     }
 
     /// Whether deposits into Kixo wallets are open.

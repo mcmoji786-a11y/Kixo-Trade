@@ -85,9 +85,12 @@ def main():
     day = dt.datetime.now().strftime("%Y-%m-%d")
     folder = OUT / day
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "feature-lab.json").write_text(json.dumps(res, indent=2), encoding="utf8")
-    (folder / "feature-lab.html").write_text(page(res), encoding="utf8")
-    print(f"verdict: {res['verdict']}  ({folder / 'feature-lab.html'})")
+    from features import WINDOW
+    res["window_s"] = WINDOW
+    name = "feature-lab" if WINDOW == 120 else f"feature-lab-{WINDOW}s"
+    (folder / f"{name}.json").write_text(json.dumps(res, indent=2), encoding="utf8")
+    (folder / f"{name}.html").write_text(page(res), encoding="utf8")
+    print(f"verdict: {res['verdict']}  ({folder / (name + '.html')})")
 
 
 def pct(x):
@@ -108,7 +111,7 @@ def page(r):
             rows.append(f"<tr><td>{label}</td><td>{name}</td><td class=n>{fmt(a)}</td><td class=n><span class={'ok' if good else 'muted'}>{fmt(b)}</span></td></tr>")
     gain = "".join(f"<tr><td>{html.escape(f)}</td><td class=n>{g * 100:.1f}%</td></tr>" for f, g in r["targets"]["dump"]["new_feature_gain"].items())
     return f"""<!doctype html><meta charset=utf-8><title>Feature lab {r['made']}</title><style>{css}</style>
-<h1>Feature lab: new measurements vs today's</h1>
+<h1>Feature lab: new measurements vs today's, first {r.get('window_s', 120)} seconds</h1>
 <p class=muted>Made {r['made']} · trained on {r['train']:,} of Kixo's own coins, tested on the newest {r['test']:,} that neither model saw · <a href="report.html">day report</a></p>
 <h2>Verdict: {html.escape(r['verdict'])}</h2>
 <table><tr><th>Model</th><th>Measure</th><th>Today's measurements</th><th>With the new ones</th></tr>{''.join(rows)}</table>
