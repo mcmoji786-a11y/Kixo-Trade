@@ -20,10 +20,10 @@ export function ReplayHost() {
   const spec = useReplay();
   const on = useFeatures().replay;
   if (!spec || !on) return null;
-  return <TradeReplay key={`${spec.mint}${spec.marks[0]?.ts}`} spec={spec} />;
+  return <TradeReplay key={`${spec.mint}${spec.marks[0]?.ts ?? "coin"}`} spec={spec} />;
 }
 
-type Event = { t: number; kind: "early" | "score" | "buy" | "sell" | "peak"; text: string; sub?: string; color: string };
+type Event = { t: number; kind: "early" | "score" | "buy" | "sell" | "peak" | "low" | "dev" | "big"; text: string; sub?: string; color: string; buy?: boolean };
 type Model = { bars: { t: number; c: number }[]; t0: number; t1: number; ref: number; lo: number; hi: number; events: Event[]; firstBuy: number; aiLead: string | null };
 
 function TradeReplay({ spec }: { spec: ReplaySpec }) {
@@ -176,6 +176,118 @@ function Timeline({ model, now }: { model: Model; now: number }) {
 /* ---------------- Model: what the replay shows ---------------- */
 
 function build(d: ReplayData, marks: ReplayMark[]): Model {
+  return marks.length ? buildTrade(d, marks) : buildCoin(d);
+}
+
+function aiCalls(d: ReplayData): [AiCall, "early" | "score"][] {
+  const calls: [AiCall, "early" | "score"][] = [];
+  if (d.ai?.early) calls.push([d.ai.early, "early"]);
+  if (d.ai?.score) calls.push([d.ai.score, "score"]);
+  return calls;
+}
+
+function callEvent(c: AiCall, kind: "early" | "score"): Event {
+  const w = callWord(c);
+  return {
+    t: c.at,
+    kind,
+    text: kind === "early" ? `Kixo AI 30-second read: ${w.word}` : `Kixo AI 2-minute score: ${w.word}`,
+    sub: w.tone === "good" ? `${pctOf(c.pump)} chance to 2x` : `${pctOf(c.dump)} crash chance`,
+    color: TONE[w.tone],
+  };
+}
+
+/** Chart points from t0 to t1: the price before t0 starts it, the last price carries on to
+ *  t1 (candles exist only where the coin traded). */
+function barsOf(candles: Candle[], t0: number, t1: number) {
+  const before = candles.filter((c) => c.t < t0).pop();
+  const inside = bucket(
+    candles.filter((c) => c.t >= t0 && c.t <= t1),
+    t0,
+    t1,
+  );
+  const bars = [...(before ? [{ t: t0, c: before.c }] : []), ...inside];
+  if (bars.length && bars[bars.length - 1].t < t1) bars.push({ t: t1, c: bars[bars.length - 1].c });
+  return bars;
+}
+
+function range(bars: { c: number }[]) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const b of bars) {
+    lo = Math.min(lo, b.c);
+    hi = Math.max(hi, b.c);
+  }
+  return { lo, hi };
+}
+
+/** A coin's story from launch (or the oldest chart Kixo has) to now: Kixo AI's calls, the
+ *  dev's trades, the biggest buys and sells, the top and the fall from it. */
+function buildCoin(d: ReplayData): Model {
+  const candles = [...d.candles].sort((a, b) => a.t - b.t);
+  const nowS = Date.now() / 1000;
+  const first = candles[0]?.t ?? nowS - 60;
+  const zero = d.launched && d.launched >= first - 600 ? d.launched : first;
+  const t0 = Math.min(zero, first) - 5;
+  const t1 = Math.max(nowS, t0 + 60);
+  const bars = barsOf(candles, t0, t1);
+  const ref = bars.find((b) => b.t >= zero)?.c || bars[0]?.c || 1;
+  const { lo, hi } = range(bars);
+  const at = (t: number) => priceAt(bars, t);
+  const fromLaunch = (t: number) => {
+    const v = ref > 0 ? (at(t) / ref - 1) * 100 : 0;
+    return v >= 1000 ? `${Math.round(1 + v / 100)}x from launch` : `${v >= 0 ? "+" : ""}${Math.round(v)}% from launch`;
+  };
+
+  const near = aiCalls(d).filter(([c]) => c.at >= t0);
+  const events: Event[] = near.map(([c, k]) => callEvent(c, k));
+
+  // The dev: each buy, and their sells together (one line per burst of selling).
+  const moments = (d.moments ?? []).filter((m) => m.ts >= t0);
+  const dev = moments.filter((m) => m.dev);
+  let burst: { t: number; sol: number; n: number } | null = null;
+  const flush = () => {
+    if (burst) events.push({ t: burst.t, kind: "dev", text: `Dev sold ${sol(burst.sol)}`, sub: fromLaunch(burst.t), color: C.warn, buy: false });
+    burst = null;
+  };
+  for (const m of dev) {
+    if (m.buy) {
+      flush();
+      events.push({ t: m.ts, kind: "dev", text: `Dev bought ${sol(m.sol)}`, color: C.warn, buy: true });
+    } else if (burst && m.ts - burst.t <= 60) {
+      burst.sol += m.sol;
+      burst.n++;
+    } else {
+      flush();
+      burst = { t: m.ts, sol: m.sol, n: 1 };
+    }
+  }
+  flush();
+  if (d.dev && d.dev.sold_share >= 0.95 && d.dev.sold_sol > 0) {
+    const last = events.filter((e) => e.kind === "dev" && e.buy === false).pop();
+    if (last) last.sub = `${fromLaunch(last.t)} · the dev has now sold everything`;
+  }
+
+  // The biggest trades by others (at most 6).
+  const big = moments
+    .filter((m) => !m.dev)
+    .sort((a, b) => b.sol - a.sol)
+    .slice(0, 6);
+  for (const m of big) events.push({ t: m.ts, kind: "big", text: `${m.buy ? "Big buy" : "Big sell"} ${sol(m.sol)}`, sub: fromLaunch(m.ts), color: m.buy ? C.pos : C.neg, buy: m.buy });
+
+  // The top, and the fall from it.
+  const top = bars.filter((b) => b.t >= zero).reduce<{ t: number; c: number } | null>((a, b) => (!a || b.c > a.c ? b : a), null);
+  if (top && top.c / ref > 1.1) {
+    events.push({ t: top.t, kind: "peak", text: `Top: ${fromLaunch(top.t)}`, color: C.cyan });
+    const after = bars.filter((b) => b.t > top.t);
+    const low = after.reduce<{ t: number; c: number } | null>((a, b) => (!a || b.c < a.c ? b : a), null);
+    if (low && low.c / top.c < 0.5) events.push({ t: low.t, kind: "low", text: `Fell ${Math.round((1 - low.c / top.c) * 100)}% from the top`, sub: fromLaunch(low.t), color: C.neg });
+  }
+  events.sort((a, b) => a.t - b.t);
+  return { bars, t0, t1, ref, lo, hi, events, firstBuy: zero, aiLead: lead(near, zero, bars, "launch") };
+}
+
+function buildTrade(d: ReplayData, marks: ReplayMark[]): Model {
   const ms = [...marks].sort((a, b) => a.ts - b.ts);
   const firstBuy = (ms.find((m) => m.side === "buy") ?? ms[0]).ts;
   const lastMark = ms[ms.length - 1].ts;
@@ -184,10 +296,7 @@ function build(d: ReplayData, marks: ReplayMark[]): Model {
   const nowS = Date.now() / 1000;
 
   // AI calls close enough to the trade to belong in its story (up to an hour before).
-  const calls: [AiCall, "early" | "score"][] = [];
-  if (d.ai?.early) calls.push([d.ai.early, "early"]);
-  if (d.ai?.score) calls.push([d.ai.score, "score"]);
-  const near = calls.filter(([c]) => c.at >= firstBuy - 3600 && c.at <= nowS);
+  const near = aiCalls(d).filter(([c]) => c.at >= firstBuy - 3600 && c.at <= nowS);
 
   let t0 = Math.min(firstBuy, ...near.map(([c]) => c.at));
   // A coin launched shortly before the trade starts at its launch.
@@ -198,37 +307,12 @@ function build(d: ReplayData, marks: ReplayMark[]): Model {
   t1 = Math.min(nowS, t1 + pad);
   if (t1 <= t0) t1 = t0 + 60;
 
-  // Candles exist only where the coin traded: the price before the window starts it, and
-  // the last price carries on to the end (no trades means no change).
-  const before = candles.filter((c) => c.t < t0).pop();
-  const inside = bucket(
-    candles.filter((c) => c.t >= t0 && c.t <= t1),
-    t0,
-    t1,
-  );
-  const bars = [...(before ? [{ t: t0, c: before.c }] : []), ...inside];
-  if (bars.length && bars[bars.length - 1].t < t1) bars.push({ t: t1, c: bars[bars.length - 1].c });
+  const bars = barsOf(candles, t0, t1);
   const at = (t: number) => priceAt(bars, t);
   const ref = at(firstBuy) || bars[0]?.c || 1;
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const b of bars) {
-    lo = Math.min(lo, b.c);
-    hi = Math.max(hi, b.c);
-  }
+  const { lo, hi } = range(bars);
 
-  const events: Event[] = [];
-  for (const [c, kind] of near) {
-    const w = callWord(c);
-    const crash = `${pctOf(c.dump)} crash chance`;
-    events.push({
-      t: c.at,
-      kind,
-      text: kind === "early" ? `Kixo AI 30-second read: ${w.word}` : `Kixo AI 2-minute score: ${w.word}`,
-      sub: w.tone === "good" ? `${pctOf(c.pump)} chance to 2x` : crash,
-      color: TONE[w.tone],
-    });
-  }
+  const events: Event[] = near.map(([c, k]) => callEvent(c, k));
   for (const m of ms) {
     const move = ref > 0 ? (at(m.ts) / ref - 1) * 100 : 0;
     if (m.side === "buy") events.push({ t: m.ts, kind: "buy", text: m.usd != null ? `Bought ${usd(m.usd)}` : "Bought", color: C.pos });
@@ -243,11 +327,11 @@ function build(d: ReplayData, marks: ReplayMark[]): Model {
   if (top && ref > 0 && top.c / ref - 1 > 0.05) events.push({ t: top.t, kind: "peak", text: `Highest point: +${Math.round((top.c / ref - 1) * 100)}% from the first buy`, color: C.cyan });
   events.sort((a, b) => a.t - b.t);
 
-  return { bars, t0, t1, ref, lo, hi, events, firstBuy, aiLead: lead(near, firstBuy, bars, ref) };
+  return { bars, t0, t1, ref, lo, hi, events, firstBuy, aiLead: lead(near, firstBuy, bars, "first buy") };
 }
 
 /** One plain sentence on what Kixo AI said before the price moved, when it called it. */
-function lead(near: [AiCall, "early" | "score"][], firstBuy: number, bars: { t: number; c: number }[], ref: number): string | null {
+function lead(near: [AiCall, "early" | "score"][], firstBuy: number, bars: { t: number; c: number }[], zero: "first buy" | "launch"): string | null {
   const first = [...near].sort((a, b) => a[0].at - b[0].at)[0];
   if (!first) return null;
   const [c] = first;
@@ -257,7 +341,7 @@ function lead(near: [AiCall, "early" | "score"][], firstBuy: number, bars: { t: 
   const p0 = priceAt(bars, c.at);
   const low = Math.min(...after.map((b) => b.c));
   const high = Math.max(...after.map((b) => b.c));
-  const when = c.at <= firstBuy ? `${span(firstBuy - c.at)} before the first buy` : `${span(c.at - firstBuy)} after the first buy`;
+  const when = c.at <= firstBuy ? `${span(firstBuy - c.at)} before the ${zero}` : `${span(c.at - firstBuy)} after the ${zero}`;
   if (w.tone === "bad" || w.tone === "warn") {
     const fell = p0 > 0 ? Math.round((1 - low / p0) * 100) : 0;
     return fell >= 30 ? `Kixo AI called ${w.word} ${when}. The price then fell ${fell}%.` : `Kixo AI called ${w.word} ${when}.`;
@@ -266,7 +350,6 @@ function lead(near: [AiCall, "early" | "score"][], firstBuy: number, bars: { t: 
     const rose = p0 > 0 ? Math.round((high / p0 - 1) * 100) : 0;
     return rose >= 30 ? `Kixo AI called Good odds ${when}. The price then rose ${rose}%.` : `Kixo AI called Good odds ${when}.`;
   }
-  void ref;
   return null;
 }
 
@@ -430,6 +513,27 @@ function draw(g: CanvasRenderingContext2D, w: number, h: number, m: Model, p: nu
     g.fillText(txt, Math.min(X(last.t) + 8, w - padR - g.measureText(txt).width - 2), Math.max(padT + 6, Y(last.c) - 12));
   }
 
+  // The dev's trades (amber D) and the biggest trades (small dots).
+  for (const e of m.events) {
+    if ((e.kind !== "dev" && e.kind !== "big") || e.t > now) continue;
+    const x = X(e.t);
+    const y = Y(priceAt(m.bars, e.t));
+    const r = e.kind === "dev" ? 6.5 : 4.5;
+    g.fillStyle = e.color;
+    g.strokeStyle = "#0a0a0b";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    if (e.kind === "dev") {
+      g.fillStyle = "#0a0a0b";
+      g.font = "600 9px ui-sans-serif, system-ui, sans-serif";
+      g.textAlign = "center";
+      g.fillText("D", x, y + 0.5);
+      g.textAlign = "start";
+    }
+  }
   // Buys and sells.
   for (const e of m.events) {
     if ((e.kind !== "buy" && e.kind !== "sell") || e.t > now) continue;
@@ -470,6 +574,10 @@ function summary(marks: ReplayMark[]) {
   const last = sells[sells.length - 1];
   if (last.realizedPct != null) return { pnl: last.realizedPct, label: `${last.realizedPct >= 0 ? "+" : ""}${last.realizedPct}%` };
   return null;
+}
+
+function sol(v: number) {
+  return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)} SOL`;
 }
 
 function usd(v: number) {

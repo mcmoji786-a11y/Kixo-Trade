@@ -542,6 +542,30 @@ impl Books {
     }
 
     /// The coin's first candle and the seconds of chart its book covers, if it has one.
+    /// A coin's notable trades for its replay, oldest first: every dev trade and every
+    /// trade of `big_sol` or more that the book still holds (whales, marked rows and the
+    /// recent trades), at most `max` (the biggest kept).
+    pub fn moments(&self, mint: &str, big_sol: f64, max: usize) -> Vec<TradeRow> {
+        let Some(b) = self.books.get(mint) else { return Vec::new() };
+        let mut seen = std::collections::HashSet::new();
+        let mut out: Vec<TradeRow> = b
+            .whales
+            .iter()
+            .chain(b.labelled.iter())
+            .chain(b.trades.iter())
+            .filter(|r| r.dev || r.sol >= big_sol)
+            .filter(|r| seen.insert(r.signature.clone()))
+            .cloned()
+            .collect();
+        if out.len() > max {
+            // Dev trades always stay; the rest by size.
+            out.sort_by(|a, b| b.dev.cmp(&a.dev).then(b.sol.total_cmp(&a.sol)));
+            out.truncate(max);
+        }
+        out.sort_by_key(|r| r.ts);
+        out
+    }
+
     /// One coin's chart, oldest first (for replays).
     pub fn candles(&self, mint: &str) -> Option<Vec<Candle>> {
         self.books.get(mint).map(|b| b.candles.iter().cloned().collect())
@@ -940,6 +964,22 @@ mod tests {
         // B1 bought before the bundle was known: its row is flagged now.
         assert!(sig("b0").is_some_and(|t| t.bundler), "first bundle buyer flagged at snapshot");
         assert!(sig("b2").is_some_and(|t| t.bundler));
+    }
+
+    #[test]
+    fn replay_moments_are_dev_and_big_trades_in_time_order() {
+        let mut books = Books::default();
+        books.add(&token());
+        books.apply("d", &trade("DEV", true, 1_000_000_000, 10_000_000_000, 100)).unwrap();
+        books.apply("small", &trade("A", true, 100_000_000, 1_000_000_000, 101)).unwrap();
+        books.apply("big", &trade("B", true, 3_000_000_000, 10_000_000_000, 102)).unwrap();
+        books.apply("whale", &trade("C", false, 6_000_000_000, 10_000_000_000, 103)).unwrap();
+        books.apply("ds", &trade("DEV", false, 500_000_000, 10_000_000_000, 104)).unwrap();
+        let m = books.moments("M", 2.0, 10);
+        assert_eq!(m.iter().map(|r| r.signature.as_str()).collect::<Vec<_>>(), ["d", "big", "whale", "ds"]);
+        // Over the cap: dev trades stay, then the biggest.
+        let m = books.moments("M", 2.0, 3);
+        assert_eq!(m.iter().map(|r| r.signature.as_str()).collect::<Vec<_>>(), ["d", "whale", "ds"]);
     }
 
     #[test]

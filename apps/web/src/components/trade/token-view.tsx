@@ -1,5 +1,6 @@
 "use client";
-
+
+
 import { ChartSkeleton, RowsSkeleton } from "@/components/ui/skeleton";
 import { AgentDock } from "@/components/agent/agent-dock";
 import { LiveTradesColumn } from "./live-trades-column";
@@ -8,8 +9,9 @@ import { CoinProfile } from "./coin-profile";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, BadgeCheck, Crosshair, Fish, Gauge, Globe, Send, Share2, UserCog, Users, UsersRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, BadgeCheck, Crosshair, Fish, Gauge, Globe, Play, Send, Share2, UserCog, Users, UsersRound, type LucideIcon } from "lucide-react";
 import { openShare } from "@/lib/share";
+import { openReplay } from "@/lib/replay";
 import { useFeatures } from "@/lib/features";
 import { buildRows, type DiscoverRow } from "@/lib/categories";
 import { GATEWAY_HTTP, amount, pct, price, usd, type FeedToken, type MarketToken } from "@/lib/gateway";
@@ -237,6 +239,23 @@ function useDirectMarket(mint: string, needed: boolean) {
   return state.mint === mint ? state : { mint, token: null, settled: false };
 }
 
+/** Plays the coin's story back: launch to now, the dev's trades, the biggest trades, the
+ *  top and the fall, and where Kixo AI called it (components/replay). */
+function CoinReplayButton({ mint, symbol, image }: { mint: string; symbol: string; image: string | null }) {
+  if (!useFeatures().replay) return null;
+  return (
+    <button
+      type="button"
+      onClick={() => openReplay({ mint, symbol, image, who: "Coin replay, launch to now", marks: [] })}
+      title="Replay this coin from launch, with Kixo AI's calls"
+      aria-label="Replay this coin from launch"
+      className="flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm text-text-2 transition-colors hover:bg-surface-2 hover:text-text focus-visible:outline-2 focus-visible:outline-emerald"
+    >
+      <Play size={14} strokeWidth={1.5} /> <span className="tool-label">Replay</span>
+    </button>
+  );
+}
+
 /** Shares the coin as a card: its safety score and live facts, and how far it rose
  *  since launch when Kixo watched it from its first trade (the first candle of a
  *  bonding-curve book is its launch). */
@@ -358,6 +377,7 @@ function Header({
           <PriceAlertButton mint={r.mint} symbol={r.symbol} mcUsd={r.mcUsd} />
           <CallButton mint={r.mint} symbol={r.symbol} mcUsd={r.mcUsd} />
           <NoteButton kind="coin" target={r.mint} label={r.symbol} />
+          <CoinReplayButton mint={r.mint} symbol={r.symbol} image={r.image} />
           <ShareCoinButton row={r} book={book} solUsd={solUsd} safety={safety} ageSecs={ageSecs} />
           <button type="button" onClick={startTradeTour} title="A walk through this page" aria-label="Page tour" className="flex w-8 items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-2 hover:text-text">
             <CircleHelp size={15} strokeWidth={1.5} />

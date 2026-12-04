@@ -24,6 +24,9 @@ pub struct ReplayCtx {
 
 /// Candles sent at most: the newest ones (6 hours of 5-second candles).
 const MAX_CANDLES: usize = 4_320;
+/// A coin replay's big trades: this many SOL or more (dev trades always count).
+const BIG_SOL: f64 = 2.0;
+const MAX_MOMENTS: usize = 150;
 
 pub async fn handler(State(c): State<ReplayCtx>, Path(mint): Path<String>) -> Result<Json<Value>, StatusCode> {
     if !c.admin.replay() {
@@ -49,6 +52,21 @@ pub async fn handler(State(c): State<ReplayCtx>, Path(mint): Path<String>) -> Re
         },
     };
     let candles = tail(candles, MAX_CANDLES);
+    let (moments, dev, dev_pos) = {
+        let books = c.app.books.lock().expect("books lock");
+        let dev_pos = books.positions_of(&mint).into_iter().find(|p| p.dev);
+        (books.moments(&mint, BIG_SOL, MAX_MOMENTS), books.creator_of(&mint), dev_pos)
+    };
+    // The dev's whole record in this coin: what they put in and took out, and how much of
+    // what they bought they sold.
+    let dev_pos = dev_pos.map(|p| {
+        let sold_share = if p.bought_tokens > 0.0 { (p.sold_tokens / p.bought_tokens).min(1.0) } else { 0.0 };
+        json!({ "bought_sol": p.bought_sol, "sold_sol": p.sold_sol, "sold_share": sold_share, "last_ts": p.last_ts })
+    });
+    let moments: Vec<Value> = moments
+        .iter()
+        .map(|r| json!({ "ts": r.ts, "buy": r.is_buy, "sol": r.sol, "mc_sol": r.mc_sol, "dev": r.dev || dev.as_deref() == Some(r.wallet.as_str()), "wallet": r.wallet }))
+        .collect();
     let ai = ai_risk::calls_for(&c.admin, &mint);
     Ok(Json(json!({
         "mint": mint,
@@ -58,6 +76,8 @@ pub async fn handler(State(c): State<ReplayCtx>, Path(mint): Path<String>) -> Re
         "unit": unit,
         "candles": candles,
         "ai": ai,
+        "moments": moments,
+        "dev": dev_pos,
     })))
 }
 

@@ -16,9 +16,13 @@ export type ReplayData = {
   unit: string;
   candles: Candle[];
   ai: { score: AiCall | null; early: AiCall | null; window_s: number; early_window_s: number } | null;
+  /** Dev trades and big trades (2 SOL+) Kixo still holds for the coin, oldest first. */
+  moments?: { ts: number; buy: boolean; sol: number; mc_sol: number; dev: boolean; wallet: string }[];
+  /** The dev's record in this coin, when known. */
+  dev?: { bought_sol: number; sold_sol: number; sold_share: number; last_ts: number } | null;
 };
 
-/** One buy or sell of the trade being replayed. */
+/** One buy or sell of the trade being replayed (none: the coin's own story). */
 export type ReplayMark = { ts: number; side: "buy" | "sell"; usd: number | null; price: number; realized: number | null; realizedPct?: number | null };
 export type ReplaySpec = { mint: string; symbol: string; image?: string | null; who: string; marks: ReplayMark[] };
 
