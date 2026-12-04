@@ -181,28 +181,33 @@ function build(d: ReplayData, marks: ReplayMark[]): Model {
   const lastMark = ms[ms.length - 1].ts;
   const open = !ms.some((m) => m.side === "sell");
   const candles = [...d.candles].sort((a, b) => a.t - b.t);
-  const lastCandle = candles.length ? candles[candles.length - 1].t + d.candle_secs : lastMark;
+  const nowS = Date.now() / 1000;
 
   // AI calls close enough to the trade to belong in its story (up to an hour before).
   const calls: [AiCall, "early" | "score"][] = [];
   if (d.ai?.early) calls.push([d.ai.early, "early"]);
   if (d.ai?.score) calls.push([d.ai.score, "score"]);
-  const near = calls.filter(([c]) => c.at >= firstBuy - 3600 && c.at <= lastCandle);
+  const near = calls.filter(([c]) => c.at >= firstBuy - 3600 && c.at <= nowS);
 
   let t0 = Math.min(firstBuy, ...near.map(([c]) => c.at));
   // A coin launched shortly before the trade starts at its launch.
   if (d.launched && d.launched < t0 && t0 - d.launched <= 600) t0 = d.launched;
-  let t1 = open ? lastCandle : Math.max(lastMark, ...near.map(([c]) => c.at));
+  let t1 = open ? nowS : Math.max(lastMark, ...near.map(([c]) => c.at));
   const pad = Math.max(30, (t1 - t0) * 0.12);
   t0 -= pad;
-  t1 = Math.min(lastCandle, t1 + pad);
+  t1 = Math.min(nowS, t1 + pad);
   if (t1 <= t0) t1 = t0 + 60;
 
-  const bars = bucket(
-    candles.filter((c) => c.t + d.candle_secs >= t0 && c.t <= t1),
+  // Candles exist only where the coin traded: the price before the window starts it, and
+  // the last price carries on to the end (no trades means no change).
+  const before = candles.filter((c) => c.t < t0).pop();
+  const inside = bucket(
+    candles.filter((c) => c.t >= t0 && c.t <= t1),
     t0,
     t1,
   );
+  const bars = [...(before ? [{ t: t0, c: before.c }] : []), ...inside];
+  if (bars.length && bars[bars.length - 1].t < t1) bars.push({ t: t1, c: bars[bars.length - 1].c });
   const at = (t: number) => priceAt(bars, t);
   const ref = at(firstBuy) || bars[0]?.c || 1;
   let lo = Infinity;
