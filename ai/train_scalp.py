@@ -80,6 +80,10 @@ def stream():
         days = [d for d in days if d[2] == "live"]
     if int(os.environ.get("KIXO_SCALP_DAYS", "0")) > 0:
         days = days[-int(os.environ["KIXO_SCALP_DAYS"]):]
+    # With imported data: only its newest N days (KIXO_SCALP_EXTRA_DAYS), next to all of ours.
+    if int(os.environ.get("KIXO_SCALP_EXTRA_DAYS", "0")) > 0:
+        ext = [d for d in days if d[2] == "external"][-int(os.environ["KIXO_SCALP_EXTRA_DAYS"]):]
+        days = sorted(ext + [d for d in days if d[2] == "live"])
     frames, n = [], 0
     for i, (name, folder, src) in enumerate(days):
         d0 = day_start(name)

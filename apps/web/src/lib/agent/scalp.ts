@@ -8,7 +8,14 @@ import { useEffect, useRef, useState } from "react";
 import { GATEWAY_HTTP, type TradeRow } from "@/lib/gateway";
 import type { BookState } from "@/components/trade/use-token-book";
 
+/** The range read (ai/train_range.py): the chance it ends the window higher, its likely
+ *  price then as a multiple of now (q50) with a likely range (q20 to q80), and how often
+ *  calls this sure were right in the walk-forward test. Only windows that passed it. */
+export type RangeRead = { up: number; q20: number; q50: number; q80: number; right?: number; calls?: number };
+
 export type Scalp = {
+  range_1m?: RangeRead;
+  range_10m?: RangeRead;
   scalp_win: number;
   up10_1m: number;
   up20_2m: number;

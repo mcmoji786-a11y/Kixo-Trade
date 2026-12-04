@@ -166,11 +166,68 @@ def predict_market(body):
 
         xf = pd.DataFrame([{**f, **flow_features(ts, ps, len(ts) - 1)}])
         out.update({k: round(float(b.predict(xf[model_columns(b)])[0]), 4) for k, b in market_first_boosters.items()})
+    if any(k == "market" for k, _ in range_models):
+        from train_market_first import flow_features as _ff
+
+        out.update(range_read("market", pd.DataFrame([{**f, **_ff(ts, ps, len(ts) - 1)}])))
     return out
 
 
 market_first_boosters = {}
 market_first_loaded_at = 0.0
+
+# The range read (train_range.py): per kind ("launch", "market") and window, the chance it
+# ends higher, the likely change and range, and how often such calls were right in the test.
+range_models = {}
+range_loaded_at = 0.0
+
+
+def load_range_models():
+    global range_models, range_loaded_at
+    try:
+        import glob as _glob
+
+        files = sorted(_glob.glob(f"{MODELS}/range_*_latest.txt"))
+        if not files:
+            return
+        stamp = max(os.path.getmtime(f) for f in files)
+        if stamp <= range_loaded_at or time.time() - stamp < 10:
+            return
+        fresh = {}
+        for f in files:
+            kind, h, part = os.path.basename(f)[len("range_"):-len("_latest.txt")].split("_")
+            fresh.setdefault((kind, h), {"models": {}, "record": None})["models"][part] = lgb.Booster(model_file=f)
+        for (kind, h), v in fresh.items():
+            try:
+                v["record"] = json.load(open(f"{MODELS}/range_{kind}_{h}_record.json"))
+            except (OSError, ValueError):
+                pass
+        range_models, range_loaded_at = fresh, stamp
+        print(f"range models loaded ({', '.join(f'{k}/{h}' for k, h in fresh)})", flush=True)
+    except Exception as e:
+        print(f"range models not loaded: {e}", flush=True)
+
+
+def range_read(kind, x):
+    """{"range_10m": {"up": .62, "q20": .97, "q50": 1.04, "q80": 1.12, "right": .66}, ...}"""
+    out = {}
+    for (k, h), v in range_models.items():
+        ms = v["models"]
+        if k != kind or not all(p in ms for p in ("up", "q20", "q50", "q80")):
+            continue
+        r = {p: float(ms[p].predict(x[model_columns(ms[p])])[0]) for p in ("up", "q20", "q50", "q80")}
+        for q in ("q20", "q50", "q80"):
+            r[q] = round(float(np.exp(r[q])), 4)
+        lo, mid, hi = sorted((r["q20"], r["q50"], r["q80"]))
+        r.update({"q20": lo, "q50": mid, "q80": hi, "up": round(r["up"], 4)})
+        conf = max(r["up"], 1 - r["up"])
+        for b in (v["record"] or {}).get("by_confidence", []):
+            a, z = (float(t) / 100 for t in b["said"].rstrip("%").split("-"))
+            if a <= conf < (z if z < 1 else 1.01):
+                r["right"] = round(b["right"], 4)
+                r["calls"] = b["calls"]
+        out[f"range_{h}"] = r
+    return out
 
 
 def load_market_first_models():
@@ -326,6 +383,7 @@ def predict_scalp(body):
     out = {k: round(float(b.predict(x[model_columns(b)])[0]), 4) for k, b in scalp_boosters.items()}
     pick = scalp_report.get("pick") or {}
     out.update({"line": pick.get("line"), "proven": bool(scalp_report.get("proven"))})
+    out.update(range_read("launch", x))
     return out
 
 
@@ -339,6 +397,7 @@ def maybe_reload():
             load_market_models()
             load_market_short_models()
             load_market_first_models()
+            load_range_models()
             load_ck_models()
             load_scalp_models()
 
@@ -348,6 +407,7 @@ load_early_models()
 load_market_models()
 load_market_short_models()
 load_market_first_models()
+load_range_models()
 load_ck_models()
 load_scalp_models()
 if not boosters:

@@ -20,6 +20,12 @@ New-Item -ItemType File -Force -Path "E:\KixoData\watchdog.pause" | Out-Null
 Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "`"$Root\scripts\kixo-stop.cmd`"" -WindowStyle Hidden -Wait
 Start-Sleep -Seconds 5
 try {
+    # The range read first (higher or lower, by how much): new coins with 12 imported days
+    # next to all of Kixo's own, and established coins.
+    $env:KIXO_SCALP_EXTRA_DAYS = "12"
+    & $Py "$Root\ai\train_range.py" *> "$Logs\ai-range.log"
+    Write-Log ("range read: exit $LASTEXITCODE; " + ((Get-Content "$Logs\ai-range.log" | Select-String -Pattern "tested .* coins;" | ForEach-Object { $_.Line.Trim() }) -join " | "))
+
     & $Py "$Root\ai\train_market_first.py" *> "$Logs\ai-market-first.log"
     Write-Log ("market first-move: exit $LASTEXITCODE; " + ((Get-Content "$Logs\ai-market-first.log" | Select-String -Pattern "^\d+[mh] " | ForEach-Object { $_.Line.Trim() }) -join " | "))
 

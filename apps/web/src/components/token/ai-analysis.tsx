@@ -13,6 +13,7 @@ import { GATEWAY_HTTP, usd } from "@/lib/gateway";
 import { askModel, looksSecret, plain, SECRET_REPLY } from "@/lib/ai-chat";
 import { AI_EARLY_S, AI_WINDOW_S, pct, useAiEarly, useAiRisk, verdict, type AiRisk } from "@/lib/ai-risk";
 import { tokenHref } from "@/lib/open-token";
+import type { RangeRead } from "@/lib/agent/scalp";
 import { TokenLogo } from "./token-bits";
 import { useNow } from "@/components/radar/use-radar-feed";
 import { SCAN_STEPS, useLiveScan, type Finding, type Scan } from "./live-scan";
@@ -338,6 +339,26 @@ export function pct2x(x: number) {
 /* "What happens next" always picks a side, in words anyone can read, with how sure it is.
    A close call is still a call: it says Weak, and the user decides. */
 
+/** The clearest read: higher or lower at the end of the window, how sure, the most likely
+ *  change and a likely range, and how often calls this sure were right when tested. */
+function rangeCall(r: RangeRead, when: string): Lean {
+  const isUp = r.up >= 0.5;
+  const chance = isUp ? r.up : 1 - r.up;
+  const conf = chance >= 0.65 ? "Strong" : chance >= 0.57 ? "Medium" : "Weak";
+  const sg = (x: number) => {
+    const v = (x - 1) * 100;
+    const d = Math.abs(v) < 10 ? 1 : 0;
+    return `${v >= 0 ? "+" : "−"}${Math.abs(v).toFixed(d)}%`;
+  };
+  const record = r.right != null ? ` Calls like this were right ${pct(r.right)} of the time in testing.` : "";
+  return {
+    word: isUp ? "Goes up" : "Goes down",
+    dir: isUp ? "up" : "down",
+    conf,
+    detail: `${pct(chance)} chance it's ${isUp ? "higher" : "lower"} ${when}. Most likely ${sg(r.q50)}, between ${sg(r.q20)} and ${sg(r.q80)}.${record}`,
+  };
+}
+
 /** From the which-comes-first models (rise first / drop first, same size of move): of the
  *  times the coin makes that move, how often it is the rise. */
 function firstCall(up: number, down: number, move: number, when: string): Lean {
@@ -395,6 +416,9 @@ export type MarketChances = {
   first_down_10m?: number;
   first_up_1h?: number;
   first_down_1h?: number;
+  range_1m?: RangeRead;
+  range_10m?: RangeRead;
+  range_1h?: RangeRead;
 };
 type MarketForecastData = { chances: MarketChances; tested: { targets?: Record<string, { base_rate: number; auc: number }>; backtest?: Record<string, { trades: number; avg: number; win_rate: number }> } | null } | null;
 
@@ -908,7 +932,11 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   const timeline: [string, Lean][] = [
     [
       "Next 1 minute",
-      sc && sc.first_up_1m != null && sc.first_down_1m != null
+      sc?.range_1m
+        ? rangeCall(sc.range_1m, "in 1 minute")
+        : marketChances?.range_1m && !sc
+          ? rangeCall(marketChances.range_1m, "in 1 minute")
+        : sc && sc.first_up_1m != null && sc.first_down_1m != null
         ? firstCall(sc.first_up_1m, sc.first_down_1m, 10, "next minute")
         : sc
         ? reachCall(sc.up10_1m, sc.down15_2m, "10% in the next minute", "15% within 2 minutes", "")
@@ -920,7 +948,11 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
     ],
     [
       "Next 10 minutes",
-      sc && sc.first_up_10m != null && sc.first_down_10m != null
+      sc?.range_10m
+        ? rangeCall(sc.range_10m, "in 10 minutes")
+        : marketChances?.range_10m && !sc
+          ? rangeCall(marketChances.range_10m, "in 10 minutes")
+        : sc && sc.first_up_10m != null && sc.first_down_10m != null
         ? firstCall(sc.first_up_10m, sc.first_down_10m, 30, "next 10 minutes")
         : sc && sc.up30_10m != null && sc.down50_10m != null
         ? reachCall(sc.up30_10m, sc.down50_10m, "30%", "50%", "in the next 10 minutes")
@@ -934,7 +966,9 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
       "Next hour",
       established
         ? marketChances
-          ? marketChances.first_up_1h != null && marketChances.first_down_1h != null
+          ? marketChances.range_1h
+            ? rangeCall(marketChances.range_1h, "in 1 hour")
+            : marketChances.first_up_1h != null && marketChances.first_down_1h != null
             ? firstCall(marketChances.first_up_1h, marketChances.first_down_1h, 10, "next hour")
             : reachCall(marketChances.up20, marketChances.down20, "20%", "20%", "this hour")
           : none(market.done ? "no forecast for this coin" : "working it out")

@@ -83,6 +83,9 @@ def outcome(later_ts, later_price, now, p):
         seg = later_price[m]
         o[f"hi_{tag}"] = float(seg.max() / p) if len(seg) else 1.0
         o[f"lo_{tag}"] = float(seg.min() / p) if len(seg) else 1.0
+        # Where it stands at the end of the window (the last trade by then): the range
+        # model's question, "how far up or down in the next 10 minutes" (train_range.py).
+        o[f"end_{tag}"] = float(seg[-1] / p) if len(seg) else 1.0
     won, ret = 0, None
     seg = later_price[later_ts <= now + HOLD]
     for q in seg:
