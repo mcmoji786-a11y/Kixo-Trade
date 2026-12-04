@@ -55,7 +55,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
         <PageReporter />
       </Suspense>
       {/* Both read the URL (usePathname), which needs a Suspense boundary on dynamic routes like /token/[mint]. */}
-      <Suspense fallback={<div className="hidden w-60 shrink-0 border-r border-border bg-surface md:block" />}>
+      {/* The same width as the sidebar's rail (w-14), so the page does not jump when it loads. */}
+      <Suspense fallback={<div className="hidden h-screen w-14 shrink-0 border-r border-border bg-surface md:block" />}>
         <Sidebar />
       </Suspense>
       <div className="flex min-w-0 flex-1 flex-col">

@@ -198,10 +198,16 @@ function CategoryView({
   return (
     <div className="fade-up">
 
-      {list.length === 0 ? (
-        <div className="mt-3 rounded-xl border border-dashed border-border px-8 py-16 text-center text-sm text-muted">
-          {status === "live" ? "Nothing fits this category yet. It fills as data comes in" : "Connecting to the Kixo gateway"}
+      {list.length === 0 && status !== "live" ? (
+        // Card-shaped placeholders as tall as the board that replaces them, so nothing
+        // below jumps when the coins arrive (the page shifted by most of a screen).
+        <div role="status" aria-label="Connecting to the Kixo gateway" className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3 min-[2200px]:grid-cols-4">
+          {Array.from({ length: 12 }, (_, i) => (
+            <div key={i} className="skel h-[136px] rounded-lg" />
+          ))}
         </div>
+      ) : list.length === 0 ? (
+        <div className="mt-3 rounded-xl border border-dashed border-border px-8 py-16 text-center text-sm text-muted">Nothing fits this category yet. It fills as data comes in</div>
       ) : (
         <>
           {view === "cards" && (

@@ -1306,8 +1306,15 @@ async fn lookup_token(state: &Arc<AppState>, mint: &str) -> Option<Option<jupite
     }
     let found = match jupiter::fetch_mints(&state.http, &[mint.to_string()]).await {
         jupiter::PollResult::Ok(items) => items.into_iter().find(|t| t.mint == mint),
-        // Provider busy: unknown for now, not cached.
-        _ => return None,
+        // Provider busy (it rate-limits often): an older answer or the coin's row on the
+        // market board rather than an error, so the coin page still opens (it got 503s).
+        _ => {
+            if let Some((_, hit)) = state.token_cache.lock().expect("cache lock").get(mint) {
+                return Some(hit.clone());
+            }
+            let row = state.board.lock().expect("board lock").markets.all().into_iter().find(|t| t.mint == mint);
+            return row.map(Some);
+        }
     };
     let mut cache = state.token_cache.lock().expect("cache lock");
     if cache.len() >= TOKEN_CACHE_MAX {
