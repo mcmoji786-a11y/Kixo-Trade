@@ -150,6 +150,13 @@ def main():
         y = Y[h]
         ok_tr, ok_te = tr & ~np.isnan(y), te & ~np.isnan(y)
         res = {"move": move, "secs": secs}
+        if ok_tr.sum() < 5000 or ok_te.sum() < 1000:
+            # Too few prices after the moment (sparse snapshots): skip this window tonight
+            # instead of stopping the others; the models in use stay.
+            res.update({"proven": False, "skipped": f"not enough data (learn {int(ok_tr.sum()):,}, test {int(ok_te.sum()):,})"})
+            report["horizons"][h] = res
+            print(f"{h}: {res['skipped']}, not used", flush=True)
+            continue
         preds = {}
         for name, val in (("up", 1), ("down", -1)):
             yt = (y == val).astype(int)
