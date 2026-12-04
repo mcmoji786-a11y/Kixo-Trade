@@ -11,7 +11,7 @@ import { ArrowDownRight, ArrowRight, ArrowUp, ArrowUpDown, ArrowUpRight, Check, 
 import { analyze, type AnalysisInput, type AnalysisResult, type Numbers } from "@/lib/ai";
 import { GATEWAY_HTTP, usd } from "@/lib/gateway";
 import { askModel, looksSecret, plain, SECRET_REPLY } from "@/lib/ai-chat";
-import { AI_WINDOW_S, pct, useAiRisk, verdict, type AiRisk } from "@/lib/ai-risk";
+import { AI_EARLY_S, AI_WINDOW_S, pct, useAiEarly, useAiRisk, verdict, type AiRisk } from "@/lib/ai-risk";
 import { tokenHref } from "@/lib/open-token";
 import { TokenLogo } from "./token-bits";
 import { useNow } from "@/components/radar/use-radar-feed";
@@ -345,7 +345,25 @@ function firstWords(up: number, down: number, move: string, sure: number): Lean 
   return { word: "Either way", dir: "both", detail: both };
 }
 
-export type MarketChances = { up10: number; up20: number; down10: number; down20: number; green: number; up2_1m?: number; down2_1m?: number; up5_10m?: number; down5_10m?: number };
+export type MarketChances = {
+  up10: number;
+  up20: number;
+  down10: number;
+  down20: number;
+  green: number;
+  up2_1m?: number;
+  down2_1m?: number;
+  up5_10m?: number;
+  down5_10m?: number;
+  /** Which comes first, a rise or a drop (ai/train_market_first.py): only horizons that
+   *  beat the base rate on unseen days are sent. */
+  first_up_1m?: number;
+  first_down_1m?: number;
+  first_up_10m?: number;
+  first_down_10m?: number;
+  first_up_1h?: number;
+  first_down_1h?: number;
+};
 type MarketForecastData = { chances: MarketChances; tested: { targets?: Record<string, { base_rate: number; auc: number }>; backtest?: Record<string, { trades: number; avg: number; win_rate: number }> } | null } | null;
 
 export function useMarketForecast(mint: string, enabled: boolean) {
@@ -662,7 +680,7 @@ function planInner(tone: Tone, risk: AiRisk | null, safety: Safety | null | unde
     return {
       tone: "muted" as Tone,
       title: "Swings both ways this hour",
-      sub: `Both a 10% rise (${pct(market.up10)}) and a 10% drop (${pct(market.down10)}) are likely within the hour: normal for memecoins, no clear direction`,
+      sub: `It is likely to move 10% within the hour either way (${pct(Math.min(market.up10, market.down10))}+ chance each), with no clear direction: normal for memecoins`,
       stepsTitle: "Trade plan",
       steps: ["Small size: 1 to 2% of your balance", `Take profit at +10%${at(1.1)}, stop loss -8%${at(0.92)}`, "Don't hold through a big drop"],
       watch,
@@ -799,6 +817,8 @@ function Decision({ call, rug, timeline, live, crash, safety }: { call: ReturnTy
 
 function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => void }) {
   const risk = useAiRisk(input.mint);
+  // The 30-second early read, for a coin still waiting for its 2-minute score.
+  const early = useAiEarly(input.mint, useFeatures().ai_early);
   const scan = useLiveScan(input.mint);
   const sim = useSimilar(risk);
   const watching = !risk && input.num?.ageSecs != null && input.num.ageSecs < AI_WINDOW_S + 60;
@@ -830,6 +850,8 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
   // live next-10-minutes read (not on a pool estimate), else an older coin's next hour.
   const crash: Crash = liveRisk
     ? { value: liveRisk.dump, label: "Crash 70%+ · 1h" }
+    : early && watching
+    ? { value: early.dump, label: `Crash 70%+ · ${AI_EARLY_S}s read` }
     : nm.s?.down50_10m != null && !nm.estimate
       ? { value: nm.s.down50_10m, label: "Halves · 10 min" }
       : marketChances
@@ -848,6 +870,8 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
         ? firstWords(sc.first_up_1m, sc.first_down_1m, "±10%", 0.35)
         : sc
         ? lean(sc.up10_1m, sc.down15_2m, "of +10%", "of -15% within 2 min")
+        : marketChances?.first_up_1m != null && marketChances.first_down_1m != null
+          ? firstWords(marketChances.first_up_1m, marketChances.first_down_1m, "±2%", 0.4)
         : marketChances?.up2_1m != null && marketChances.down2_1m != null
           ? // Established coins move less (about 8% of minutes see a 2% move): lines to match.
           lean(marketChances.up2_1m, marketChances.down2_1m, "of +2%", "of -2%", 0.3, 0.18, 0.25)
@@ -859,6 +883,8 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
         ? firstWords(sc.first_up_10m, sc.first_down_10m, "±30%", 0.4)
         : sc && sc.up30_10m != null && sc.down50_10m != null
         ? lean(sc.up30_10m, sc.down50_10m, "of +30%", "of falling to half", 0.4, 0.25, 0.35)
+        : marketChances?.first_up_10m != null && marketChances.first_down_10m != null
+          ? firstWords(marketChances.first_up_10m, marketChances.first_down_10m, "±5%", 0.45)
         : marketChances?.up5_10m != null && marketChances.down5_10m != null
           ? lean(marketChances.up5_10m, marketChances.down5_10m, "of +5%", "of -5%", 0.4, 0.25, 0.3)
           : none(established && !market.done ? "working it out" : why),
@@ -867,11 +893,18 @@ function AiDialog({ input, onClose }: { input: AnalysisInput; onClose: () => voi
       "Next hour",
       established
         ? marketChances
-          ? lean(marketChances.up10, marketChances.down10, "of +10%", "of -10%")
+          ? marketChances.first_up_1h != null && marketChances.first_down_1h != null
+            ? firstWords(marketChances.first_up_1h, marketChances.first_down_1h, "±10%", 0.5)
+            : lean(marketChances.up10, marketChances.down10, "of +10%", "of -10%")
           : none(market.done ? "no forecast for this coin" : "working it out")
         : risk
           ? lean(Math.min(risk.pump, 0.4), risk.dump, "of doubling", "of losing most of its value", 0.4, 0.2)
-          : none("scored at minute 2"),
+          : early && watching
+            ? (() => {
+                const l = lean(Math.min(early.pump, 0.4), early.dump, "of doubling", "of losing most of its value", 0.4, 0.2);
+                return { ...l, detail: `${l.detail} · ${AI_EARLY_S}s read, surer at minute 2` };
+              })()
+            : none("scored at minute 2"),
     ],
   ];
   const [tick, setTick] = useState(0);

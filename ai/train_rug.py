@@ -242,7 +242,7 @@ def stream_rows(keep_paths=None, lag_path=None, sources=("external", "live")):
             later = g[(g.ts > cut) & (g.ts <= cut + HORIZON)]
             lo = later.price.min() if len(later) else p0
             hi = later.price.max() if len(later) else p0
-            f.update({"mint": mint, "start": start, "src": src, "dump": int(lo <= DUMP * p0), "pump": int(hi >= PUMP * p0), "high_x": float(hi / p0) if p0 > 0 else 1.0, "ret": trade_result(later, p0), "_buyers": early_buyers(early, creator), "_creator": creator})
+            f.update({"mint": mint, "start": start, "src": src, "dump": int(lo <= DUMP * p0), "pump": int(hi >= PUMP * p0), "high_x": float(hi / p0) if p0 > 0 else 1.0, "low_x": float(lo / p0) if p0 > 0 else 1.0, "ret": trade_result(later, p0), "_buyers": early_buyers(early, creator), "_creator": creator})
             if keep_paths is not None and keep_paths(src, start):
                 f.update({"entry": float(p0), "t": (later.ts.values - cut).astype(float), "p": later.price.values.astype(float)})
             base.append(f)
@@ -319,10 +319,32 @@ def fit(train, target):
     return model
 
 
+CACHE = os.environ.get("KIXO_CACHE", "E:/KixoAI/cache")
+
+
+def table_path():
+    """Where the coin table of this window and data set is kept (ai/big_test.py reads it)."""
+    return f"{CACHE}/coins_{WINDOW}s_extra{EXTRA_DAYS or 'all'}.parquet"
+
+
+def save_table(df):
+    """Keeps the built coin table (features + outcomes, one row per coin), so a test over
+    every coin does not rebuild it for two hours. A failure here never stops training."""
+    try:
+        os.makedirs(CACHE, exist_ok=True)
+        cols = [c for c in df.columns if c not in ("t", "p", "entry")]
+        df[cols].to_parquet(table_path() + ".tmp", index=False)
+        os.replace(table_path() + ".tmp", table_path())
+        print(f"  coin table saved: {table_path()}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"  coin table not saved ({e})", flush=True)
+
+
 def main():
     print("building coins day by day...", flush=True)
     os.makedirs(OUT, exist_ok=True)
     df, book = stream_rows(lag_path=f"{OUT}/{TAG}wallet_book_lag.json")
+    save_table(df)
     kept = book.save(f"{OUT}/{TAG}wallet_book.json")
     print(f"  wallet record: {kept:,} wallets with 2+ earlier coins", flush=True)
     live = df[df.src == "live"]

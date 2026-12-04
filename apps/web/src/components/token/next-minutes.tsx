@@ -125,7 +125,8 @@ export function lean(up: number | null | undefined, down: number | null | undefi
   const gap = up - down;
   const likely = Math.max(strong, 0.5);
   const both = `${pct(up)} up · ${pct(down)} down`;
-  if (up >= wild && down >= wild && Math.abs(gap) < 0.1) return { word: "Big moves both ways", dir: "both", detail: both };
+  // Both likely and close: two near-equal numbers say nothing, so say it in words.
+  if (up >= wild && down >= wild && Math.abs(gap) < 0.1) return { word: "Big moves both ways", dir: "both", detail: `${pct(Math.min(up, down))}+ chance each way · no clear direction` };
   if (down >= soft && -gap >= 0.1) return { word: down >= likely && -gap >= 0.2 ? "Likely to fall" : "Leans down", dir: "down", detail: up >= soft ? both : `${pct(down)} chance ${downSays}` };
   if (up >= soft && gap >= 0.1) return { word: up >= likely && gap >= 0.2 ? "Likely to rise" : "Leans up", dir: "up", detail: down >= soft ? both : `${pct(up)} chance ${upSays}` };
   if (up < soft && down < soft) return { word: "Calm", dir: "flat", detail: both };

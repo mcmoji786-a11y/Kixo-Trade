@@ -159,7 +159,34 @@ def predict_market(body):
     out = {k: round(float(b.predict(x)[0]), 4) for k, b in market_boosters.items()}
     # The next minute and 10 minutes (train_market_short.py), when trained.
     out.update({k: round(float(b.predict(x)[0]), 4) for k, b in market_short_boosters.items()})
+    # Which comes first, a rise or a drop (train_market_first.py), for each horizon that
+    # proved itself: first_up_1h, first_down_1h, ...
+    out.update({k: round(float(b.predict(x)[0]), 4) for k, b in market_first_boosters.items()})
     return out
+
+
+market_first_boosters = {}
+market_first_loaded_at = 0.0
+
+
+def load_market_first_models():
+    """Rise-or-drop-first models for established coins, only the proven horizons."""
+    global market_first_boosters, market_first_loaded_at
+    try:
+        import glob as _glob
+
+        files = sorted(_glob.glob(f"{MODELS}/market_first_*_latest.txt"))
+        if not files:
+            return
+        stamp = max(os.path.getmtime(f) for f in files)
+        if stamp <= market_first_loaded_at or time.time() - stamp < 10:
+            return
+        # market_first_up_1h_latest.txt -> first_up_1h
+        market_first_boosters = {os.path.basename(f)[len("market_"):-len("_latest.txt")]: lgb.Booster(model_file=f) for f in files}
+        market_first_loaded_at = stamp
+        print(f"market first-move models loaded ({', '.join(market_first_boosters)})", flush=True)
+    except Exception as e:
+        print(f"market first-move models not loaded: {e}", flush=True)
 
 
 market_short_boosters = {}
@@ -307,6 +334,7 @@ def maybe_reload():
             load_early_models()
             load_market_models()
             load_market_short_models()
+            load_market_first_models()
             load_ck_models()
             load_scalp_models()
 
@@ -315,6 +343,7 @@ load_models()
 load_early_models()
 load_market_models()
 load_market_short_models()
+load_market_first_models()
 load_ck_models()
 load_scalp_models()
 if not boosters:
