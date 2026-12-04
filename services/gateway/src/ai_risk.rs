@@ -22,6 +22,10 @@ use std::{
 
 /// What the model looks at: the coin's first 2 minutes (features.py WINDOW).
 const WINDOW: i64 = 120;
+/// The early read: the same questions from the first 30 seconds (serve.py /predict_early),
+/// shown until the 2-minute score replaces it, with its own track record.
+const EARLY: i64 = 30;
+const EARLY_OUTCOMES_FILE: &str = "data/ai_early_outcomes.jsonl";
 /// Trades kept per coin while it waits; a busy launch past this is scored on these.
 const MAX_TRADES: usize = 3_000;
 /// Coins waiting at once; launches past this are skipped until room frees up.
@@ -155,6 +159,8 @@ struct Pending {
     trades: Vec<Value>,
     /// Whether its dev and first buyers are being checked (funders.rs `scan_launch`).
     wallet_scan: bool,
+    /// Whether the early (30-second) read was asked for.
+    early_asked: bool,
 }
 
 /// A launch's wallets are checked once it is this old and has this many buyers: enough
@@ -185,6 +191,8 @@ fn launch_wallets(p: &Pending) -> Vec<String> {
 struct Store {
     pending: HashMap<String, Pending>,
     scores: HashMap<String, Risk>,
+    /// Early reads (30 seconds), followed for an hour like the scores for their own record.
+    early: HashMap<String, Risk>,
     order: std::collections::VecDeque<String>,
     /// Whether the last call to the AI service worked, for /ai/risk and the admin.
     service_up: bool,
@@ -215,13 +223,22 @@ pub fn coin(t: &NewToken) {
     }
     s.pending.insert(
         t.mint.clone(),
-        Pending { creator: t.creator.clone(), launchpad: t.launchpad.clone(), first_ts: None, trades: Vec::new(), wallet_scan: false },
+        Pending { creator: t.creator.clone(), launchpad: t.launchpad.clone(), first_ts: None, trades: Vec::new(), wallet_scan: false, early_asked: false },
     );
 }
 
 /// A trade on any coin: kept when its coin is waiting and it falls in the first 2 minutes.
 pub fn trade(t: &Trade, slot: Option<u64>) {
     let mut s = store().lock().expect("ai store lock");
+    // An early read in its hour: follow its price for the early record.
+    if let Some(r) = s.early.get_mut(&t.mint) {
+        if t.virtual_token_reserves > 0 && r.p0 > 0.0 && !r.resolved {
+            let price = t.virtual_sol_reserves as f64 / t.virtual_token_reserves as f64;
+            r.last = price;
+            r.lo = r.lo.min(price);
+            r.hi = r.hi.max(price);
+        }
+    }
     // A scored coin in its hour: follow its price for the track record.
     if let Some(r) = s.scores.get_mut(&t.mint) {
         if t.virtual_token_reserves > 0 && r.p0 > 0.0 {
@@ -297,6 +314,63 @@ pub async fn run(ctx: AiCtx) {
                 if let Ok(v) = r.json::<Value>().await {
                     store().lock().expect("ai store lock").model = Some(v);
                 }
+            }
+        }
+        // Coins 30 seconds in: the early read, once (the 2-minute score replaces it).
+        if on && ctx.admin.ai_early() {
+            let due: Vec<(String, Value)> = {
+                let mut s = store().lock().expect("ai store lock");
+                let mut out = Vec::new();
+                for (m, p) in s.pending.iter_mut() {
+                    let Some(f) = p.first_ts else { continue };
+                    if p.early_asked || t < f + EARLY + 3 {
+                        continue;
+                    }
+                    p.early_asked = true;
+                    let trades: Vec<Value> = p.trades.iter().filter(|x| x["ts"].as_i64().is_some_and(|ts| ts <= f + EARLY)).cloned().collect();
+                    if trades.len() >= 3 {
+                        out.push((m.clone(), json!({ "trades": trades, "creator": p.creator, "launchpad": p.launchpad })));
+                    }
+                }
+                out
+            };
+            for (mint, mut body) in due {
+                let card = {
+                    let board = ctx.app.board.lock().expect("board lock");
+                    board.tokens.get(&mint).map(|ft| json!({ "meta": ft.meta, "dev_report": ft.dev_report }))
+                };
+                body["card"] = card.unwrap_or(Value::Null);
+                let p0 = body["trades"].as_array().and_then(|a| a.last()).map_or(0.0, |l| {
+                    let (s, k) = (l["v_sol"].as_f64().unwrap_or(0.0), l["v_tokens"].as_f64().unwrap_or(0.0));
+                    if k > 0.0 { s / k } else { 0.0 }
+                });
+                let Ok(r) = http.post(format!("{}/predict_early", url())).json(&body).send().await else { break };
+                if !r.status().is_success() {
+                    // 503: no early model trained yet; 422: too few usable trades.
+                    if r.status().as_u16() == 503 {
+                        break;
+                    }
+                    continue;
+                }
+                let Ok(v) = r.json::<Value>().await else { continue };
+                let risk = Risk {
+                    dump: v["dump"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
+                    pump: v["pump"].as_f64().unwrap_or(0.0).clamp(0.0, 1.0),
+                    trades: v["trades"].as_u64().unwrap_or(0) as u32,
+                    at: now(),
+                    p0,
+                    lo: p0,
+                    hi: p0,
+                    last: p0,
+                    resolved: p0 <= 0.0,
+                    symbol: String::new(),
+                };
+                let mut s = store().lock().expect("ai store lock");
+                if s.early.len() >= MAX_SCORES {
+                    let t0 = now() - HORIZON - 60;
+                    s.early.retain(|_, r| r.at >= t0);
+                }
+                s.early.insert(mint, risk);
             }
         }
         // Launches old and busy enough: start checking their dev and first buyers, so the
@@ -476,8 +550,32 @@ fn resolve(t: i64) {
         save(&done);
     }
     s.outcomes.extend(done);
+    // The early reads' own record (no symbol needed: the daily report joins on the mint).
+    let mut early_done = Vec::new();
+    for (mint, r) in s.early.iter_mut() {
+        if !r.resolved && t >= r.at + HORIZON {
+            r.resolved = true;
+            early_done.push(Outcome { at: r.at, dump: r.dump, pump: r.pump, dumped: r.lo <= 0.3 * r.p0, doubled: r.hi >= 2.0 * r.p0, mint: mint.clone(), symbol: String::new(), low_x: r.lo / r.p0, high_x: r.hi / r.p0 });
+        }
+    }
+    let cut = t - HORIZON - 600;
+    s.early.retain(|_, r| !r.resolved || r.at >= cut);
+    if !early_done.is_empty() {
+        early_done.sort_by_key(|o| o.at);
+        append_lines(EARLY_OUTCOMES_FILE, &early_done);
+    }
     while s.outcomes.front().is_some_and(|o| o.at < t - TRACK_SECS) {
         s.outcomes.pop_front();
+    }
+}
+
+/// One JSON line per outcome, each written in one go (with its newline).
+fn append_lines(path: &str, new: &[Outcome]) {
+    use std::io::Write;
+    let _ = std::fs::create_dir_all("data");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let body: String = new.iter().filter_map(|o| serde_json::to_string(o).ok()).map(|l| l + "\n").collect();
+        let _ = f.write_all(body.as_bytes());
     }
 }
 
@@ -829,7 +927,21 @@ pub async fn get_risk(State(ctx): State<AiCtx>, Query(q): Query<RiskQuery>) -> J
         .filter_map(|m| s.scores.get(m).map(|r| (m, r)))
         .collect();
     let waiting = q.mints.as_deref().unwrap_or("").split(',').map(str::trim).filter(|m| s.pending.contains_key(*m)).count();
-    Json(json!({ "on": true, "service": s.service_up, "window_s": WINDOW, "risk": risk, "waiting": waiting }))
+    // Early reads (30 s) only for coins still waiting for their 2-minute score.
+    let early: HashMap<&str, Value> = if ctx.admin.ai_early() {
+        q.mints
+            .as_deref()
+            .unwrap_or("")
+            .split(',')
+            .map(str::trim)
+            .filter(|m| !m.is_empty() && !s.scores.contains_key(*m))
+            .take(200)
+            .filter_map(|m| s.early.get(m).map(|r| (m, json!({ "dump": r.dump, "pump": r.pump, "trades": r.trades, "at": r.at }))))
+            .collect()
+    } else {
+        HashMap::new()
+    };
+    Json(json!({ "on": true, "service": s.service_up, "window_s": WINDOW, "early_window_s": EARLY, "risk": risk, "early": early, "waiting": waiting }))
 }
 
 #[cfg(test)]
@@ -936,6 +1048,7 @@ mod tests {
             first_ts: Some(0),
             trades: vec![t("buy", "DEV"), t("buy", "A"), t("sell", "S"), t("buy", "B"), t("buy", "A"), t("buy", "")],
             wallet_scan: false,
+            early_asked: false,
         };
         assert_eq!(launch_wallets(&p), ["DEV", "A", "B"]);
     }

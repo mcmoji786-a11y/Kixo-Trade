@@ -66,6 +66,55 @@ def load_models():
         print(f"model reload skipped: {e}", flush=True)
 
 
+# The early read: the same crash / 2x models trained on a coin's first 30 seconds
+# (train_rug.py with KIXO_WINDOW=30), each with its own wallet record. The 2-minute
+# score replaces it once the coin is two minutes old.
+EARLY = 30
+early_boosters = {}
+early_report = {}
+early_book = WalletBook()
+early_loaded_at = 0.0
+
+
+def load_early_models():
+    global early_boosters, early_report, early_book, early_loaded_at
+    try:
+        files = [f"{MODELS}/early{EARLY}_{t}_latest.txt" for t in ("dump", "pump")]
+        if not all(os.path.exists(f) for f in files):
+            return
+        stamp = max(os.path.getmtime(f) for f in files)
+        if stamp <= early_loaded_at or time.time() - stamp < 10:
+            return
+        fresh = {t: lgb.Booster(model_file=f) for t, f in zip(("dump", "pump"), files)}
+        try:
+            rep = json.load(open(f"{MODELS}/early{EARLY}_report_latest.json"))
+        except (OSError, ValueError):
+            rep = {}
+        early_boosters, early_report, early_loaded_at = fresh, rep, stamp
+        early_book = WalletBook.load(f"{MODELS}/early{EARLY}_wallet_book.json")
+        print(f"early ({EARLY}s) models loaded (trained {rep.get('trained', '?')})", flush=True)
+    except Exception as e:  # keep serving the old ones
+        print(f"early model reload skipped: {e}", flush=True)
+
+
+def predict_early(body):
+    t = pd.DataFrame(body.get("trades") or [])
+    if t.empty:
+        return None
+    t = prepare(t)
+    if t.empty:
+        return None
+    early = t[t.ts <= t.ts.iloc[0] + EARLY]
+    f = features(early, body.get("creator"), body.get("launchpad") or "", body.get("card"), early_book)
+    if f is None:
+        return None
+    x = pd.DataFrame([f])
+    out = {k: round(float(b.predict(x[model_columns(b)])[0]), 4) for k, b in early_boosters.items()}
+    out["trades"] = int(len(early))
+    out["window_s"] = EARLY
+    return out
+
+
 market_boosters = {}
 market_report = {}
 market_loaded_at = 0.0
@@ -255,6 +304,7 @@ def maybe_reload():
         with lock:
             checked_at = time.time()
             load_models()
+            load_early_models()
             load_market_models()
             load_market_short_models()
             load_ck_models()
@@ -262,6 +312,7 @@ def maybe_reload():
 
 
 load_models()
+load_early_models()
 load_market_models()
 load_market_short_models()
 load_ck_models()
@@ -335,16 +386,25 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/market/health":
             return self._send(200, {"ok": bool(market_boosters), "trained": market_report.get("trained"), "targets": market_report.get("targets"), "backtest": market_report.get("backtest")})
         if self.path == "/health":
-            self._send(200, {"ok": True, "window_s": WINDOW, "trained": report.get("trained"), "coins": report.get("coins"), "targets": report.get("targets"), "backtest": report.get("backtest"), "strategy": strategy_summary(), "checkpoint": ck_summary(), "scalp": scalp_summary()})
+            self._send(200, {"ok": True, "window_s": WINDOW, "early": {"window_s": EARLY, "trained": early_report.get("trained"), "targets": early_report.get("targets")} if early_boosters else None, "trained": report.get("trained"), "coins": report.get("coins"), "targets": report.get("targets"), "backtest": report.get("backtest"), "strategy": strategy_summary(), "checkpoint": ck_summary(), "scalp": scalp_summary()})
         else:
             self._send(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/predict", "/backtest", "/market", "/checkpoint", "/scalp"):
+        if self.path not in ("/predict", "/predict_early", "/backtest", "/market", "/checkpoint", "/scalp"):
             return self._send(404, {"error": "not found"})
         n = int(self.headers.get("content-length") or 0)
         if n <= 0 or n > MAX_BODY:
             return self._send(400, {"error": "bad body"})
+        if self.path == "/predict_early":
+            maybe_reload()
+            if not early_boosters:
+                return self._send(503, {"error": "early models not trained yet"})
+            try:
+                out = predict_early(json.loads(self.rfile.read(n)))
+            except Exception as e:
+                return self._send(400, {"error": str(e)[:200]})
+            return self._send(200, out) if out else self._send(422, {"error": "not enough trades"})
         if self.path == "/market":
             maybe_reload()
             if not market_boosters:

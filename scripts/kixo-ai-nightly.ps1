@@ -45,6 +45,19 @@ if ($LASTEXITCODE -ne 0) { Write-Log "training failed (old models stay): see ai-
 $summary = (Get-Content "$Logs\ai-train.log" | Select-String -Pattern "coins with a full first hour|DUMP:|PUMP:" | ForEach-Object { $_.Line.Trim() }) -join " | "
 Write-Log "trained: $summary"
 
+# The early read (first 30 seconds), saved as early30_*: the newest 10 imported days keep
+# it to about an hour. A failure keeps the early model in use and does not stop the night.
+$env:KIXO_WINDOW = "30"
+$env:KIXO_EXTRA_DAYS = "10"
+& $Py "$Root\ai\train_rug.py" *> "$Logs\ai-train-early30.log"
+if ($LASTEXITCODE -eq 0) {
+    $early = (Get-Content "$Logs\ai-train-early30.log" | Select-String -Pattern "DUMP:|PUMP:" | ForEach-Object { $_.Line.Trim() }) -join " | "
+    Write-Log "early read (30s) trained: $early"
+} else {
+    Write-Log "early read (30s) training failed (the one in use stays): see ai-train-early30.log"
+}
+Remove-Item Env:KIXO_WINDOW -ErrorAction SilentlyContinue
+
 & $Py "$Root\ai\strategy_lab.py" *> "$Logs\ai-lab.log"
 if ($LASTEXITCODE -ne 0) { Write-Log "strategy lab failed: see ai-lab.log"; exit 1 }
 $lab = (Get-Content "$Logs\ai-lab.log" | Select-String -Pattern "current Auto trade" | Select-Object -First 1 | ForEach-Object { $_.Line.Trim() })

@@ -216,6 +216,9 @@ pub struct FeatureFlags {
     /// Wallet scan: each busy launch's dev and first buyers are checked in the background
     /// (funder, age, activity) and saved with the AI's score for training (funders.rs).
     pub wallet_scan: bool,
+    /// Kixo AI early read: crash and 2x chances from a coin's first 30 seconds, shown until
+    /// the 2-minute score is in (ai_risk.rs, serve.py /predict_early).
+    pub ai_early: bool,
     pub sniper_backtest: bool,
     /// Old automatic demo trades deleted every 6 hours (cleanup.rs).
     pub db_cleanup: bool,
@@ -305,6 +308,7 @@ impl Default for FeatureFlags {
             chart_marks: true,
             tv_chart: true,
             wallet_scan: true,
+            ai_early: true,
             sniper_backtest: true,
             db_cleanup: true,
             kol_tracker: true,
@@ -533,6 +537,12 @@ impl AdminState {
     /// Whether new launches' wallets are checked for the AI (funders.rs `scan_launch`).
     pub fn wallet_scan(&self) -> bool {
         self.features.lock().expect("features lock").wallet_scan
+    }
+
+    /// Whether the AI's early (30-second) read is asked for and shown.
+    pub fn ai_early(&self) -> bool {
+        let f = self.features.lock().expect("features lock");
+        f.ai_risk && f.ai_early
     }
 
     /// Whether deposits into Kixo wallets are open.

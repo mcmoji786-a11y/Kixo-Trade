@@ -13,6 +13,11 @@ export const AI_WINDOW_S = 120;
 const POLL_MS = 4_000;
 
 const scores = new Map<string, AiRisk>();
+/** Early reads (the first 30 seconds), for coins still waiting for their 2-minute score.
+ *  Shown on the chip only: every engine (alerts, Copy Kixo AI, rug exits) waits for the
+ *  2-minute score. */
+const earlyReads = new Map<string, AiRisk>();
+export const AI_EARLY_S = 30;
 const wanted = new Map<string, number>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -26,13 +31,19 @@ async function poll() {
     try {
       const r = await fetch(`${GATEWAY_HTTP}/ai/risk?mints=${ask.slice(i, i + 150).join(",")}`, { cache: "no-store" });
       if (!r.ok) return;
-      const v = (await r.json()) as { on: boolean; risk: Record<string, AiRisk> };
+      const v = (await r.json()) as { on: boolean; risk: Record<string, AiRisk>; early?: Record<string, AiRisk> };
       if (serviceOn !== v.on) {
         serviceOn = v.on;
         changed = true;
       }
       for (const [m, risk] of Object.entries(v.risk ?? {})) {
         scores.set(m, risk);
+        earlyReads.delete(m);
+        changed = true;
+      }
+      for (const [m, risk] of Object.entries(v.early ?? {})) {
+        if (scores.has(m) || earlyReads.get(m)?.at === risk.at) continue;
+        earlyReads.set(m, risk);
         changed = true;
       }
     } catch {
@@ -50,8 +61,10 @@ function want(mint: string) {
   }
   return () => {
     const n = (wanted.get(mint) ?? 1) - 1;
-    if (n <= 0) wanted.delete(mint);
-    else wanted.set(mint, n);
+    if (n <= 0) {
+      wanted.delete(mint);
+      earlyReads.delete(mint);
+    } else wanted.set(mint, n);
     if (!wanted.size && timer) {
       clearInterval(timer);
       timer = null;
@@ -91,6 +104,21 @@ export function useAiRisk(mint: string, enabled = true): AiRisk | null {
     () => (enabled && serviceOn ? scores.get(mint) ?? null : null),
     () => null,
   );
+}
+
+/** The coin's early read (first 30 seconds) while its 2-minute score is not in yet. */
+export function useAiEarly(mint: string, enabled = true): AiRisk | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => (enabled && serviceOn && !scores.has(mint) ? earlyReads.get(mint) ?? null : null),
+    () => null,
+  );
+}
+
+export function earlyTitle(r: AiRisk) {
+  return `Kixo AI early read: ${verdict(r).label}. From this coin's first 30 seconds (${r.trades} trades): ${pct(r.dump)} chance it falls a further 70% or more within the hour, ${pct(
+    r.pump,
+  )} chance it doubles. Less sure than the 2-minute score, which replaces it. A model's estimate from past launches, not advice`;
 }
 
 /** How the score reads: the dump chance leads, because avoiding a dump matters most. */

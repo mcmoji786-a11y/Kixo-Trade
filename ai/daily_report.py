@@ -26,7 +26,7 @@ BACKUP = Path("E:/KixoData/server-backup")
 SERVER = ["-P", "10059", "-o", "ConnectTimeout=20", "-o", "BatchMode=yes"]
 HOST = "administrator@209.209.40.179"
 REMOTE = "/opt/kixo/run/data"
-PULL = ["ai_outcomes.jsonl", "ai_ck_outcomes.jsonl", "funders.jsonl", "coin_wallets.jsonl"]
+PULL = ["ai_outcomes.jsonl", "ai_early_outcomes.jsonl", "ai_ck_outcomes.jsonl", "funders.jsonl", "coin_wallets.jsonl"]
 
 # The app's own bands (apps/web: ai-board.tsx): dump chance 40%+ is "High risk".
 HIGH, MEDIUM = 0.40, 0.20
@@ -194,6 +194,16 @@ def band_table(b: dict) -> str:
     return f"<table><tr><th>AI said</th><th>Coins</th><th>Really crashed</th></tr>{rows}</table>"
 
 
+def early_block(s: dict) -> str:
+    e = s.get("early")
+    if not e or not e["all"]["all"]["coins"]:
+        return "<p class=muted>No early reads with a finished hour yet (they start once the 30-second model is trained and live).</p>"
+    d = e["last_24h"] if e["last_24h"]["all"]["coins"] else e["all"]
+    return f"""<p>The same questions from a coin's first 30 seconds, shown until its 2-minute score is in.</p>
+{band_table(d)}
+<p>Crashes it warned about beforehand: <b>{pct(d['warned'])}</b> · High risk warnings that were wrong: <b>{pct(d['false_alarm'])}</b> · fell by half or more: <b>{pct(d.get('high_fell_half'))}</b></p>"""
+
+
 def day_page(day: str, s: dict) -> str:
     t, live, w = s["training"], s["live"], s["warnings"]
     warn = "".join(f"<li class=warn>{html.escape(x)}</li>" for x in w) or "<li class=ok>Everything ran normally</li>"
@@ -222,6 +232,8 @@ def day_page(day: str, s: dict) -> str:
 {band_table(a)}
 <p>Crashes it warned about beforehand: <b>{pct(a['warned'])}</b> · High risk warnings that were wrong: <b>{pct(a['false_alarm'])}</b></p>
 <p>High risk coins that fell by half or more: <b>{pct(a.get('high_fell_half'))}</b> · that doubled instead: <b>{pct(a.get('high_doubled'))}</b></p>
+<h2>Early read (first 30 seconds), live: last 24 hours</h2>
+{early_block(s)}
 <h2>Wallet scan (data for the next model)</h2>
 <p>Launches whose dev and first 20 buyers were checked (who funded them, how new, how active): <b>{s.get('scan', {}).get('coins_24h', 0):,}</b> in the last 24 hours, {s.get('scan', {}).get('coins_all', 0):,} in all. Known when the AI judged them: <b>{pct(s.get('scan', {}).get('wallets_known'))}</b> of the wallets; fresh wallets among them: <b>{pct(s.get('scan', {}).get('fresh_share'))}</b>.</p>
 <h2>Test on unseen days (tonight's training)</h2>
@@ -305,6 +317,7 @@ def main() -> int:
         "made": now.astimezone().strftime("%Y-%m-%d %H:%M"),
         "training": train,
         "live": live,
+        "early": live_summary(read_lines(BACKUP / "ai_early_outcomes.jsonl"), now.timestamp()),
         "scan": scan_summary(read_lines(BACKUP / "coin_wallets.jsonl"), now.timestamp()),
         "warnings": warnings(train, prev, live, problems, now.timestamp()),
     }

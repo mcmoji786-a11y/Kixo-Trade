@@ -25,6 +25,10 @@ from features import FEATURES, WINDOW, DevBook, WalletBook, early_buyers, featur
 
 DATA = os.environ.get("KIXO_DATA", "E:/KixoData/live")
 OUT = os.environ.get("KIXO_AI", "E:/KixoAI/models")
+# The 2-minute model keeps its file names; a model on a shorter window (KIXO_WINDOW=30,
+# the early read) saves next to it as early30_dump_latest.txt, early30_report_latest.json
+# and early30_wallet_book.json, so the two never overwrite each other.
+TAG = "" if WINDOW == 120 else f"early{WINDOW}_"
 HORIZON = 3600
 DUMP = 0.30
 PUMP = 2.0
@@ -318,8 +322,8 @@ def fit(train, target):
 def main():
     print("building coins day by day...", flush=True)
     os.makedirs(OUT, exist_ok=True)
-    df, book = stream_rows(lag_path=f"{OUT}/wallet_book_lag.json")
-    kept = book.save(f"{OUT}/wallet_book.json")
+    df, book = stream_rows(lag_path=f"{OUT}/{TAG}wallet_book_lag.json")
+    kept = book.save(f"{OUT}/{TAG}wallet_book.json")
     print(f"  wallet record: {kept:,} wallets with 2+ earlier coins", flush=True)
     live = df[df.src == "live"]
     print(f"  {len(df):,} coins with a full first hour ({len(live):,} Kixo's own, {len(df) - len(live):,} imported)", flush=True)
@@ -352,7 +356,7 @@ def main():
         # The model in use, judged on the same unseen coins: a new model replaces it only
         # if it is at least as good, so a training run never makes Kixo AI worse.
         keep_old = False
-        old_path = f"{OUT}/{target}_latest.txt"
+        old_path = f"{OUT}/{TAG}{target}_latest.txt"
         if os.path.exists(old_path) and te[target].nunique() > 1:
             try:
                 old = lgb.Booster(model_file=old_path)
@@ -376,11 +380,11 @@ def main():
             "bottom10pct_rate": round(float(te[target].values[order[-n10:]].mean()), 4),
         }
         report["targets"][target]["kept"] = "previous" if keep_old else "new"
-        model.booster_.save_model(f"{OUT}/{target}_{stamp}.txt")
+        model.booster_.save_model(f"{OUT}/{TAG}{target}_{stamp}.txt")
         if keep_old:
             print(f"  {target}: keeping the model in use (it is better on the unseen coins)", flush=True)
         else:
-            shutil.copy(f"{OUT}/{target}_{stamp}.txt", f"{OUT}/{target}_latest.txt")
+            shutil.copy(f"{OUT}/{TAG}{target}_{stamp}.txt", f"{OUT}/{TAG}{target}_latest.txt")
         print(f"{target.upper()}: base {base:.1%}, riskiest 10% {report['targets'][target]['top10pct_rate']:.1%}, AUC {auc:.3f}", flush=True)
 
     # Backtest on the unseen days: every coin vs the coins the model picks.
@@ -400,7 +404,7 @@ def main():
         line(f"model's best {int(round((1 - q) * 100))}%", te[te.score >= te.score.quantile(q)])
     line("low dump risk only (p_dump<10%)", te[te.p_dump < 0.10])
     report["backtest"] = bt
-    for name in (f"report_{stamp}.json", "report_latest.json"):
+    for name in (f"{TAG}report_{stamp}.json", f"{TAG}report_latest.json"):
         with open(f"{OUT}/{name}", "w") as fh:
             json.dump(report, fh, indent=2)
     print(f"\nsaved to {OUT}")
