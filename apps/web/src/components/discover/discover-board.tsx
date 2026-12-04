@@ -12,7 +12,7 @@ import { rowSignals, safetyScore, type Safety } from "@/lib/safety";
 import type { FeedToken } from "@/lib/gateway";
 import { inputFromRow } from "@/lib/ai";
 
-import { useDeferredValue, useMemo, useState } from "react";
+import { memo, useDeferredValue, useMemo, useState } from "react";
 import { Activity, BadgeCheck, Crosshair, Flame, ShieldCheck, Star, TrendingUp, type LucideIcon } from "lucide-react";
 import { useDiscoverFilters, useWatchlist } from "@/lib/prefs";
 import { DiscoverFiltersMenu, passesDiscover } from "./discover-filters";
@@ -303,19 +303,7 @@ function CategoryTile({ cat, on, count, onClick }: { cat: Category; on: boolean;
   );
 }
 
-/** One coin as a compact card, built like Sol Radar's: identity and market cap, age,
- *  links, holders and the 5 minute move, the figure this category ranks by with its
- *  chart, then buy/sell pressure, liquidity, top 10, safety and actions. */
-function CoinCard({
-  row: r,
-  rank: n,
-  metric,
-  now,
-  move,
-  spark,
-  win,
-  safety,
-}: {
+type CoinCardProps = {
   row: DiscoverRow;
   rank: number;
   metric: MetricKey;
@@ -324,7 +312,38 @@ function CoinCard({
   spark?: number[];
   win: Window;
   safety: Safety;
-}) {
+};
+
+/** Redraw a card only when something it shows changed: the clock ticks every second and
+ *  the rows are rebuilt on every feed update, so without this all 100 cards redrew every
+ *  second (the main cause of Discover's stutter). Ages show in whole units, so the clock
+ *  counts in 10-second steps. */
+function sameCoinCard(a: CoinCardProps, b: CoinCardProps) {
+  if (a.rank !== b.rank || a.metric !== b.metric || a.move !== b.move || a.win !== b.win) return false;
+  if (Math.floor(a.now / 10_000) !== Math.floor(b.now / 10_000)) return false;
+  if (a.safety.score !== b.safety.score || a.safety.level !== b.safety.level) return false;
+  const sa = a.spark, sb = b.spark;
+  if (sa !== sb && (sa?.length !== sb?.length || sa?.[sa.length - 1] !== sb?.[sb.length - 1])) return false;
+  if (a.row === b.row) return true;
+  for (const k of Object.keys(b.row) as (keyof DiscoverRow)[]) if (a.row[k] !== b.row[k]) return false;
+  return true;
+}
+
+const CoinCard = memo(CoinCardView, sameCoinCard);
+
+/** One coin as a compact card, built like Sol Radar's: identity and market cap, age,
+ *  links, holders and the 5 minute move, the figure this category ranks by with its
+ *  chart, then buy/sell pressure, liquidity, top 10, safety and actions. */
+function CoinCardView({
+  row: r,
+  rank: n,
+  metric,
+  now,
+  move,
+  spark,
+  win,
+  safety,
+}: CoinCardProps) {
   const f = figure(metric, r, win);
   const open = useOpenToken();
   const buys = r.buys1h ?? 0;
