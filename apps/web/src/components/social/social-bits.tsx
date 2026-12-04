@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { follow, money, timeAgo, type SocialTrade } from "@/lib/social";
+import { ReplayButton } from "@/components/replay/replay-button";
+import { openReplay, positionOf, socialMarks } from "@/lib/replay";
 import { tokenHref } from "@/lib/open-token";
 import { useAccount, openLogin } from "@/lib/account";
 import { QuickBuy } from "@/components/trade/quick-buy";
@@ -32,7 +34,7 @@ export function TraderAvatar({ handle, size = 32, src, tone }: { handle: string;
   );
 }
 
-export function TradeLine({ t, now, showTrader = true }: { t: SocialTrade; now: number; showTrader?: boolean }) {
+export function TradeLine({ t, now, showTrader = true, all }: { t: SocialTrade; now: number; showTrader?: boolean; /** The trader's other trades, for the Replay button. */ all?: SocialTrade[] }) {
   const buy = t.side === "buy";
   return (
     <li className="group flex min-h-16 items-center gap-3 px-4 py-2.5 transition-colors hover:bg-surface-2/60">
@@ -73,7 +75,8 @@ export function TradeLine({ t, now, showTrader = true }: { t: SocialTrade; now: 
           {now > 0 && ` · ${timeAgo(t.ts, now)} ago`}
         </p>
       </div>
-      <span className="md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-within:opacity-100">
+      <span className="flex items-center gap-2 md:opacity-0 md:transition-opacity md:group-hover:opacity-100 md:focus-within:opacity-100">
+        {all && <ReplayButton onClick={() => openReplay({ mint: t.mint, symbol: t.symbol, who: t.handle ? `@${t.handle}'s trade` : "This trader's trade", marks: socialMarks(positionOf(all, t)) })} />}
         <QuickBuy mint={t.mint} symbol={t.symbol} />
       </span>
     </li>

@@ -542,6 +542,11 @@ impl Books {
     }
 
     /// The coin's first candle and the seconds of chart its book covers, if it has one.
+    /// One coin's chart, oldest first (for replays).
+    pub fn candles(&self, mint: &str) -> Option<Vec<Candle>> {
+        self.books.get(mint).map(|b| b.candles.iter().cloned().collect())
+    }
+
     pub fn candle_span(&self, mint: &str) -> Option<(i64, i64)> {
         self.books.get(mint).and_then(|b| {
             let first = b.candles.front()?.t;

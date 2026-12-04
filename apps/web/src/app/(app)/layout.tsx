@@ -12,6 +12,7 @@ import { CopyEngine } from "@/components/smart/copy-engine";
 import { AiAlertEngine } from "@/components/ai/ai-alert-engine";
 import { Toaster } from "@/components/toaster";
 import { ShareCardHost } from "@/components/share/cards";
+import { ReplayHost } from "@/components/replay/trade-replay";
 import { EngagementWatcher } from "@/components/growth/engagement-watcher";
 import { AuthGate } from "@/components/account/auth-gate";
 import { TermsGate } from "@/components/account/terms-gate";
@@ -44,6 +45,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       </Suspense>
       <Toaster />
       <ShareCardHost />
+      <ReplayHost />
       <EngagementWatcher />
       <WalletTrackerDrawer />
       <Suspense fallback={null}>

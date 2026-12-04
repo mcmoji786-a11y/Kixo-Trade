@@ -197,6 +197,8 @@ struct Store {
     /// Whether the last call to the AI service worked, for /ai/risk and the admin.
     service_up: bool,
     outcomes: std::collections::VecDeque<Outcome>,
+    /// The early reads' outcomes of the last TRACK_SECS, for replays (`calls_for`).
+    early_past: std::collections::VecDeque<Outcome>,
     /// The model's test results from the AI service (/health), refreshed every few minutes.
     model: Option<Value>,
 }
@@ -563,6 +565,10 @@ fn resolve(t: i64) {
     if !early_done.is_empty() {
         early_done.sort_by_key(|o| o.at);
         append_lines(EARLY_OUTCOMES_FILE, &early_done);
+        s.early_past.extend(early_done);
+    }
+    while s.early_past.front().is_some_and(|o| o.at < t - TRACK_SECS) {
+        s.early_past.pop_front();
     }
     while s.outcomes.front().is_some_and(|o| o.at < t - TRACK_SECS) {
         s.outcomes.pop_front();
@@ -598,7 +604,35 @@ fn load_outcomes() {
     let kept: Vec<Outcome> = text.lines().filter_map(|l| serde_json::from_str::<Outcome>(l).ok()).filter(|o| o.at >= cut).collect();
     let body: String = kept.iter().filter_map(|o| serde_json::to_string(o).ok()).map(|l| l + "\n").collect();
     let _ = std::fs::write(OUTCOMES_FILE, body);
-    store().lock().expect("ai store lock").outcomes.extend(kept);
+    // The early reads' file is only read here (the daily report copies it whole).
+    let early: Vec<Outcome> = std::fs::read_to_string(EARLY_OUTCOMES_FILE)
+        .map(|t| t.lines().filter_map(|l| serde_json::from_str::<Outcome>(l).ok()).filter(|o| o.at >= cut).collect())
+        .unwrap_or_default();
+    let mut s = store().lock().expect("ai store lock");
+    s.outcomes.extend(kept);
+    s.early_past.extend(early);
+}
+
+/// What Kixo AI said about one coin, for replays: the 2-minute score and the 30-second
+/// early read, each with when it was given (null when there was none, or it is older
+/// than TRACK_SECS). `None` when the AI is switched off.
+pub fn calls_for(admin: &crate::admin::AdminState, mint: &str) -> Option<Value> {
+    if !admin.ai_risk() {
+        return None;
+    }
+    let s = store().lock().expect("ai store lock");
+    let call = |dump: f64, pump: f64, at: i64, trades: Option<u32>| json!({ "dump": dump, "pump": pump, "at": at, "trades": trades });
+    let score = s
+        .scores
+        .get(mint)
+        .map(|r| call(r.dump, r.pump, r.at, Some(r.trades)))
+        .or_else(|| s.outcomes.iter().rev().find(|o| o.mint == mint).map(|o| call(o.dump, o.pump, o.at, None)));
+    let early = if admin.ai_early() {
+        s.early.get(mint).map(|r| call(r.dump, r.pump, r.at, Some(r.trades))).or_else(|| s.early_past.iter().rev().find(|o| o.mint == mint).map(|o| call(o.dump, o.pump, o.at, None)))
+    } else {
+        None
+    };
+    Some(json!({ "score": score, "early": early, "window_s": WINDOW, "early_window_s": EARLY }))
 }
 
 /// One group of the track record: how many coins, and how often they really dumped and doubled.

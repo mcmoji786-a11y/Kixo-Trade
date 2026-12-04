@@ -246,7 +246,7 @@ export function TraderView() {
                   ) : (
                     <ul className="divide-y divide-border">
                       {t.trades.slice(0, 10).map((x) => (
-                        <TradeLine key={x.id} t={x} now={now} showTrader={false} />
+                        <TradeLine key={x.id} t={{ ...x, handle: x.handle ?? p.handle }} now={now} showTrader={false} all={t.trades} />
                       ))}
                     </ul>
                   )}

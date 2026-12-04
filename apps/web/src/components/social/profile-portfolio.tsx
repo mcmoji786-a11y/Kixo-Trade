@@ -149,7 +149,7 @@ export function ProfileHistory({ handle }: { handle: string }) {
         ) : (
           <ul className="divide-y divide-border">
             {list.map((x) => (
-              <TradeLine key={x.id} t={x} now={now} showTrader={false} />
+              <TradeLine key={x.id} t={x} now={now} showTrader={false} all={data.history} />
             ))}
           </ul>
         )}

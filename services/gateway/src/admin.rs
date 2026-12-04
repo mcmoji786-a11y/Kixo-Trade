@@ -219,6 +219,8 @@ pub struct FeatureFlags {
     /// Kixo AI early read: crash and 2x chances from a coin's first 30 seconds, shown until
     /// the 2-minute score is in (ai_risk.rs, serve.py /predict_early).
     pub ai_early: bool,
+    /// Trade and coin replays with Kixo AI's calls on the chart (replay.rs).
+    pub replay: bool,
     pub sniper_backtest: bool,
     /// Old automatic demo trades deleted every 6 hours (cleanup.rs).
     pub db_cleanup: bool,
@@ -309,6 +311,7 @@ impl Default for FeatureFlags {
             tv_chart: true,
             wallet_scan: true,
             ai_early: true,
+            replay: true,
             sniper_backtest: true,
             db_cleanup: true,
             kol_tracker: true,
@@ -543,6 +546,11 @@ impl AdminState {
     pub fn ai_early(&self) -> bool {
         let f = self.features.lock().expect("features lock");
         f.ai_risk && f.ai_early
+    }
+
+    /// Whether trade and coin replays are open.
+    pub fn replay(&self) -> bool {
+        self.features.lock().expect("features lock").replay
     }
 
     /// Whether deposits into Kixo wallets are open.

@@ -10,6 +10,8 @@ import { orderError, resetDemo, useDemo, type DemoTrade } from "@/lib/demo";
 import { pushToast } from "@/lib/toast";
 import { useFeatures } from "@/lib/features";
 import { TokenLogo } from "@/components/token/token-bits";
+import { ReplayButton } from "@/components/replay/replay-button";
+import { demoMarks, openReplay, positionOf } from "@/lib/replay";
 import { ShareCard, type ShareTrade } from "./share-card";
 import { Achievements, PnlCalendar, WeekRecap } from "./progress-panels";
 import { compact, money, signed, tinyPrice } from "@/components/trade/trade-panel";
@@ -332,6 +334,7 @@ export function DemoPortfolio() {
                         </span>
                         <span className={`w-24 text-right font-mono tabular-nums ${tone(t.realized_usd == null ? null : Number(t.realized_usd))}`}>{t.realized_usd == null ? <span className="text-muted">—</span> : signed(Number(t.realized_usd))}</span>
                         <span className="w-14 text-right font-mono text-xs text-muted">{new Date(t.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
+                        <ReplayButton onClick={() => openReplay({ mint: t.mint, symbol: t.symbol, image: image(t.mint), who: "Your demo trade", marks: demoMarks(positionOf(trades ?? [], t)) })} />
                         {shareOn &&
                           (t.side === "sell" && t.realized_usd != null ? (
                             <button
