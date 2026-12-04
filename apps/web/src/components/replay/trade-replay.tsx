@@ -151,7 +151,7 @@ function Timeline({ model, now }: { model: Model; now: number }) {
   return (
     <div className="border-t border-border px-5 py-3">
       {model.aiLead && <p className="mb-2 text-sm text-text">{model.aiLead}</p>}
-      <ol className="space-y-1.5">
+      <ol className="max-h-56 space-y-1.5 overflow-y-auto">
         {model.events.map((e, i) => {
           const seen = now >= e.t;
           return (
