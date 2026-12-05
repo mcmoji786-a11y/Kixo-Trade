@@ -62,9 +62,10 @@ pub async fn handler(State(c): State<ReplayCtx>, Path(mint): Path<String>) -> Re
 async fn build(c: &ReplayCtx, mint: &str) -> Value {
     let mint = mint.to_string();
     // Copied under the lock, the JSON is built after (the gateway's lock rule).
-    let (symbol, launched) = {
+    let (symbol, launched, sol_usd) = {
         let board = c.app.board.lock().expect("board lock");
-        board.tokens.get(&mint).map(|t| (t.token.symbol.clone(), t.token.timestamp)).unwrap_or_default()
+        let (s, l) = board.tokens.get(&mint).map(|t| (t.token.symbol.clone(), t.token.timestamp)).unwrap_or_default();
+        (s, l, board.sol_usd)
     };
     let own = c.app.books.lock().expect("books lock").candles(&mint);
     let own = own.filter(|v| !v.is_empty()).or_else(|| candle_store::get(&mint).filter(|v| !v.is_empty()));
@@ -100,6 +101,8 @@ async fn build(c: &ReplayCtx, mint: &str) -> Value {
         "launched": (launched > 0).then_some(launched),
         "candle_secs": secs,
         "unit": unit,
+        // SOL in USD now, so a market cap in SOL reads in dollars.
+        "sol_usd": sol_usd,
         "candles": candles,
         "ai": ai,
         "moments": moments,

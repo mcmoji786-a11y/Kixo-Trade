@@ -7,7 +7,31 @@ export const C = { text: "#f7f7f8", text2: "#b8b8bf", muted: "#8b8b93", grid: "r
 export const TONE = { bad: C.neg, warn: C.warn, good: C.pos, calm: C.text2 } as const;
 
 export type Event = { t: number; kind: "early" | "score" | "buy" | "sell" | "peak" | "low" | "dev" | "big"; text: string; sub?: string; color: string; buy?: boolean };
-export type Model = { bars: { t: number; c: number }[]; t0: number; t1: number; ref: number; lo: number; hi: number; events: Event[]; firstBuy: number; aiLead: string | null };
+export type Model = {
+  bars: { t: number; c: number }[];
+  t0: number;
+  t1: number;
+  ref: number;
+  lo: number;
+  hi: number;
+  events: Event[];
+  firstBuy: number;
+  aiLead: string | null;
+  /** The raw candles in the window (and the one before it), for candlesticks. */
+  candles: Candle[];
+  /** Market cap in USD per chart unit, when the chart is a market cap in SOL. */
+  usdPer: number | null;
+};
+
+/** The window's candles (with the last one before it, the starting price). */
+function windowCandles(cs: Candle[], t0: number, t1: number) {
+  const before = cs.filter((c) => c.t < t0).pop();
+  return [...(before ? [before] : []), ...cs.filter((c) => c.t >= t0 && c.t <= t1)];
+}
+
+function usdPer(d: ReplayData) {
+  return d.unit === "mcap_sol" && d.sol_usd ? d.sol_usd : null;
+}
 
 /** Kixo AI's call in plain words (same lines as the chip: lib/ai-risk.ts verdict). */
 export function callWord(c: AiCall): { word: string; tone: "bad" | "warn" | "good" | "calm" } {
@@ -129,7 +153,7 @@ export function buildCoin(d: ReplayData, end?: number): Model {
     if (low && low.c / top.c < 0.5) events.push({ t: low.t, kind: "low", text: `Fell ${Math.round((1 - low.c / top.c) * 100)}% from the top`, sub: fromLaunch(low.t), color: C.neg });
   }
   events.sort((a, b) => a.t - b.t);
-  return { bars, t0, t1, ref, lo, hi, events, firstBuy: zero, aiLead: lead(near, zero, bars, "launch") };
+  return { bars, t0, t1, ref, lo, hi, events, firstBuy: zero, aiLead: lead(near, zero, bars, "launch"), candles: windowCandles(candles, t0, t1), usdPer: usdPer(d) };
 }
 
 export function buildTrade(d: ReplayData, marks: ReplayMark[], end?: number): Model {
@@ -172,7 +196,7 @@ export function buildTrade(d: ReplayData, marks: ReplayMark[], end?: number): Mo
   if (top && ref > 0 && top.c / ref - 1 > 0.05) events.push({ t: top.t, kind: "peak", text: `Highest point: +${Math.round((top.c / ref - 1) * 100)}% from the first buy`, color: C.cyan });
   events.sort((a, b) => a.t - b.t);
 
-  return { bars, t0, t1, ref, lo, hi, events, firstBuy, aiLead: lead(near, firstBuy, bars, "first buy") };
+  return { bars, t0, t1, ref, lo, hi, events, firstBuy, aiLead: lead(near, firstBuy, bars, "first buy"), candles: windowCandles(candles, t0, t1), usdPer: usdPer(d) };
 }
 
 /** One plain sentence on what Kixo AI said before the price moved, when it called it. */

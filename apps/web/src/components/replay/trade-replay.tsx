@@ -9,6 +9,7 @@ import { TokenLogo } from "@/components/token/token-bits";
 import { closeReplay, fetchReplay, replayUrl, shareReplay, useReplay, type ReplayData, type ReplaySpec } from "@/lib/replay";
 import { build, C, priceAt, summary, type Model } from "@/lib/replay-model";
 import { pushToast } from "@/lib/toast";
+import { recordVideo } from "./replay-video";
 import { useFeatures } from "@/lib/features";
 
 /** A replay lasts this long at 1x, however long the trade was. */
@@ -150,7 +151,7 @@ export function ReplayPlayer({ spec, onClose }: { spec: ReplaySpec; onClose?: ()
               </div>
             </div>
             <Timeline model={model} now={now} />
-            <ShareRow spec={spec} model={model} result={result?.label ?? null} />
+            <ShareRow spec={spec} model={model} />
           </>
         )}
       </div>
@@ -159,7 +160,7 @@ export function ReplayPlayer({ spec, onClose }: { spec: ReplaySpec; onClose?: ()
 
 /* ---------------- Sharing: a link and a video ---------------- */
 
-function ShareRow({ spec, model, result }: { spec: ReplaySpec; model: Model; result: string | null }) {
+function ShareRow({ spec, model }: { spec: ReplaySpec; model: Model }) {
   const f = useFeatures();
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -189,7 +190,7 @@ function ShareRow({ spec, model, result }: { spec: ReplaySpec; model: Model; res
 
   async function video() {
     try {
-      await recordVideo(spec, model, result, setRecording);
+      await recordVideo(spec, model, setRecording);
     } catch (e) {
       pushToast({ tone: "bad", title: "Could not record", body: (e as Error).message.slice(0, 140) });
     } finally {
@@ -228,125 +229,6 @@ function ShareRow({ spec, model, result }: { spec: ReplaySpec; model: Model; res
       </button>
     </div>
   );
-}
-
-/** Video frame: 1080 x 1350 (4:5, fits X, Instagram and TikTok). */
-const VW = 1080;
-const VH = 1350;
-const PLAY_SECS = 10;
-const HOLD_SECS = 2;
-
-/** Plays the replay into a video (MP4 where the browser can, otherwise WebM) and downloads it. */
-async function recordVideo(spec: ReplaySpec, m: Model, result: string | null, tick: (s: number | null) => void) {
-  const types = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
-  const type = types.find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t));
-  if (!type) throw new Error("This browser cannot record video");
-  const cv = document.createElement("canvas");
-  cv.width = VW;
-  cv.height = VH;
-  const g = cv.getContext("2d");
-  if (!g) throw new Error("No canvas");
-  const frame = (p: number) => paintVideoFrame(g, spec, m, result, p);
-  frame(0);
-  const stream = cv.captureStream(30);
-  const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 6_000_000 });
-  const chunks: Blob[] = [];
-  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
-  rec.start(250);
-  const total = (PLAY_SECS + HOLD_SECS) * 1000;
-  const start = performance.now();
-  await new Promise<void>((done) => {
-    const step = () => {
-      const t = performance.now() - start;
-      frame(Math.min(1, t / (PLAY_SECS * 1000)));
-      tick(Math.ceil((total - t) / 1000));
-      if (t < total) requestAnimationFrame(step);
-      else done();
-    };
-    requestAnimationFrame(step);
-  });
-  await new Promise<void>((r) => {
-    rec.onstop = () => r();
-    rec.stop();
-  });
-  const ext = type.startsWith("video/mp4") ? "mp4" : "webm";
-  const url = URL.createObjectURL(new Blob(chunks, { type: type.split(";")[0] }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `kixo-replay-${(spec.symbol || spec.mint.slice(0, 6)).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.${ext}`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5_000);
-  if (ext === "webm") pushToast({ tone: "info", title: "Saved as WebM", body: "X takes MP4: convert it, or post on Telegram as is" });
-}
-
-function paintVideoFrame(g: CanvasRenderingContext2D, spec: ReplaySpec, m: Model, result: string | null, p: number) {
-  const pad = 72;
-  g.fillStyle = "#111311";
-  g.fillRect(0, 0, VW, VH);
-  // Wordmark and coin.
-  g.textBaseline = "alphabetic";
-  g.fillStyle = "#F5F4EF";
-  g.font = "600 52px ui-sans-serif, system-ui, sans-serif";
-  g.fillText("kixo", pad, pad + 40);
-  const wordW = g.measureText("kixo").width;
-  g.fillStyle = "#1DBF73";
-  g.font = "500 28px ui-sans-serif, system-ui, sans-serif";
-  g.fillText("replay", pad + wordW + 16, pad + 38);
-  g.fillStyle = "#F5F4EF";
-  g.font = "500 44px ui-sans-serif, system-ui, sans-serif";
-  g.fillText(spec.symbol || spec.mint.slice(0, 6), pad, pad + 140);
-  g.fillStyle = "#8A8F8A";
-  g.font = "400 28px ui-sans-serif, system-ui, sans-serif";
-  g.fillText(spec.who, pad, pad + 184);
-  if (result) {
-    g.font = "500 44px ui-monospace, SFMono-Regular, Menlo, monospace";
-    g.fillStyle = result.startsWith("-") ? C.neg : C.pos;
-    g.fillText(result, VW - pad - g.measureText(result).width, pad + 140);
-  }
-  // The AI's call in words.
-  if (m.aiLead) {
-    g.fillStyle = "#F5F4EF";
-    g.font = "500 36px ui-sans-serif, system-ui, sans-serif";
-    wrap(g, m.aiLead, pad, pad + 270, VW - pad * 2, 48, 3);
-  }
-  // The chart.
-  g.save();
-  g.translate(pad - 8, 470);
-  g.scale(2, 2);
-  draw(g, (VW - pad * 2 + 16) / 2, 300, m, p, "#111311");
-  g.restore();
-  // The latest event the playhead passed.
-  const now = m.t0 + (m.t1 - m.t0) * p;
-  const shown = m.events.filter((e) => e.t <= now);
-  const last = shown[shown.length - 1];
-  if (last) {
-    g.fillStyle = last.color;
-    g.beginPath();
-    g.arc(pad + 10, 1150, 10, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#F5F4EF";
-    g.font = "500 34px ui-sans-serif, system-ui, sans-serif";
-    wrap(g, last.sub ? `${last.text} · ${last.sub}` : last.text, pad + 36, 1162, VW - pad * 2 - 36, 44, 2);
-  }
-  g.fillStyle = "#8A8F8A";
-  g.font = "400 26px ui-sans-serif, system-ui, sans-serif";
-  g.fillText("kixo.trade · Not financial advice", pad, VH - pad + 10);
-}
-
-function wrap(g: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, lh: number, max: number) {
-  const words = text.split(" ");
-  let line = "";
-  let n = 0;
-  for (const word of words) {
-    const next = line ? `${line} ${word}` : word;
-    if (g.measureText(next).width > w && line) {
-      g.fillText(line, x, y + n * lh);
-      n++;
-      line = word;
-      if (n >= max) return;
-    } else line = next;
-  }
-  if (line && n < max) g.fillText(line, x, y + n * lh);
 }
 
 function Timeline({ model, now }: { model: Model; now: number }) {

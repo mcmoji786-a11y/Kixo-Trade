@@ -15,6 +15,8 @@ export type ReplayData = {
   candle_secs: number;
   /** "mcap_sol" (Kixo's own chart) or "usd" (the pool's price history): only moves matter. */
   unit: string;
+  /** SOL in USD when the replay was read (older saved replays have none). */
+  sol_usd?: number | null;
   candles: Candle[];
   ai: { score: AiCall | null; early: AiCall | null; window_s: number; early_window_s: number } | null;
   /** Dev trades and big trades (2 SOL+) Kixo still holds for the coin, oldest first. */
