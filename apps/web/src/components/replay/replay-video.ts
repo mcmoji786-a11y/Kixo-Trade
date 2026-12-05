@@ -158,7 +158,7 @@ function paint(g: CanvasRenderingContext2D, spec: ReplaySpec, m: Model, s: Story
   g.fillText(s.status, sx + 16, hy + 86);
 
   // The chart.
-  const chart = { x: cx + 48, y: cy + 200, w: cw - 96 - 150, h: 470 };
+  const chart = { x: cx + 48, y: cy + 262, w: cw - 96 - 150, h: 420 };
   drawCandles(g, m, s, a, chart, now, F);
 
   // The result panel.
@@ -445,7 +445,7 @@ function money(v: number) {
 function arrow(pct: number) {
   const a = Math.abs(pct);
   const n = a >= 1000 ? Math.round(a).toLocaleString("en-US") : a.toFixed(a >= 100 ? 0 : 1);
-  return `${pct >= 0 ? "▲" : "▼"} ${n}%`;
+  return `${pct >= 0 ? "+" : "−"}${n}%`;
 }
 
 function usdShort(v: number) {
