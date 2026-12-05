@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { getShared } from "@/lib/replay-server";
-import { build, type Model } from "@/lib/replay-model";
+import { build, summary, type Model } from "@/lib/replay-model";
 
 /** The picture a shared replay shows on X, Telegram, Discord and WhatsApp: the AI's call in
  *  words, the chart with the call drawn on it, and the result. */
@@ -20,7 +20,8 @@ export default async function ReplayImage({ params }: { params: Promise<{ id: st
   const wordmark = await svg("kixo-wordmark-on-dark.svg");
   const m = r ? build(r.data, r.marks, r.created) : null;
   const coin = r ? r.data.symbol || r.data.mint.slice(0, 6) : "";
-  const headline = m?.aiLead ?? (r ? `${coin}: the chart played back with Kixo AI's calls` : "This replay is no longer available");
+  const result = r ? summary(r.marks)?.label : null;
+  const headline = m?.aiLead ?? (r ? (result ? `${coin} trade: ${result}, replayed with Kixo AI's calls` : `${coin}: launch to now, replayed with Kixo AI's calls`) : "This replay is no longer available");
   return new ImageResponse(
     (
       <div style={{ width: "100%", height: "100%", display: "flex", flexDirection: "column", background: "#111311", color: "#F5F4EF", fontFamily: "sans-serif", padding: "48px 72px" }}>

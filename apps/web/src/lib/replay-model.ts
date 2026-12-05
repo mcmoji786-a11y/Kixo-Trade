@@ -177,7 +177,9 @@ export function buildTrade(d: ReplayData, marks: ReplayMark[], end?: number): Mo
 
 /** One plain sentence on what Kixo AI said before the price moved, when it called it. */
 export function lead(near: [AiCall, "early" | "score"][], firstBuy: number, bars: { t: number; c: number }[], zero: "first buy" | "launch"): string | null {
-  const first = [...near].sort((a, b) => a[0].at - b[0].at)[0];
+  // The first call that says something (Danger, Careful, Good odds); a Calm read alone has
+  // no headline.
+  const first = [...near].sort((a, b) => a[0].at - b[0].at).find(([c]) => callWord(c).tone !== "calm");
   if (!first) return null;
   const [c] = first;
   const w = callWord(c);

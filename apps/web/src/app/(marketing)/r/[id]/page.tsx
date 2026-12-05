@@ -7,7 +7,7 @@ import { SiteFooter } from "@/components/landing/sections";
 import { buttonClass } from "@/components/ui/button";
 import { SharedReplayView } from "@/components/replay/shared-replay";
 import { getShared } from "@/lib/replay-server";
-import { build } from "@/lib/replay-model";
+import { build, summary } from "@/lib/replay-model";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -18,7 +18,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   if (!r) return { title: "Replay not found", robots: { index: false } };
   const coin = r.data.symbol || r.data.mint.slice(0, 6);
   const title = `${coin} replay on Kixo`;
-  const description = build(r.data, r.marks, r.created).aiLead ?? `${r.who}: the chart played back with Kixo AI's calls`;
+  const result = summary(r.marks)?.label;
+  const description = build(r.data, r.marks, r.created).aiLead ?? (result ? `${r.who}: ${result}, played back with Kixo AI's calls` : `${r.who}, played back with Kixo AI's calls`);
   return {
     title,
     description,
