@@ -174,8 +174,10 @@ function paint(g: CanvasRenderingContext2D, spec: ReplaySpec, m: Model, s: Story
   // Kixo AI's call, the line only Kixo has.
   const call = m.events.filter((e) => (e.kind === "early" || e.kind === "score") && e.t <= now).pop();
   g.font = F(500, 30);
+  // The headline is about the first call that says something; its dot takes that call's colour.
+  const said = m.events.find((e) => (e.kind === "early" || e.kind === "score") && e.t <= now && !e.text.endsWith("Calm"));
   if (m.aiLead && call) {
-    g.fillStyle = call.color;
+    g.fillStyle = (said ?? call).color;
     g.beginPath();
     g.arc(px + 44, py + 56, 9, 0, Math.PI * 2);
     g.fill();
