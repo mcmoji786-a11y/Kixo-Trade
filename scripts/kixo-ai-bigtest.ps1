@@ -5,6 +5,8 @@
 #   3. ai/big_test.py (30 s)       every coin, the early read
 # and starts Kixo again. Results: E:\Kixo AI Results\<date>\big-test.html.
 # Log: E:\KixoData\logs\ai-bigtest.log
+# -BigOnly: only the two big tests (when the range read and market model already ran).
+param([switch]$BigOnly)
 $Root = "E:\Moxnexa Trade"
 $Py = "E:\KixoAI\venv\Scripts\python.exe"
 $Logs = "E:\KixoData\logs"
@@ -22,12 +24,14 @@ Start-Sleep -Seconds 5
 try {
     # The range read first (higher or lower, by how much): new coins with 12 imported days
     # next to all of Kixo's own, and established coins.
+    if (-not $BigOnly) {
     $env:KIXO_SCALP_EXTRA_DAYS = "12"
     & $Py "$Root\ai\train_range.py" *> "$Logs\ai-range.log"
     Write-Log ("range read: exit $LASTEXITCODE; " + ((Get-Content "$Logs\ai-range.log" | Select-String -Pattern "tested .* coins;" | ForEach-Object { $_.Line.Trim() }) -join " | "))
 
     & $Py "$Root\ai\train_market_first.py" *> "$Logs\ai-market-first.log"
     Write-Log ("market first-move: exit $LASTEXITCODE; " + ((Get-Content "$Logs\ai-market-first.log" | Select-String -Pattern "^\d+[mh] " | ForEach-Object { $_.Line.Trim() }) -join " | "))
+    }
 
     Remove-Item Env:KIXO_WINDOW -ErrorAction SilentlyContinue
     $env:KIXO_EXTRA_DAYS = "0"
