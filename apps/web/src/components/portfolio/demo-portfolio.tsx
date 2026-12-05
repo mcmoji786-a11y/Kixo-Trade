@@ -334,7 +334,7 @@ export function DemoPortfolio() {
                         </span>
                         <span className={`w-24 text-right font-mono tabular-nums ${tone(t.realized_usd == null ? null : Number(t.realized_usd))}`}>{t.realized_usd == null ? <span className="text-muted">—</span> : signed(Number(t.realized_usd))}</span>
                         <span className="w-14 text-right font-mono text-xs text-muted">{new Date(t.ts).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</span>
-                        <ReplayButton onClick={() => openReplay({ mint: t.mint, symbol: t.symbol, image: image(t.mint), who: "Your demo trade", marks: demoMarks(positionOf(trades ?? [], t)) })} />
+                        <ReplayButton onClick={() => openReplay({ mint: t.mint, symbol: t.symbol, image: image(t.mint), who: "Your demo trade", ...((pos) => ({ marks: demoMarks(pos), ids: pos.map((x) => x.id) }))(positionOf(trades ?? [], t)) })} />
                         {shareOn &&
                           (t.side === "sell" && t.realized_usd != null ? (
                             <button

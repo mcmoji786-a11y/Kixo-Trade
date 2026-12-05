@@ -56,6 +56,7 @@ export type Features = {
   wallet_scan: boolean;
   ai_early: boolean;
   replay: boolean;
+  replay_share: boolean;
   sniper_backtest: boolean;
   db_cleanup: boolean;
   kol_tracker: boolean;
@@ -134,6 +135,7 @@ export const ALL_ON: Features = {
   wallet_scan: true,
   ai_early: true,
   replay: true,
+  replay_share: true,
   sniper_backtest: true,
   db_cleanup: true,
   kol_tracker: true,
@@ -213,6 +215,7 @@ export const FEATURE_LIST: { key: keyof Features; label: string; hint: string }[
   { key: "social", label: "Community", hint: "Trader profiles, following traders, the live trade feed, the leaderboard and one-tap copying of Kixo traders (demo trades only)" },
   { key: "ai_chat", label: "Ask Kixo AI: language model", hint: "The AI page's chat answers with a free language model (Gemini, Groq, OpenRouter keys in .env), kept to Solana and crypto. Off: built-in answers from Kixo's data only" },
   { key: "ai_early", label: "Kixo AI early read", hint: "A first crash and 2x read from a coin's first 30 seconds, shown until the 2-minute score is in. Less sure than the 2-minute score; has its own track record in the daily report" },
+  { key: "replay_share", label: "Replay share links and videos", hint: "In a replay: Share link (saved on the server from Kixo's own data, opens for anyone at /r/<id> with a preview picture) and Download video. Off: links stop opening and the buttons hide" },
   { key: "replay", label: "Replays", hint: "Replay buttons on trades (Portfolio history, trader profiles) and on the coin page: the chart plays back with the buys and sells, or the coin's story from launch (dev trades, biggest trades, top and fall), and where Kixo AI called the coin (30-second read and 2-minute score)" },
   { key: "wallet_scan", label: "Wallet scan", hint: "Kixo AI: each busy launch's dev and first 20 buyers are checked in the background (who funded them, how new and how active), saved for training. Uses the free RPC lane first" },
   { key: "ai_risk", label: "Kixo AI risk", hint: "Sol Radar and the trade page: the trained model's chance a new coin dumps 70%+ or doubles within an hour, judged from its first 2 minutes. Needs the AI service (ai/serve.py)" },

@@ -4,6 +4,7 @@
    openReplay(); <ReplayHost /> in the app layout shows it. */
 import { useSyncExternalStore } from "react";
 import { GATEWAY_HTTP } from "./gateway";
+import { accessToken } from "./account";
 
 export type Candle = { t: number; o: number; h: number; l: number; c: number; v: number };
 export type AiCall = { dump: number; pump: number; at: number; trades: number | null };
@@ -24,7 +25,11 @@ export type ReplayData = {
 
 /** One buy or sell of the trade being replayed (none: the coin's own story). */
 export type ReplayMark = { ts: number; side: "buy" | "sell"; usd: number | null; price: number; realized: number | null; realizedPct?: number | null };
-export type ReplaySpec = { mint: string; symbol: string; image?: string | null; who: string; marks: ReplayMark[] };
+/** `ids`: the user's own demo trades (for sharing); `data`: a saved replay already loaded
+ *  (the share page), so nothing is fetched. */
+export type ReplaySpec = { mint: string; symbol: string; image?: string | null; who: string; marks: ReplayMark[]; ids?: number[]; data?: ReplayData; end?: number };
+/** A replay saved for its share link (gateway replay.rs `share`). */
+export type SharedReplay = { id: string; kind: "coin" | "demo"; who: string; marks: ReplayMark[]; created: number; data: ReplayData };
 
 let current: ReplaySpec | null = null;
 const subs = new Set<() => void>();
@@ -81,13 +86,7 @@ export function positionOf<T extends { id?: number; mint: string; side: "buy" | 
   return groups.find((g) => g.some((x) => x === pick || (x.id != null && x.id === pick.id))) ?? [pick];
 }
 
-/** Kixo AI's call in plain words (same lines as the chip: lib/ai-risk.ts verdict). */
-export function callWord(c: AiCall): { word: string; tone: "bad" | "warn" | "good" | "calm" } {
-  if (c.dump >= 0.4) return { word: "Danger", tone: "bad" };
-  if (c.dump >= 0.2) return { word: "Careful", tone: "warn" };
-  if (c.pump >= 0.15) return { word: "Good odds", tone: "good" };
-  return { word: "Calm", tone: "calm" };
-}
+export { callWord } from "./replay-model";
 
 /** A Portfolio (demo) trade's position as replay marks. */
 export function demoMarks(list: { side: "buy" | "sell"; ts: string; usd: number; price_usd: number; realized_usd: number | null }[]): ReplayMark[] {
@@ -98,3 +97,17 @@ export function demoMarks(list: { side: "buy" | "sell"; ts: string; usd: number;
 export function socialMarks(list: { side: "buy" | "sell"; ts: string; usd: number | null; price_usd: number; realized_usd: number | null; realized_pct?: number | null }[]): ReplayMark[] {
   return list.map((t) => ({ ts: Math.floor(+new Date(t.ts) / 1000), side: t.side, usd: t.usd, price: Number(t.price_usd), realized: t.realized_usd, realizedPct: t.realized_pct ?? null }));
 }
+
+/** Saves the replay on the server and returns its share id. The server builds it from its
+ *  own chart and AI calls and reads demo trades itself, so a shared replay is never edited. */
+export async function shareReplay(spec: ReplaySpec): Promise<string> {
+  const token = accessToken();
+  if (!token) throw new Error("Sign in to share a replay");
+  const body = spec.marks.length ? { kind: "demo", mint: spec.mint, ids: spec.ids ?? [] } : { kind: "coin", mint: spec.mint };
+  const r = await fetch(`${GATEWAY_HTTP}/replay/share`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
+  const text = await r.text();
+  if (!r.ok) throw new Error(text || "Could not share this replay");
+  return (JSON.parse(text) as { id: string }).id;
+}
+
+export const replayUrl = (id: string) => `${typeof window === "undefined" ? "" : window.location.origin}/r/${id}`;

@@ -221,6 +221,8 @@ pub struct FeatureFlags {
     pub ai_early: bool,
     /// Trade and coin replays with Kixo AI's calls on the chart (replay.rs).
     pub replay: bool,
+    /// Replay share links (replay.rs `share`): saved on the server, open to anyone.
+    pub replay_share: bool,
     pub sniper_backtest: bool,
     /// Old automatic demo trades deleted every 6 hours (cleanup.rs).
     pub db_cleanup: bool,
@@ -312,6 +314,7 @@ impl Default for FeatureFlags {
             wallet_scan: true,
             ai_early: true,
             replay: true,
+            replay_share: true,
             sniper_backtest: true,
             db_cleanup: true,
             kol_tracker: true,
@@ -551,6 +554,11 @@ impl AdminState {
     /// Whether trade and coin replays are open.
     pub fn replay(&self) -> bool {
         self.features.lock().expect("features lock").replay
+    }
+
+    /// Whether replays can be shared as links.
+    pub fn replay_share(&self) -> bool {
+        self.features.lock().expect("features lock").replay_share
     }
 
     /// Whether deposits into Kixo wallets are open.
