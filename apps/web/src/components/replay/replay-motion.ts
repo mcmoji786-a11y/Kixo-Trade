@@ -176,13 +176,12 @@ export function motionFrame(g: CanvasRenderingContext2D, m: Model, call: MotionC
   });
   g.globalAlpha = 1;
 
-  // Footer: the Kixo mark drawn on, the wordmark and where to try it.
+  // Footer: the Kixo wordmark (one logo) and where to try it.
   const fy = card.y + card.h + 96;
-  const draw = easeOut((t - 0.3) / 1.4);
-  mark(g, 60, fy - 38, 92, draw, 1);
   if (f.wordmark) {
-    g.globalAlpha = easeOut((t - 1.0) / 0.8);
-    g.drawImage(f.wordmark, 172, fy - 34, 146, 57);
+    const a = easeOut((t - 0.3) / 0.9);
+    g.globalAlpha = a;
+    g.drawImage(f.wordmark, 60, fy - 40 + (1 - a) * 10, 174, 68);
     g.globalAlpha = 1;
   }
   g.textAlign = "right";
@@ -285,17 +284,46 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     bars.push({ t: s0, o: prev, h, l, c, empty });
     prev = c;
   }
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const x of bars) {
-    lo = Math.min(lo, x.l);
-    hi = Math.max(hi, x.h);
+  // The price scale follows what has been shown so far, like a camera: a coin resting near
+  // its top fills the chart with full candles, and the scale widens smoothly when it falls.
+  // (Averaged over the last moments, so it glides instead of jumping.)
+  const floor = 1e-12;
+  const rangeAt = (tau: number) => {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const x of bars) {
+      if (x.t > tau) break;
+      lo = Math.min(lo, x.o);
+      hi = Math.max(hi, x.o);
+      for (const cd of cs) {
+        if (cd.t < x.t || cd.t > Math.min(tau, x.t + slot)) continue;
+        lo = Math.min(lo, cd.l);
+        hi = Math.max(hi, cd.h);
+      }
+    }
+    if (!Number.isFinite(lo)) lo = hi = bars[0]?.o ?? m.ref;
+    return [Math.log(Math.max(lo, floor)), Math.log(Math.max(hi, floor))];
+  };
+  let aLo = 0;
+  let aHi = 0;
+  const SAMPLES = 8;
+  for (let j = 0; j < SAMPLES; j++) {
+    const [l, h] = rangeAt(Math.max(m.t0, now - j * slot * 0.6));
+    aLo += l / SAMPLES;
+    aHi += h / SAMPLES;
   }
-  if (!(hi > lo)) hi = lo * 1.02 || 1;
-  const log = lo > 0 && hi / lo > 4;
-  const k = (v: number) => (log ? Math.log(Math.max(v, lo)) : v);
-  const kLo = k(lo);
-  const kR = k(hi) - kLo || 1;
+  // At least a 30% window, centred, so a quiet stretch is not blown up into noise.
+  const minSpan = Math.log(1.3);
+  if (aHi - aLo < minSpan) {
+    const mid = (aHi + aLo) / 2;
+    aLo = mid - minSpan / 2;
+    aHi = mid + minSpan / 2;
+  }
+  const pad = (aHi - aLo) * 0.06;
+  const kLo = aLo - pad;
+  const kR = aHi + pad - kLo;
+  const log = true;
+  const k = (v: number) => Math.log(Math.max(v, floor));
   const X = (tt: number) => b.x + ((tt - m.t0) / (m.t1 - m.t0)) * b.w;
   const Y = (v: number) => b.y + 12 + (1 - (k(v) - kLo) / kR) * (b.h - 24);
   const label = (v: number) => (m.usdPer ? usd(v * m.usdPer) : `${v / m.ref >= 1 ? "+" : ""}${Math.round((v / m.ref - 1) * 100)}%`);
@@ -324,6 +352,11 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.fillText(txt, X(tt) - g.measureText(txt).width / 2, b.y + b.h + 52);
   }
 
+  // Everything below stays inside the chart (the scale zooms, so levels can fall outside).
+  g.save();
+  g.beginPath();
+  g.rect(b.x - 40, b.y - 80, b.w + 260, b.h + 96);
+  g.clip();
   const refV = call && now >= call.t ? priceAt(m.bars, call.t) : (bars[0]?.o ?? m.ref);
   const refY = Y(refV);
 
@@ -409,7 +442,10 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   }
 
   // The current market cap: a dashed level and a pill on the axis.
-  if (!last) return;
+  if (!last) {
+    g.restore();
+    return;
+  }
   const realV = priceAt(m.bars, Math.min(now, m.t1));
   const y = Y(last.c);
   const up = realV >= refV;
@@ -431,6 +467,7 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   g.textBaseline = "middle";
   g.fillText(txt, b.x + b.w + 23, y + 1);
   g.textBaseline = "alphabetic";
+  g.restore();
 }
 
 /** The three facts under the result. */
