@@ -21,6 +21,9 @@ export type Model = {
   candles: Candle[];
   /** Market cap in USD per chart unit, when the chart is a market cap in SOL. */
   usdPer: number | null;
+  /** The coin's full name and picture, when known. */
+  name?: string;
+  image?: string | null;
 };
 
 /** The window's candles (with the last one before it, the starting price). */
@@ -153,7 +156,7 @@ export function buildCoin(d: ReplayData, end?: number): Model {
     if (low && low.c / top.c < 0.5) events.push({ t: low.t, kind: "low", text: `Fell ${Math.round((1 - low.c / top.c) * 100)}% from the top`, sub: fromLaunch(low.t), color: C.neg });
   }
   events.sort((a, b) => a.t - b.t);
-  return { bars, t0, t1, ref, lo, hi, events, firstBuy: zero, aiLead: lead(near, zero, bars, "launch"), candles: windowCandles(candles, t0, t1), usdPer: usdPer(d) };
+  return { bars, t0, t1, ref, lo, hi, events, firstBuy: zero, aiLead: lead(near, zero, bars, "launch"), candles: windowCandles(candles, t0, t1), usdPer: usdPer(d), name: d.name, image: d.image };
 }
 
 export function buildTrade(d: ReplayData, marks: ReplayMark[], end?: number): Model {
@@ -196,7 +199,7 @@ export function buildTrade(d: ReplayData, marks: ReplayMark[], end?: number): Mo
   if (top && ref > 0 && top.c / ref - 1 > 0.05) events.push({ t: top.t, kind: "peak", text: `Highest point: +${Math.round((top.c / ref - 1) * 100)}% from the first buy`, color: C.cyan });
   events.sort((a, b) => a.t - b.t);
 
-  return { bars, t0, t1, ref, lo, hi, events, firstBuy, aiLead: lead(near, firstBuy, bars, "first buy"), candles: windowCandles(candles, t0, t1), usdPer: usdPer(d) };
+  return { bars, t0, t1, ref, lo, hi, events, firstBuy, aiLead: lead(near, firstBuy, bars, "first buy"), candles: windowCandles(candles, t0, t1), usdPer: usdPer(d), name: d.name, image: d.image };
 }
 
 /** One plain sentence on what Kixo AI said before the price moved, when it called it. */

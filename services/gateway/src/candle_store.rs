@@ -41,6 +41,11 @@ pub fn load() {
     with(|s| *s = saved);
 }
 
+/// A saved chart's close at `at` (market cap in SOL), without copying the chart.
+pub fn close_at(mint: &str, at: i64) -> Option<f64> {
+    with(|s| s.get(mint).and_then(|v| v.iter().take_while(|c| c.t <= at).last().map(|c| c.c)))
+}
+
 /// The saved chart of one coin, if any.
 pub fn get(mint: &str) -> Option<Vec<Candle>> {
     with(|s| s.get(mint).cloned())

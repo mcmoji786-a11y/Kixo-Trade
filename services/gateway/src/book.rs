@@ -566,6 +566,12 @@ impl Books {
         out
     }
 
+    /// A coin's market cap (SOL) at `at`: the close of its last candle by then, without
+    /// copying the chart (proof lists ask this for thousands of coins).
+    pub fn close_at(&self, mint: &str, at: i64) -> Option<f64> {
+        self.books.get(mint)?.candles.iter().take_while(|c| c.t <= at).last().map(|c| c.c)
+    }
+
     /// One coin's chart, oldest first (for replays).
     pub fn candles(&self, mint: &str) -> Option<Vec<Candle>> {
         self.books.get(mint).map(|b| b.candles.iter().cloned().collect())

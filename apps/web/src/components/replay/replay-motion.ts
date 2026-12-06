@@ -14,7 +14,8 @@ const PLAY_END = 18.5;
 const B = { bg: "#0b0c0b", card: "#111311", panel: "#161816", raise: "#1b1e1b", line: "rgba(245,244,239,0.08)", text: "#F5F4EF", muted: "#8A8F8A", green: "#1DBF73", mint: "#2EE59D" };
 
 export type MotionCall = { t: number; word: string; tone: "bad" | "warn" | "good"; color: string; chance: string; kind: "early" | "score" };
-export type MotionInfo = { title: string; date: string; launchZero: boolean };
+/** `title`: the ticker; `name`: the full name; `mint`: the contract address; `logo`: the coin's picture (loaded same-origin). */
+export type MotionInfo = { title: string; name: string; mint: string; logo: HTMLImageElement | null; date: string; launchZero: boolean };
 type Fonts = { font: string; mono: string; wordmark: HTMLImageElement | null };
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
@@ -59,36 +60,54 @@ export function motionFrame(g: CanvasRenderingContext2D, m: Model, call: MotionC
   g.lineWidth = 2;
   g.stroke();
 
-  // Header: coin, the call as a pill, the date and the Kixo mark.
+  // Header: the coin's logo, name, ticker and contract (so anyone can look it up), the
+  // date and the call as a pill.
   const hx = card.x + 52;
   const hy = card.y + 52;
-  g.fillStyle = "#1f231f";
+  g.save();
   g.beginPath();
   g.arc(hx + 46, hy + 46, 46, 0, Math.PI * 2);
+  g.fillStyle = "#1f231f";
   g.fill();
-  g.fillStyle = B.text;
-  g.font = F(600, 42);
-  g.textAlign = "center";
-  g.textBaseline = "middle";
-  g.fillText(info.title.slice(0, 1).toUpperCase(), hx + 46, hy + 48);
+  if (info.logo) {
+    g.clip();
+    g.drawImage(info.logo, hx, hy, 92, 92);
+  } else {
+    g.fillStyle = B.text;
+    g.font = F(600, 42);
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(info.title.slice(0, 1).toUpperCase(), hx + 46, hy + 48);
+  }
+  g.restore();
   g.textAlign = "start";
   g.textBaseline = "alphabetic";
-  g.font = F(600, 46);
-  g.fillText(clip(g, info.title, 520), hx + 118, hy + 42);
-  const pill = !call ? "Kixo AI read" : called ? `${call.word} called` : "Kixo AI watching";
-  const pillColor = called && call ? call.color : B.muted;
-  g.font = F(500, 26);
-  const pw = g.measureText(pill).width + 30;
-  g.fillStyle = hexA(pillColor, 0.14);
-  round(g, hx + 118, hy + 62, pw, 40, 10);
-  g.fill();
-  g.fillStyle = pillColor;
-  g.fillText(pill, hx + 133, hy + 90);
+  const name = info.name || info.title;
+  g.font = F(600, 44);
+  g.fillStyle = B.text;
+  g.fillText(clip(g, name, 470), hx + 118, hy + 40);
+  g.font = F(500, 30);
+  g.fillStyle = B.green;
+  const tick = `$${info.title}`;
+  g.fillText(clip(g, tick, 220), hx + 118, hy + 84);
+  const tickW = Math.min(220, g.measureText(tick).width);
+  g.font = F(400, 24, true);
+  g.fillStyle = B.muted;
+  g.fillText(`CA ${info.mint.slice(0, 4)}…${info.mint.slice(-4)}`, hx + 118 + tickW + 22, hy + 83);
   g.font = F(400, 30);
   g.fillStyle = B.muted;
   const dw = g.measureText(info.date).width;
   g.fillText(info.date, card.x + card.w - 52 - dw, hy + 36);
-  mark(g, card.x + card.w - 52 - 66, hy + 64, 66, 1, 1);
+  const pill = !call ? "Kixo AI read" : called ? `${call.word} called` : "Kixo AI watching";
+  const pillColor = called && call ? call.color : B.muted;
+  g.font = F(500, 26);
+  const pw = g.measureText(pill).width + 30;
+  const px0 = card.x + card.w - 52 - pw;
+  g.fillStyle = hexA(pillColor, 0.14);
+  round(g, px0, hy + 58, pw, 40, 10);
+  g.fill();
+  g.fillStyle = pillColor;
+  g.fillText(pill, px0 + 15, hy + 86);
 
   // The chart.
   const box = { x: card.x + 52, y: card.y + 230, w: card.w - 104 - 170, h: 420 };

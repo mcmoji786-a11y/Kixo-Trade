@@ -6,6 +6,7 @@
 import { pushToast } from "@/lib/toast";
 import { C, priceAt, type Model } from "@/lib/replay-model";
 import type { ReplaySpec } from "@/lib/replay";
+import { GATEWAY_HTTP } from "@/lib/gateway";
 import { MOTION_H, MOTION_SECS, MOTION_W, motionFrame } from "./replay-motion";
 
 const VW = 1080;
@@ -44,7 +45,8 @@ async function setup(spec: ReplaySpec, m: Model, format: VideoFormat) {
     // The AI call video shows the call and the hour after it, not a coin's whole day.
     const pm = focus(m);
     const call = proofCall(pm);
-    const info = { title: story.title, date: story.date, launchZero: story.status === "Coin story" };
+    const logo = await loadLogo(spec.image ?? m.image ?? null);
+    const info = { title: story.title, name: m.name ?? "", mint: spec.mint, logo, date: story.date, launchZero: story.status === "Coin story" };
     return { cv, secs: MOTION_SECS, frame: (t: number) => motionFrame(g, pm, call, info, assets, t) };
   }
   // The trade card: the replay over PLAY_SECS, then the result held.
@@ -110,6 +112,20 @@ async function loadAssets(): Promise<Assets> {
     img.src = "/brand/kixo-wordmark-on-dark.svg";
   });
   return { wordmark, font, mono };
+}
+
+/** The coin's picture through Kixo's image proxy (same site, so the recording is allowed). */
+async function loadLogo(src: string | null): Promise<HTMLImageElement | null> {
+  if (!src) return null;
+  const url = src.startsWith("data:") ? src : `${GATEWAY_HTTP}/img?u=${encodeURIComponent(src)}`;
+  return new Promise((res) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => res(img);
+    img.onerror = () => res(null);
+    setTimeout(() => res(null), 6000);
+    img.src = url;
+  });
 }
 
 /** What the video says in words and numbers, worked out once. */

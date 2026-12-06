@@ -11,6 +11,9 @@ export type AiCall = { dump: number; pump: number; at: number; trades: number | 
 export type ReplayData = {
   mint: string;
   symbol: string;
+  /** Full name and picture, when the gateway knows them. */
+  name?: string;
+  image?: string | null;
   launched: number | null;
   candle_secs: number;
   /** "mcap_sol" (Kixo's own chart) or "usd" (the pool's price history): only moves matter. */

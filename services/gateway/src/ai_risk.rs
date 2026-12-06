@@ -674,35 +674,62 @@ pub fn record_24h() -> Value {
 
 /// `GET /ai/overview`: the AI page. Live lists of the newest scores, the track record
 /// (scores against what really happened within the hour), and the model's test results.
-/// `GET /ai/proofs`: the last TRACK_SECS of Danger calls (2-minute score or 30-second read,
-/// crash chance 40%+) whose coin then fell 70% or more within the hour, deepest fall first,
-/// for proof posts; with the honest totals (every Danger call and how many crashed), so a
-/// post never claims more than the record shows.
-pub async fn proofs(State(ctx): State<AiCtx>) -> Json<Value> {
+/// `GET /ai/proofs[?min_mc=<usd>]`: the last TRACK_SECS of Danger calls (2-minute score or
+/// 30-second read, crash chance 40%+) whose coin then fell 70% or more within the hour, for
+/// proof posts, each with the coin's market cap (USD) when it was called where Kixo still has
+/// its chart. Deepest fall first, or biggest coin first with `min_mc` (only coins that big).
+/// With the honest totals (every Danger call and how many crashed), so a post never claims
+/// more than the record shows.
+pub async fn proofs(State(ctx): State<AiCtx>, Query(q): Query<ProofsQuery>) -> Json<Value> {
     if !ctx.admin.ai_risk() {
         return Json(json!({ "on": false }));
     }
-    let s = store().lock().expect("ai store lock");
-    let row = |o: &Outcome, kind: &str| json!({ "mint": o.mint, "symbol": o.symbol, "kind": kind, "at": o.at, "dump": o.dump, "low_x": o.low_x, "high_x": o.high_x });
-    let mut seen = std::collections::HashSet::new();
-    let mut list: Vec<(f64, Value)> = Vec::new();
-    let (mut calls, mut crashed) = (0u32, 0u32);
-    for (o, kind) in s.outcomes.iter().map(|o| (o, "score")).chain(s.early_past.iter().map(|o| (o, "early"))) {
-        if o.dump < 0.4 || o.mint.is_empty() {
-            continue;
+    let (rows, calls, crashed) = {
+        let s = store().lock().expect("ai store lock");
+        let mut seen = std::collections::HashSet::new();
+        let mut rows: Vec<(Outcome, &'static str)> = Vec::new();
+        let (mut calls, mut crashed) = (0u32, 0u32);
+        for (o, kind) in s.outcomes.iter().map(|o| (o, "score")).chain(s.early_past.iter().map(|o| (o, "early"))) {
+            if o.dump < 0.4 || o.mint.is_empty() {
+                continue;
+            }
+            if kind == "score" {
+                calls += 1;
+                crashed += o.dumped as u32;
+            }
+            if o.dumped && seen.insert(o.mint.clone()) {
+                rows.push((o.clone(), kind));
+            }
         }
-        if kind == "score" {
-            calls += 1;
-            crashed += o.dumped as u32;
+        (rows, calls, crashed)
+    };
+    // Market cap at the call, from the chart (market cap in SOL) and SOL's price now.
+    let sol_usd = ctx.app.board.lock().expect("board lock").sol_usd;
+    let mc_at = |mint: &str, at: i64| -> Option<f64> {
+        let own = ctx.app.books.lock().expect("books lock").close_at(mint, at);
+        Some(own.or_else(|| crate::candle_store::close_at(mint, at))? * sol_usd?)
+    };
+    let mut list: Vec<(f64, f64, Value)> = rows
+        .iter()
+        .map(|(o, kind)| {
+            let mc = mc_at(&o.mint, o.at);
+            (o.low_x, mc.unwrap_or(0.0), json!({ "mint": o.mint, "symbol": o.symbol, "kind": kind, "at": o.at, "dump": o.dump, "low_x": o.low_x, "high_x": o.high_x, "mc_usd": mc }))
+        })
+        .collect();
+    match q.min_mc {
+        Some(min) => {
+            list.retain(|x| x.1 >= min);
+            list.sort_by(|a, b| b.1.total_cmp(&a.1));
         }
-        if o.dumped && seen.insert(o.mint.clone()) {
-            list.push((o.low_x, row(o, kind)));
-        }
+        None => list.sort_by(|a, b| a.0.total_cmp(&b.0)),
     }
-    drop(s);
-    list.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let items: Vec<Value> = list.into_iter().take(60).map(|(_, v)| v).collect();
+    let items: Vec<Value> = list.into_iter().take(60).map(|(_, _, v)| v).collect();
     Json(json!({ "on": true, "window_h": TRACK_SECS / 3600, "danger_calls": calls, "danger_crashed": crashed, "items": items }))
+}
+
+#[derive(Deserialize)]
+pub struct ProofsQuery {
+    min_mc: Option<f64>,
 }
 
 pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {

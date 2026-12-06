@@ -62,11 +62,26 @@ pub async fn handler(State(c): State<ReplayCtx>, Path(mint): Path<String>) -> Re
 async fn build(c: &ReplayCtx, mint: &str) -> Value {
     let mint = mint.to_string();
     // Copied under the lock, the JSON is built after (the gateway's lock rule).
-    let (symbol, launched, sol_usd) = {
+    // Name, ticker and logo, so a viewer can find the coin themselves: the launch feed,
+    // else the market list, else Jupiter (cached).
+    let (mut symbol, launched, sol_usd, mut name, mut image) = {
         let board = c.app.board.lock().expect("board lock");
-        let (s, l) = board.tokens.get(&mint).map(|t| (t.token.symbol.clone(), t.token.timestamp)).unwrap_or_default();
-        (s, l, board.sol_usd)
+        let launch = board.tokens.get(&mint).map(|t| (t.token.symbol.clone(), t.token.timestamp, t.token.name.clone(), t.meta.as_ref().and_then(|m| m.image.clone())));
+        let market = || board.markets.all().into_iter().find(|t| t.mint == mint).map(|t| (t.symbol, 0, t.name, t.image));
+        let (s, l, n, i) = launch.or_else(market).unwrap_or_default();
+        (s, l, board.sol_usd, n, i)
     };
+    if image.is_none() || symbol.is_empty() {
+        if let Some(Some(t)) = crate::lookup_token(&c.app, &mint).await {
+            if symbol.is_empty() {
+                symbol = t.symbol;
+            }
+            if name.is_empty() {
+                name = t.name;
+            }
+            image = image.or(t.image);
+        }
+    }
     let own = c.app.books.lock().expect("books lock").candles(&mint);
     let own = own.filter(|v| !v.is_empty()).or_else(|| candle_store::get(&mint).filter(|v| !v.is_empty()));
     let (candles, secs, unit) = match own {
@@ -98,6 +113,8 @@ async fn build(c: &ReplayCtx, mint: &str) -> Value {
     json!({
         "mint": mint,
         "symbol": symbol,
+        "name": name,
+        "image": image,
         "launched": (launched > 0).then_some(launched),
         "candle_secs": secs,
         "unit": unit,
