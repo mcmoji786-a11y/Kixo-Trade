@@ -1,5 +1,5 @@
 "use client";
-/* The AI call video (25 s, 1080 x 1350, 4:5): a Kixo card whose smooth line chart plays in
+/* The AI call video (25 s, 1080 x 1350, 4:5): a Kixo card whose candlestick chart plays in
    market cap with times, a notification that drops in the moment Kixo AI calls the coin,
    then the move since the call counted up with the facts below it, and the Kixo logo and
    address at the bottom. Every number comes from the replay; nothing is made up. */
@@ -241,18 +241,34 @@ function notify(g: CanvasRenderingContext2D, call: MotionCall, s: number, F: (w:
 }
 
 function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | null, b: { x: number; y: number; w: number; h: number }, now: number, sinceCall: number, F: (w: number, px: number, mono?: boolean) => string) {
-  // An even sample of the price, so the curve is smooth and the reveal steady.
-  const N = 140;
-  const pts: { t: number; v: number }[] = [];
-  for (let i = 0; i <= N; i++) {
-    const tt = m.t0 + ((m.t1 - m.t0) * i) / N;
-    pts.push({ t: tt, v: priceAt(m.bars, tt) });
+  // Candles in fixed time slots, so they share one width; an empty slot repeats the last
+  // price (no trades, no change).
+  const SLOTS = 48;
+  const slot = (m.t1 - m.t0) / SLOTS;
+  const cs = m.candles;
+  let prev = cs[0]?.c ?? m.ref;
+  let k0 = 0;
+  const bars: { t: number; o: number; h: number; l: number; c: number }[] = [];
+  for (let i = 0; i < SLOTS; i++) {
+    const s0 = m.t0 + i * slot;
+    const s1 = s0 + slot;
+    while (k0 < cs.length && cs[k0].t < s0) prev = cs[k0++].c;
+    let h = prev;
+    let l = prev;
+    let c = prev;
+    for (let j = k0; j < cs.length && cs[j].t < s1; j++) {
+      h = Math.max(h, cs[j].h);
+      l = Math.min(l, cs[j].l);
+      c = cs[j].c;
+    }
+    bars.push({ t: s0, o: prev, h, l, c });
+    prev = c;
   }
   let lo = Infinity;
   let hi = -Infinity;
-  for (const p of pts) {
-    lo = Math.min(lo, p.v);
-    hi = Math.max(hi, p.v);
+  for (const x of bars) {
+    lo = Math.min(lo, x.l);
+    hi = Math.max(hi, x.h);
   }
   if (!(hi > lo)) hi = lo * 1.02 || 1;
   const log = lo > 0 && hi / lo > 4;
@@ -281,71 +297,48 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   }
   g.textBaseline = "alphabetic";
   for (let i = 0; i <= 2; i++) {
-    const tt = m.t0 + ((m.t1 - m.t0) * (0.12 + i * 0.38));
+    const tt = m.t0 + (m.t1 - m.t0) * (0.12 + i * 0.38);
     const txt = new Date(tt * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     g.fillStyle = B.muted;
     g.fillText(txt, X(tt) - g.measureText(txt).width / 2, b.y + b.h + 52);
   }
 
-  // Drawn slightly smoothed in log space (a moving average over 5 samples; the labels and
-  // facts use the real prices).
-  const sm = pts.map((p, i) => {
-    let a = 0;
-    let n = 0;
-    for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) {
-      a += Math.log(Math.max(pts[j].v, 1e-12));
-      n++;
-    }
-    return { t: p.t, v: Math.exp(a / n) };
-  });
-  // The line so far (the last point slides between samples).
-  const shown = sm.filter((p) => p.t <= now);
-  const nx = sm.find((p) => p.t > now);
-  if (shown.length && nx) {
-    const a = shown[shown.length - 1];
-    const f = (now - a.t) / (nx.t - a.t);
-    shown.push({ t: now, v: Math.exp(Math.log(Math.max(a.v, 1e-12)) * (1 - f) + Math.log(Math.max(nx.v, 1e-12)) * f) });
-  }
-  if (shown.length < 2) return;
-  const xy = shown.map((p) => ({ x: X(p.t), y: Y(p.v) }));
-  const refV = call && now >= call.t ? priceAt(m.bars, call.t) : shown[0].v;
+  const refV = call && now >= call.t ? priceAt(m.bars, call.t) : (bars[0]?.o ?? m.ref);
   const refY = Y(refV);
-  const path = () => {
-    g.beginPath();
-    g.moveTo(xy[0].x, xy[0].y);
-    for (let i = 0; i < xy.length - 1; i++) {
-      const p0 = xy[Math.max(0, i - 1)];
-      const p1 = xy[i];
-      const p2 = xy[i + 1];
-      const p3 = xy[Math.min(xy.length - 1, i + 2)];
-      g.bezierCurveTo(p1.x + (p2.x - p0.x) / 6, p1.y + (p2.y - p0.y) / 6, p2.x - (p3.x - p1.x) / 6, p2.y - (p3.y - p1.y) / 6, p2.x, p2.y);
+
+  // Candles up to the playhead; the current one grows as its trades come in.
+  const cw = Math.max(4, (b.w / SLOTS) * 0.64);
+  let last: { c: number } | null = null;
+  for (const x of bars) {
+    if (x.t > now) break;
+    let cur = x;
+    if (x.t + slot > now) {
+      let h = x.o;
+      let l = x.o;
+      let c = x.o;
+      for (const cd of cs) {
+        if (cd.t < x.t || cd.t > now) continue;
+        h = Math.max(h, cd.h);
+        l = Math.min(l, cd.l);
+        c = cd.c;
+      }
+      cur = { ...x, h, l, c };
     }
-  };
-  // Above the reference price in green, below it in red.
-  for (const [col, top, bottom] of [
-    [B.green, b.y - 40, refY],
-    [C.neg, refY, b.y + b.h + 40],
-  ] as const) {
-    g.save();
-    g.beginPath();
-    g.rect(b.x - 30, top, b.w + 60, bottom - top);
-    g.clip();
-    path();
-    g.lineTo(xy[xy.length - 1].x, refY);
-    g.lineTo(xy[0].x, refY);
-    g.closePath();
-    const grad = g.createLinearGradient(0, top, 0, bottom);
-    grad.addColorStop(col === B.green ? 0 : 1, hexA(col, 0.16));
-    grad.addColorStop(col === B.green ? 1 : 0, hexA(col, 0));
-    g.fillStyle = grad;
-    g.fill();
-    path();
+    const up = cur.c >= cur.o;
+    const col = up ? B.green : C.neg;
+    const mx = X(x.t + slot / 2);
     g.strokeStyle = col;
-    g.lineWidth = 6;
-    g.lineJoin = "round";
+    g.lineWidth = 3;
     g.lineCap = "round";
+    g.beginPath();
+    g.moveTo(mx, Y(cur.h));
+    g.lineTo(mx, Y(cur.l));
     g.stroke();
-    g.restore();
+    g.fillStyle = col;
+    const top = Y(Math.max(cur.o, cur.c));
+    round(g, mx - cw / 2, top, cw, Math.max(4, Y(Math.min(cur.o, cur.c)) - top), 3);
+    g.fill();
+    last = cur;
   }
 
   // Kixo AI's call: a dashed line growing down and the call price as a dashed level.
@@ -367,48 +360,44 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.stroke();
     g.setLineDash([]);
     // The pulse where the call landed.
-    const cy = Y(refV);
     for (let r = 0; r < 2; r++) {
       const ph = (sinceCall - r * 0.35) / 1.2;
       if (ph > 0 && ph < 1) {
         g.strokeStyle = hexA(call.color, 0.8 * (1 - ph));
         g.lineWidth = 4;
         g.beginPath();
-        g.arc(x, cy, 12 + ph * 60, 0, Math.PI * 2);
+        g.arc(x, refY, 12 + ph * 60, 0, Math.PI * 2);
         g.stroke();
       }
     }
     g.fillStyle = call.color;
     g.beginPath();
-    g.arc(x, cy, 11, 0, Math.PI * 2);
+    g.arc(x, refY, 11, 0, Math.PI * 2);
     g.fill();
   }
 
-  // The head of the line and its market cap on the axis.
-  const last = xy[xy.length - 1];
-  // The pill reads the real market cap at this moment.
+  // The current market cap: a dashed level and a pill on the axis.
+  if (!last) return;
   const realV = priceAt(m.bars, Math.min(now, m.t1));
+  const y = Y(last.c);
   const up = realV >= refV;
-  g.fillStyle = up ? B.green : C.neg;
-  g.beginPath();
-  g.arc(last.x, last.y, 10, 0, Math.PI * 2);
-  g.fill();
   g.setLineDash([4, 10]);
   g.strokeStyle = "rgba(245,244,239,0.22)";
   g.lineWidth = 2;
   g.beginPath();
-  g.moveTo(last.x, last.y);
-  g.lineTo(b.x + b.w, last.y);
+  g.moveTo(b.x, y);
+  g.lineTo(b.x + b.w, y);
   g.stroke();
   g.setLineDash([]);
   g.font = F(600, 26, true);
   const txt = label(realV);
   const tw = g.measureText(txt).width + 26;
-  round(g, b.x + b.w + 10, last.y - 22, tw, 44, 10);
+  g.fillStyle = up ? B.green : C.neg;
+  round(g, b.x + b.w + 10, y - 22, tw, 44, 10);
   g.fill();
   g.fillStyle = "#0b0c0b";
   g.textBaseline = "middle";
-  g.fillText(txt, b.x + b.w + 23, last.y + 1);
+  g.fillText(txt, b.x + b.w + 23, y + 1);
   g.textBaseline = "alphabetic";
 }
 
