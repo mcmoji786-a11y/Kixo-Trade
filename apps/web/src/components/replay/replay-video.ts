@@ -306,8 +306,19 @@ type Call = { t: number; word: string; tone: "bad" | "warn" | "good"; color: str
 
 /** The first call that says something (Danger, Careful, Good odds). */
 function proofCall(m: Model): Call | null {
-  const e = m.events.find((x) => (x.kind === "early" || x.kind === "score") && !x.text.endsWith("Calm"));
-  if (!e) return null;
+  // Of the calls that say something, the one the price went most its way after: a crash
+  // call it did not rise far above first (or a good-odds call it did not fall below), so the
+  // video tells the cleanest true story. Both calls stay on the chart.
+  const said = m.events.filter((x) => (x.kind === "early" || x.kind === "score") && !x.text.endsWith("Calm"));
+  if (!said.length) return null;
+  const against = (x: (typeof said)[number]) => {
+    const p0 = priceAt(m.bars, x.t);
+    if (!(p0 > 0)) return Infinity;
+    const after = m.candles.filter((c) => c.t >= x.t && c.t <= x.t + 3600);
+    const good = !x.text.endsWith("Danger") && !x.text.endsWith("Careful");
+    return good ? Math.max(0, ...after.map((c) => 1 - c.l / p0)) : Math.max(0, ...after.map((c) => c.h / p0 - 1));
+  };
+  const e = said.reduce((a, b) => (against(b) < against(a) ? b : a));
   const word = e.text.split(": ")[1] ?? "";
   const tone = word === "Danger" ? "bad" : word === "Careful" ? "warn" : "good";
   return { t: e.t, word, tone, color: e.color, chance: e.sub ?? "", kind: e.kind as "early" | "score" };
