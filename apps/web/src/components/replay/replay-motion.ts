@@ -19,9 +19,11 @@ type Fonts = { font: string; mono: string; wordmark: HTMLImageElement | null };
 
 const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const easeOut = (x: number) => 1 - Math.pow(1 - clamp(x), 3);
+/** Mostly steady, softened only at both ends (a full ease left the start standing still). */
 const easeInOut = (x: number) => {
   const v = clamp(x);
-  return v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  const s = v < 0.5 ? 4 * v * v * v : 1 - Math.pow(-2 * v + 2, 3) / 2;
+  return v * 0.8 + s * 0.2;
 };
 const easeBack = (x: number) => {
   const v = clamp(x);
@@ -103,7 +105,8 @@ export function motionFrame(g: CanvasRenderingContext2D, m: Model, call: MotionC
   // Row 1: what it is.
   g.font = F(500, 32);
   g.fillStyle = B.text;
-  const head = call ? `Kixo AI · ${call.word} · ${call.chance}` : `${info.title} · Kixo AI`;
+  // The call is only named once it has happened (the notification is the reveal).
+  const head = call && called ? `Kixo AI · ${call.word} · ${call.chance}` : `${info.title} · Kixo AI live read`;
   centerText(g, clip(g, head, panel.w - 80), cxm, panel.y + 66);
   // Row 2: the move since the call, live, then counted to the final number.
   if (call && called) {
@@ -284,9 +287,25 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.fillText(txt, X(tt) - g.measureText(txt).width / 2, b.y + b.h + 52);
   }
 
+  // Drawn slightly smoothed in log space (a moving average over 5 samples; the labels and
+  // facts use the real prices).
+  const sm = pts.map((p, i) => {
+    let a = 0;
+    let n = 0;
+    for (let j = Math.max(0, i - 2); j <= Math.min(pts.length - 1, i + 2); j++) {
+      a += Math.log(Math.max(pts[j].v, 1e-12));
+      n++;
+    }
+    return { t: p.t, v: Math.exp(a / n) };
+  });
   // The line so far (the last point slides between samples).
-  const shown = pts.filter((p) => p.t <= now);
-  if (shown.length && shown[shown.length - 1].t < now) shown.push({ t: now, v: priceAt(m.bars, now) });
+  const shown = sm.filter((p) => p.t <= now);
+  const nx = sm.find((p) => p.t > now);
+  if (shown.length && nx) {
+    const a = shown[shown.length - 1];
+    const f = (now - a.t) / (nx.t - a.t);
+    shown.push({ t: now, v: Math.exp(Math.log(Math.max(a.v, 1e-12)) * (1 - f) + Math.log(Math.max(nx.v, 1e-12)) * f) });
+  }
   if (shown.length < 2) return;
   const xy = shown.map((p) => ({ x: X(p.t), y: Y(p.v) }));
   const refV = call && now >= call.t ? priceAt(m.bars, call.t) : shown[0].v;
@@ -367,8 +386,9 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
 
   // The head of the line and its market cap on the axis.
   const last = xy[xy.length - 1];
-  const lastV = shown[shown.length - 1].v;
-  const up = lastV >= refV;
+  // The pill reads the real market cap at this moment.
+  const realV = priceAt(m.bars, Math.min(now, m.t1));
+  const up = realV >= refV;
   g.fillStyle = up ? B.green : C.neg;
   g.beginPath();
   g.arc(last.x, last.y, 10, 0, Math.PI * 2);
@@ -382,7 +402,7 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   g.stroke();
   g.setLineDash([]);
   g.font = F(600, 26, true);
-  const txt = label(lastV);
+  const txt = label(realV);
   const tw = g.measureText(txt).width + 26;
   round(g, b.x + b.w + 10, last.y - 22, tw, 44, 10);
   g.fill();
