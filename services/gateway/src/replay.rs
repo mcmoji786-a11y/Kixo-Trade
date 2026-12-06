@@ -71,6 +71,17 @@ async fn build(c: &ReplayCtx, mint: &str) -> Value {
         let (s, l, n, i) = launch.or_else(market).unwrap_or_default();
         (s, l, board.sol_usd, n, i)
     };
+    // A coin that is gone keeps what Kixo AI recorded with its call.
+    if symbol.is_empty() || name.is_empty() || image.is_none() {
+        let (s2, n2, i2) = ai_risk::identity(&mint);
+        if symbol.is_empty() {
+            symbol = s2;
+        }
+        if name.is_empty() {
+            name = n2;
+        }
+        image = image.or(i2);
+    }
     if image.is_none() || symbol.is_empty() {
         if let Some(Some(t)) = crate::lookup_token(&c.app, &mint).await {
             if symbol.is_empty() {
