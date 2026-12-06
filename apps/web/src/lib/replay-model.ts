@@ -265,6 +265,7 @@ export function summary(marks: ReplayMark[]) {
 }
 
 export function sol(v: number) {
+  if (v < 0.1) return "<0.1 SOL";
   return `${v >= 10 ? v.toFixed(0) : v.toFixed(1)} SOL`;
 }
 

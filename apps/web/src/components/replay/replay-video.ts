@@ -42,7 +42,9 @@ async function setup(spec: ReplaySpec, m: Model, format: VideoFormat) {
   if (!g) throw new Error("No canvas");
   const assets = await loadAssets();
   const story = storyOf(spec, m);
-  const frame = (p: number) => (format === "proof" ? paintProof(g, m, story, assets, p) : paint(g, spec, m, story, assets, p));
+  // The proof shows the call and the hour after it, not a coin's whole day.
+  const pm = format === "proof" ? focus(m) : m;
+  const frame = (p: number) => (format === "proof" ? paintProof(g, pm, story, assets, p) : paint(g, spec, m, story, assets, p));
   return { cv, frame };
 }
 
@@ -292,6 +294,27 @@ function proofCall(m: Model): Call | null {
   return { t: e.t, word, tone, color: e.color, chance: e.sub ?? "", kind: e.kind as "early" | "score" };
 }
 
+/** The model cut to the call's story: from the start to a little after the deepest move in
+ *  the hour after the call (at least 10 minutes after it). */
+function focus(m: Model): Model {
+  const c = proofCall(m);
+  if (!c) return m;
+  const r = afterCall({ ...m, candles: m.candles.filter((x) => x.t <= c.t + 3600) }, c);
+  const move = c.tone === "good" ? r.roseIn : r.fellIn;
+  const t1 = Math.min(m.t1, c.t + Math.min(3600, Math.max(600, move * 1.4 + 60)));
+  if (t1 >= m.t1) return m;
+  const bars = m.bars.filter((b) => b.t <= t1);
+  const last = bars[bars.length - 1];
+  if (last && last.t < t1) bars.push({ t: t1, c: last.c });
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const b of bars) {
+    lo = Math.min(lo, b.c);
+    hi = Math.max(hi, b.c);
+  }
+  return { ...m, t1, bars, lo, hi, candles: m.candles.filter((x) => x.t <= t1), events: m.events.filter((e) => e.t <= t1) };
+}
+
 /** What happened after the call: the deepest fall (or highest rise) and how long it took. */
 function afterCall(m: Model, c: Call) {
   const p0 = priceAt(m.bars, c.t);
@@ -329,9 +352,9 @@ function paintProof(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets, 
   drawCandles(g, m, s, a, chart, now, F);
 
   // The counter: the move since the call, live as the chart plays.
-  const py = 1340;
+  const py = 1300;
   g.fillStyle = BRAND.panel;
-  rr(g, pad, py, PW - pad * 2, 330, 32);
+  rr(g, pad, py, PW - pad * 2, 320, 32);
   g.fill();
   g.strokeStyle = BRAND.line;
   g.lineWidth = 2;
@@ -371,15 +394,15 @@ function paintProof(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets, 
     const line =
       call.tone === "good"
         ? `Called ${when || "early"}. Rose ${Math.round(r.rose)}% in ${span(r.roseIn)}`
-        : `Called ${when || "early"}. Fell ${Math.round(r.fell)}% in ${span(r.fellIn)}`;
+        : `Called ${when || "early"}. Fell ${r.fell > 99 ? r.fell.toFixed(1) : Math.round(r.fell)}% in ${span(r.fellIn)}`;
     g.font = F(600, 50);
     g.fillStyle = BRAND.text;
     const ls = wrapLines(g, line, PW - pad * 2);
-    ls.slice(0, 2).forEach((l, i) => g.fillText(l, pad, 1760 + i * 60 - (ls.length > 1 ? 30 : 0)));
+    ls.slice(0, 2).forEach((l, i) => g.fillText(l, pad, 1712 + i * 62));
   }
 
   // Footer.
-  const fy = PH - 70;
+  const fy = PH - 56;
   if (a.wordmark) g.drawImage(a.wordmark, pad, fy - 44, 154, 60);
   g.fillStyle = BRAND.text;
   g.font = F(500, 32);
