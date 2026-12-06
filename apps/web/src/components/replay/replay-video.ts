@@ -394,7 +394,7 @@ function paintProof(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets, 
     const line =
       call.tone === "good"
         ? `Called ${when || "early"}. Rose ${Math.round(r.rose)}% in ${span(r.roseIn)}`
-        : `Called ${when || "early"}. Fell ${r.fell > 99 ? r.fell.toFixed(1) : Math.round(r.fell)}% in ${span(r.fellIn)}`;
+        : `Called ${when || "early"}. Fell ${r.fell > 99 ? Math.min(r.fell, 99.9).toFixed(1) : Math.round(r.fell)}% in ${span(r.fellIn)}`;
     g.font = F(600, 50);
     g.fillStyle = BRAND.text;
     const ls = wrapLines(g, line, PW - pad * 2);
@@ -497,7 +497,10 @@ function drawCandles(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets,
     g.fillText(txt, Math.min(Math.max(b.x, X(t) - w / 2), b.x + b.w - w), b.y + b.h + 48);
   }
 
-  // Kixo AI's calls: dashed lines with a chip, once reached.
+  // Kixo AI's calls: dashed lines with a chip, once reached (a chip that would cover the one
+  // before it goes on a row above).
+  let chipEnd = -Infinity;
+  let row = 0;
   for (const e of m.events) {
     if ((e.kind !== "early" && e.kind !== "score") || e.t > now) continue;
     const x = X(e.t);
@@ -515,13 +518,16 @@ function drawCandles(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets,
     g.font = F(500, 24);
     const tw = g.measureText(txt).width + 28;
     const lx = Math.min(Math.max(b.x, x - tw / 2), b.x + b.w - tw);
+    row = lx < chipEnd + 8 ? row + 1 : 0;
+    chipEnd = lx + tw;
+    const cy = b.y - 64 - row * 52;
     g.fillStyle = BRAND.card;
-    rr(g, lx, b.y - 64, tw, 42, 10);
+    rr(g, lx, cy, tw, 42, 10);
     g.fill();
     g.strokeStyle = e.color;
     g.stroke();
     g.fillStyle = e.color;
-    g.fillText(txt, lx + 14, b.y - 35);
+    g.fillText(txt, lx + 14, cy + 29);
   }
 
   // Candles up to the playhead (the current one still forming).
@@ -633,7 +639,8 @@ function money(v: number) {
 }
 
 function arrow(pct: number) {
-  const a = Math.abs(pct);
+  // A fall can never pass 100%, and a coin that lost 99.99% still has a price.
+  const a = pct < 0 ? Math.min(Math.abs(pct), 99.9) : pct;
   const n = a >= 1000 ? Math.round(a).toLocaleString("en-US") : a.toFixed(a >= 100 ? 0 : 1);
   return `${pct >= 0 ? "+" : "−"}${n}%`;
 }
