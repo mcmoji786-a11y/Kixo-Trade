@@ -59,6 +59,9 @@ pub struct Risk {
     /// The coin's symbol when scored, for the AI's past calls.
     #[serde(skip)]
     symbol: String,
+    /// The coin's market cap (USD) when scored, for proof posts.
+    #[serde(skip)]
+    mc: Option<f64>,
 }
 
 /// The model's horizon: an outcome is known one hour after the score (train_rug.py).
@@ -90,6 +93,8 @@ struct SavedScore {
     resolved: bool,
     #[serde(default)]
     symbol: String,
+    #[serde(default)]
+    mc: Option<f64>,
 }
 
 /// Writes the last two hours of scores (atomically: a temp file, then a rename).
@@ -100,7 +105,7 @@ fn save_scores_to(path: &str) -> usize {
         s.scores
             .iter()
             .filter(|(_, r)| r.at >= cut)
-            .map(|(m, r)| SavedScore { mint: m.clone(), dump: r.dump, pump: r.pump, trades: r.trades, at: r.at, p0: r.p0, lo: r.lo, hi: r.hi, resolved: r.resolved, symbol: r.symbol.clone() })
+            .map(|(m, r)| SavedScore { mint: m.clone(), dump: r.dump, pump: r.pump, trades: r.trades, at: r.at, p0: r.p0, lo: r.lo, hi: r.hi, resolved: r.resolved, symbol: r.symbol.clone(), mc: r.mc })
             .collect()
     };
     list.sort_by_key(|x| x.at);
@@ -127,7 +132,7 @@ fn load_scores_from(path: &str) -> usize {
         }
         s.order.push_back(x.mint.clone());
         // The price now is unknown after a restart (0) until the coin trades again.
-        s.scores.insert(x.mint, Risk { dump: x.dump, pump: x.pump, trades: x.trades, at: x.at, p0: x.p0, lo: x.lo, hi: x.hi, last: 0.0, resolved: x.resolved, symbol: x.symbol });
+        s.scores.insert(x.mint, Risk { dump: x.dump, pump: x.pump, trades: x.trades, at: x.at, p0: x.p0, lo: x.lo, hi: x.hi, last: 0.0, resolved: x.resolved, symbol: x.symbol, mc: x.mc });
         n += 1;
     }
     n
@@ -150,6 +155,9 @@ struct Outcome {
     low_x: f64,
     #[serde(default)]
     high_x: f64,
+    /// Market cap (USD) when it was called (missing in records before 2026-12-07).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mc_usd: Option<f64>,
 }
 
 struct Pending {
@@ -337,9 +345,10 @@ pub async fn run(ctx: AiCtx) {
                 out
             };
             for (mint, mut body) in due {
-                let card = {
+                let (card, mc) = {
                     let board = ctx.app.board.lock().expect("board lock");
-                    board.tokens.get(&mint).map(|ft| json!({ "meta": ft.meta, "dev_report": ft.dev_report }))
+                    let ft = board.tokens.get(&mint);
+                    (ft.map(|ft| json!({ "meta": ft.meta, "dev_report": ft.dev_report })), ft.and_then(|f| f.market.as_ref()).and_then(|m| m.mc_usd))
                 };
                 body["card"] = card.unwrap_or(Value::Null);
                 let p0 = body["trades"].as_array().and_then(|a| a.last()).map_or(0.0, |l| {
@@ -366,6 +375,7 @@ pub async fn run(ctx: AiCtx) {
                     last: p0,
                     resolved: p0 <= 0.0,
                     symbol: String::new(),
+                    mc,
                 };
                 let mut s = store().lock().expect("ai store lock");
                 if s.early.len() >= MAX_SCORES {
@@ -440,10 +450,14 @@ pub async fn run(ctx: AiCtx) {
             if p.trades.len() < 3 {
                 continue;
             }
-            let (card, symbol) = {
+            let (card, symbol, mc) = {
                 let board = ctx.app.board.lock().expect("board lock");
                 let ft = board.tokens.get(&mint);
-                (ft.map(|ft| json!({ "meta": ft.meta, "dev_report": ft.dev_report })), ft.map(|f| f.token.symbol.clone()).unwrap_or_default())
+                (
+                    ft.map(|ft| json!({ "meta": ft.meta, "dev_report": ft.dev_report })),
+                    ft.map(|f| f.token.symbol.clone()).unwrap_or_default(),
+                    ft.and_then(|f| f.market.as_ref()).and_then(|m| m.mc_usd),
+                )
             };
             // The price the model judged at: the last trade of the window.
             let p0 = p.trades.last().map_or(0.0, |l| {
@@ -472,6 +486,7 @@ pub async fn run(ctx: AiCtx) {
                             last: p0,
                             resolved: p0 <= 0.0,
                             symbol,
+                            mc,
                         };
                         let mut s = store().lock().expect("ai store lock");
                         s.scores.insert(mint.clone(), risk);
@@ -544,6 +559,7 @@ fn resolve(t: i64) {
                 symbol: r.symbol.clone(),
                 low_x: r.lo / r.p0,
                 high_x: r.hi / r.p0,
+                mc_usd: r.mc,
             });
         }
     }
@@ -557,7 +573,7 @@ fn resolve(t: i64) {
     for (mint, r) in s.early.iter_mut() {
         if !r.resolved && t >= r.at + HORIZON {
             r.resolved = true;
-            early_done.push(Outcome { at: r.at, dump: r.dump, pump: r.pump, dumped: r.lo <= 0.3 * r.p0, doubled: r.hi >= 2.0 * r.p0, mint: mint.clone(), symbol: String::new(), low_x: r.lo / r.p0, high_x: r.hi / r.p0 });
+            early_done.push(Outcome { at: r.at, dump: r.dump, pump: r.pump, dumped: r.lo <= 0.3 * r.p0, doubled: r.hi >= 2.0 * r.p0, mint: mint.clone(), symbol: String::new(), low_x: r.lo / r.p0, high_x: r.hi / r.p0, mc_usd: r.mc });
         }
     }
     let cut = t - HORIZON - 600;
@@ -712,7 +728,7 @@ pub async fn proofs(State(ctx): State<AiCtx>, Query(q): Query<ProofsQuery>) -> J
     let mut list: Vec<(f64, f64, Value)> = rows
         .iter()
         .map(|(o, kind)| {
-            let mc = mc_at(&o.mint, o.at);
+            let mc = o.mc_usd.or_else(|| mc_at(&o.mint, o.at));
             (o.low_x, mc.unwrap_or(0.0), json!({ "mint": o.mint, "symbol": o.symbol, "kind": kind, "at": o.at, "dump": o.dump, "low_x": o.low_x, "high_x": o.high_x, "mc_usd": mc }))
         })
         .collect();
@@ -834,7 +850,7 @@ pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
             .take(8)
             .map(|(m, l)| {
                 let r0 = first.get(m.as_str());
-                let as_risk = Risk { dump: r0.map_or(0.0, |r| r.dump), pump: r0.map_or(0.0, |r| r.pump), trades: 0, at: l.at, p0: l.p0, lo: l.lo, hi: l.hi, last: l.last, resolved: l.resolved, symbol: l.symbol.clone() };
+                let as_risk = Risk { dump: r0.map_or(0.0, |r| r.dump), pump: r0.map_or(0.0, |r| r.pump), trades: 0, at: l.at, p0: l.p0, lo: l.lo, hi: l.hi, last: l.last, resolved: l.resolved, symbol: l.symbol.clone(), mc: None };
                 let mut c = card(m, &as_risk, &board);
                 let mut why = vec![format!("Re-checked at {} min: {:.0}% chance of +50% before -25%", l.ck / 60, l.win * 100.0)];
                 why.push(format!("{} wallets hold it", l.holders));
@@ -1041,7 +1057,7 @@ mod similar_tests {
     use super::*;
 
     fn o(dump: f64, pump: f64, dumped: bool, low_x: f64, high_x: f64) -> Outcome {
-        Outcome { at: 0, dump, pump, dumped, doubled: high_x >= 2.0, mint: String::new(), symbol: String::new(), low_x, high_x }
+        Outcome { at: 0, dump, pump, dumped, doubled: high_x >= 2.0, mint: String::new(), symbol: String::new(), low_x, high_x, mc_usd: None }
     }
 
     #[test]
@@ -1071,7 +1087,7 @@ mod tests {
         {
             let mut s = store().lock().unwrap();
             for (m, at) in [(fresh, t - 60), (old, t - KEEP_SCORES_SECS - 60)] {
-                s.scores.insert(m.into(), Risk { dump: 0.81, pump: 0.06, trades: 40, at, p0: 1e-7, lo: 5e-8, hi: 1.2e-7, last: 1e-7, resolved: false, symbol: "ZAP".into() });
+                s.scores.insert(m.into(), Risk { dump: 0.81, pump: 0.06, trades: 40, at, p0: 1e-7, lo: 5e-8, hi: 1.2e-7, last: 1e-7, resolved: false, symbol: "ZAP".into(), mc: None });
             }
         }
         assert!(save_scores_to(&path) >= 1);
