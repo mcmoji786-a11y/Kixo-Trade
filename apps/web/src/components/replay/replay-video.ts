@@ -348,7 +348,7 @@ function paintProof(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets, 
   g.fillText(`${s.title} · Solana · ${s.date}`, pad, 230 + Math.min(2, lines.length) * 92 + 24);
 
   // The chart.
-  const chart = { x: pad, y: 560, w: PW - pad * 2 - 150, h: 640 };
+  const chart = { x: pad, y: 610, w: PW - pad * 2 - 150, h: 590 };
   drawCandles(g, m, s, a, chart, now, F);
 
   // The counter: the move since the call, live as the chart plays.
