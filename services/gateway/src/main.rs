@@ -452,7 +452,7 @@ async fn main() -> Result<()> {
         .route("/replay/shared/{id}", get(replay::shared))
         .route("/replay/{mint}", get(replay::handler))
         .with_state(replay::ReplayCtx { app: state.clone(), admin: admin_state.clone(), acct: acct.clone() });
-    let ai_routes: Router<Arc<AppState>> = Router::new().route("/ai/risk", get(ai_risk::get_risk)).route("/ai/overview", get(ai_risk::overview)).route("/ai/similar", get(ai_risk::similar)).route("/ai/market", get(ai_risk::market)).route("/ai/scalp", axum::routing::post(ai_risk::scalp)).route("/sniper/backtest", axum::routing::post(ai_risk::backtest)).with_state(ai_ctx);
+    let ai_routes: Router<Arc<AppState>> = Router::new().route("/ai/risk", get(ai_risk::get_risk)).route("/ai/overview", get(ai_risk::overview)).route("/ai/proofs", get(ai_risk::proofs)).route("/ai/similar", get(ai_risk::similar)).route("/ai/market", get(ai_risk::market)).route("/ai/scalp", axum::routing::post(ai_risk::scalp)).route("/sniper/backtest", axum::routing::post(ai_risk::backtest)).with_state(ai_ctx);
     let voice_routes: Router<Arc<AppState>> = Router::new()
         .route("/voice/health", get(voice::health))
         .route("/voice/tts", axum::routing::post(voice::tts))

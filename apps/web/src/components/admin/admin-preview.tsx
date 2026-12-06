@@ -10,6 +10,8 @@ import { Activity, CalendarRange, LifeBuoy, UserRound, ClipboardList, FileClock,
 import { adminFetch, OwnerNeeded } from "@/lib/admin";
 import { EarningsAdmin, UsersAdmin, type UsersReply } from "./ops-admin";
 import { MarketingAdmin } from "./marketing-admin";
+import { ProofsAdmin } from "./proofs-admin";
+import { Clapperboard } from "lucide-react";
 import { AdminGate, AdminSignOut, ApiKeys, AuditLog, OwnerUnlock, PlatformSettings } from "./platform-admin";
 import { ALL_ON, FEATURE_LIST, type Features } from "@/lib/features";
 import { GATEWAY_HTTP } from "@/lib/gateway";
@@ -27,7 +29,7 @@ import { FlaskConical } from "lucide-react";
 import { BadgeCheck } from "lucide-react";
 import { FALLBACK_CONFIG, type GatewayTier, type RewardsConfig } from "@/lib/rewards";
 
-type View = "live-board" | "posts" | "emails" | "strategies" | "kols" | "system" | "overview" | "users" | "earnings" | "marketing" | "live" | "features" | "platform" | "keys" | "review" | "rewards" | "creators" | "approvals" | "audit" | "team" | "support";
+type View = "proofs" | "live-board" | "posts" | "emails" | "strategies" | "kols" | "system" | "overview" | "users" | "earnings" | "marketing" | "live" | "features" | "platform" | "keys" | "review" | "rewards" | "creators" | "approvals" | "audit" | "team" | "support";
 /** `preview`: a design only, nothing on it saves yet. */
 const NAV: { key: View; label: string; icon: typeof Gauge; preview?: boolean }[] = [
   { key: "live-board", label: "Live", icon: Radio },
@@ -35,6 +37,7 @@ const NAV: { key: View; label: string; icon: typeof Gauge; preview?: boolean }[]
   { key: "users", label: "Users", icon: UserRound },
   { key: "earnings", label: "Earnings", icon: Coins },
   { key: "marketing", label: "Marketing", icon: Rocket },
+  { key: "proofs", label: "AI proof posts", icon: Clapperboard },
   { key: "emails", label: "Emails", icon: Mail },
   { key: "live", label: "Live users and activity", icon: Activity },
   { key: "system", label: "System health", icon: HeartPulse },
@@ -112,6 +115,12 @@ function AdminApp() {
             <>
               <Title title="Users" sub="Every account with its Kixo wallet. Open one to see its balance, trades, transfers and tickets, or pause its trading" />
               <UsersAdmin />
+            </>
+          )}
+          {view === "proofs" && (
+            <>
+              <Title title="AI proof posts" sub="Coins Kixo AI called Danger that then fell 70% or more within the hour, deepest fall first. Open one for its replay, then download the AI call video or picture" />
+              <ProofsAdmin />
             </>
           )}
           {view === "marketing" && (

@@ -4,12 +4,12 @@
    lines, so a replay shows what the AI said before the price moved. Drawn on a canvas so
    the same frames can be shared as a video later. */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Download, Link2, Loader2, Pause, Play, RotateCcw, Send, X } from "lucide-react";
+import { Check, Copy, Download, ImageIcon, Link2, Loader2, Pause, Play, RotateCcw, Send, X } from "lucide-react";
 import { TokenLogo } from "@/components/token/token-bits";
 import { closeReplay, fetchReplay, replayUrl, shareReplay, useReplay, type ReplayData, type ReplaySpec } from "@/lib/replay";
 import { build, C, priceAt, summary, type Model } from "@/lib/replay-model";
 import { pushToast } from "@/lib/toast";
-import { recordVideo } from "./replay-video";
+import { hasProof, recordVideo, savePicture, type VideoFormat } from "./replay-video";
 import { useFeatures } from "@/lib/features";
 
 /** A replay lasts this long at 1x, however long the trade was. */
@@ -166,6 +166,9 @@ function ShareRow({ spec, model }: { spec: ReplaySpec; model: Model }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [recording, setRecording] = useState<number | null>(null);
+  // The AI call format (9:16) when the replay has a call worth showing; the trade card otherwise.
+  const proof = hasProof(model);
+  const [format, setFormat] = useState<VideoFormat>(proof && spec.marks.length === 0 ? "proof" : "card");
   // A saved replay (the share page) is its own link; a live one is saved on demand.
   const canLink = f.replay_share && !spec.data && (spec.marks.length === 0 || (spec.ids?.length ?? 0) > 0);
   const text = model.aiLead ?? `${spec.symbol} replay on Kixo`;
@@ -190,11 +193,19 @@ function ShareRow({ spec, model }: { spec: ReplaySpec; model: Model }) {
 
   async function video() {
     try {
-      await recordVideo(spec, model, setRecording);
+      await recordVideo(spec, model, setRecording, format);
     } catch (e) {
       pushToast({ tone: "bad", title: "Could not record", body: (e as Error).message.slice(0, 140) });
     } finally {
       setRecording(null);
+    }
+  }
+
+  async function picture() {
+    try {
+      await savePicture(spec, model, format);
+    } catch (e) {
+      pushToast({ tone: "bad", title: "Could not save the picture", body: (e as Error).message.slice(0, 140) });
     }
   }
 
@@ -223,10 +234,30 @@ function ShareRow({ spec, model }: { spec: ReplaySpec; model: Model }) {
           </a>
         </>
       )}
-      <button type="button" onClick={video} disabled={recording != null} className={`${btn} ${link ? "" : "ml-auto"}`}>
-        {recording != null ? <Loader2 size={14} strokeWidth={1.5} className="animate-spin" /> : <Download size={14} strokeWidth={1.5} />}
-        {recording != null ? `Recording ${recording}s` : "Download video"}
-      </button>
+      <div className={`flex items-center gap-2 ${link ? "w-full justify-end" : "ml-auto"}`}>
+        {proof && (
+          <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Video format">
+            {(
+              [
+                ["proof", "AI call 9:16"],
+                ["card", spec.marks.length ? "Trade card 4:5" : "Card 4:5"],
+              ] as const
+            ).map(([k, label]) => (
+              <button key={k} type="button" onClick={() => setFormat(k)} aria-pressed={format === k} className={`h-7 rounded-md px-2.5 text-xs transition-colors ${format === k ? "bg-surface-3 text-text" : "text-text-2 hover:text-text"}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        <button type="button" onClick={picture} className={btn} title="Download the last frame as a picture">
+          <ImageIcon size={14} strokeWidth={1.5} />
+          Picture
+        </button>
+        <button type="button" onClick={video} disabled={recording != null} className={btn}>
+          {recording != null ? <Loader2 size={14} strokeWidth={1.5} className="animate-spin" /> : <Download size={14} strokeWidth={1.5} />}
+          {recording != null ? `Recording ${recording}s` : "Video"}
+        </button>
+      </div>
     </div>
   );
 }

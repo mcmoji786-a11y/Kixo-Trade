@@ -674,6 +674,37 @@ pub fn record_24h() -> Value {
 
 /// `GET /ai/overview`: the AI page. Live lists of the newest scores, the track record
 /// (scores against what really happened within the hour), and the model's test results.
+/// `GET /ai/proofs`: the last TRACK_SECS of Danger calls (2-minute score or 30-second read,
+/// crash chance 40%+) whose coin then fell 70% or more within the hour, deepest fall first,
+/// for proof posts; with the honest totals (every Danger call and how many crashed), so a
+/// post never claims more than the record shows.
+pub async fn proofs(State(ctx): State<AiCtx>) -> Json<Value> {
+    if !ctx.admin.ai_risk() {
+        return Json(json!({ "on": false }));
+    }
+    let s = store().lock().expect("ai store lock");
+    let row = |o: &Outcome, kind: &str| json!({ "mint": o.mint, "symbol": o.symbol, "kind": kind, "at": o.at, "dump": o.dump, "low_x": o.low_x, "high_x": o.high_x });
+    let mut seen = std::collections::HashSet::new();
+    let mut list: Vec<(f64, Value)> = Vec::new();
+    let (mut calls, mut crashed) = (0u32, 0u32);
+    for (o, kind) in s.outcomes.iter().map(|o| (o, "score")).chain(s.early_past.iter().map(|o| (o, "early"))) {
+        if o.dump < 0.4 || o.mint.is_empty() {
+            continue;
+        }
+        if kind == "score" {
+            calls += 1;
+            crashed += o.dumped as u32;
+        }
+        if o.dumped && seen.insert(o.mint.clone()) {
+            list.push((o.low_x, row(o, kind)));
+        }
+    }
+    drop(s);
+    list.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let items: Vec<Value> = list.into_iter().take(60).map(|(_, v)| v).collect();
+    Json(json!({ "on": true, "window_h": TRACK_SECS / 3600, "danger_calls": calls, "danger_crashed": crashed, "items": items }))
+}
+
 pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
     if !ctx.admin.ai_risk() {
         return Json(json!({ "on": false }));

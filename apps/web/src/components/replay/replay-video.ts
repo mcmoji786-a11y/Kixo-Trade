@@ -9,23 +9,59 @@ import type { ReplaySpec } from "@/lib/replay";
 
 const VW = 1080;
 const VH = 1350;
+/** The proof format (Reels, TikTok, Shorts): 9:16. */
+const PW = 1080;
+const PH = 1920;
 const PLAY_SECS = 10;
 const HOLD_SECS = 2.5;
 const SLOTS = 54;
 const BRAND = { bg: "#0b0c0b", card: "#111311", panel: "#161816", line: "rgba(245,244,239,0.08)", text: "#F5F4EF", muted: "#8A8F8A", green: "#1DBF73" };
 
-export async function recordVideo(spec: ReplaySpec, m: Model, tick: (s: number | null) => void) {
-  const types = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
-  const type = types.find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t));
-  if (!type) throw new Error("This browser cannot record video");
+/** "card": the trade card (4:5). "proof": what Kixo AI said and what happened (9:16). */
+export type VideoFormat = "card" | "proof";
+
+/** Whether a replay has a call worth a proof post (Danger, Careful or Good odds). */
+export function hasProof(m: Model) {
+  return !!proofCall(m);
+}
+
+/** The finished frame as a picture (a screenshot post). */
+export async function savePicture(spec: ReplaySpec, m: Model, format: VideoFormat) {
+  const { cv, frame } = await setup(spec, m, format);
+  frame(1);
+  const blob = await new Promise<Blob | null>((r) => cv.toBlob(r, "image/png"));
+  if (!blob) throw new Error("Could not make the picture");
+  download(blob, `${fileBase(spec, format)}.png`);
+}
+
+async function setup(spec: ReplaySpec, m: Model, format: VideoFormat) {
   const cv = document.createElement("canvas");
-  cv.width = VW;
-  cv.height = VH;
+  cv.width = format === "proof" ? PW : VW;
+  cv.height = format === "proof" ? PH : VH;
   const g = cv.getContext("2d");
   if (!g) throw new Error("No canvas");
   const assets = await loadAssets();
   const story = storyOf(spec, m);
-  const frame = (p: number) => paint(g, spec, m, story, assets, p);
+  const frame = (p: number) => (format === "proof" ? paintProof(g, m, story, assets, p) : paint(g, spec, m, story, assets, p));
+  return { cv, frame };
+}
+
+const fileBase = (spec: ReplaySpec, format: VideoFormat) => `kixo-${format === "proof" ? "ai-call" : "replay"}-${(spec.symbol || spec.mint.slice(0, 6)).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`;
+
+function download(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 5_000);
+}
+
+export async function recordVideo(spec: ReplaySpec, m: Model, tick: (s: number | null) => void, format: VideoFormat = "card") {
+  const types = ["video/mp4;codecs=avc1.42E01E", "video/mp4", "video/webm;codecs=vp9", "video/webm"];
+  const type = types.find((t) => typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported(t));
+  if (!type) throw new Error("This browser cannot record video");
+  const { cv, frame } = await setup(spec, m, format);
   frame(0);
   const stream = cv.captureStream(30);
   const rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 8_000_000 });
@@ -49,12 +85,7 @@ export async function recordVideo(spec: ReplaySpec, m: Model, tick: (s: number |
     rec.stop();
   });
   const ext = type.startsWith("video/mp4") ? "mp4" : "webm";
-  const url = URL.createObjectURL(new Blob(chunks, { type: type.split(";")[0] }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `kixo-replay-${(spec.symbol || spec.mint.slice(0, 6)).replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.${ext}`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 5_000);
+  download(new Blob(chunks, { type: type.split(";")[0] }), `${fileBase(spec, format)}.${ext}`);
   if (ext === "webm") pushToast({ tone: "info", title: "Saved as WebM", body: "X takes MP4: convert it, or post on Telegram as is" });
 }
 
@@ -246,6 +277,140 @@ function bigNumber(m: Model, s: Story, now: number): { main: string; sub: string
   }
   const pct = m.ref > 0 ? (at / m.ref - 1) * 100 : 0;
   return { main: arrow(pct), sub: null, label: "Price move since launch", color: pct >= 0 ? BRAND.green : C.neg };
+}
+
+/* ---------------- The proof format: what Kixo AI said, then what happened ---------------- */
+
+type Call = { t: number; word: string; tone: "bad" | "warn" | "good"; color: string; chance: string; kind: "early" | "score" };
+
+/** The first call that says something (Danger, Careful, Good odds). */
+function proofCall(m: Model): Call | null {
+  const e = m.events.find((x) => (x.kind === "early" || x.kind === "score") && !x.text.endsWith("Calm"));
+  if (!e) return null;
+  const word = e.text.split(": ")[1] ?? "";
+  const tone = word === "Danger" ? "bad" : word === "Careful" ? "warn" : "good";
+  return { t: e.t, word, tone, color: e.color, chance: e.sub ?? "", kind: e.kind as "early" | "score" };
+}
+
+/** What happened after the call: the deepest fall (or highest rise) and how long it took. */
+function afterCall(m: Model, c: Call) {
+  const p0 = priceAt(m.bars, c.t);
+  const after = m.candles.filter((x) => x.t >= c.t);
+  let low = { v: p0, t: c.t };
+  let high = { v: p0, t: c.t };
+  for (const x of after) {
+    if (x.l < low.v) low = { v: x.l, t: x.t };
+    if (x.h > high.v) high = { v: x.h, t: x.t };
+  }
+  return { p0, fell: p0 > 0 ? (1 - low.v / p0) * 100 : 0, fellIn: low.t - c.t, rose: p0 > 0 ? (high.v / p0 - 1) * 100 : 0, roseIn: high.t - c.t };
+}
+
+function paintProof(g: CanvasRenderingContext2D, m: Model, s: Story, a: Assets, p: number) {
+  const F = (w: number, px: number, mono = false) => `${w} ${px}px ${mono ? a.mono : a.font}`;
+  const now = m.t0 + (m.t1 - m.t0) * p;
+  const call = proofCall(m);
+  g.fillStyle = BRAND.bg;
+  g.fillRect(0, 0, PW, PH);
+  const pad = 72;
+
+  // The hook: what the AI said, before anything moves.
+  const hook = !call ? `Kixo AI read this coin live` : call.tone === "good" ? `Kixo AI said this coin had good odds` : call.tone === "warn" ? `Kixo AI warned this coin could crash` : `Kixo AI said this coin would crash`;
+  g.fillStyle = BRAND.text;
+  g.font = F(600, 78);
+  g.textBaseline = "alphabetic";
+  const lines = wrapLines(g, hook, PW - pad * 2);
+  lines.slice(0, 2).forEach((l, i) => g.fillText(l, pad, 230 + i * 92));
+  g.font = F(400, 36);
+  g.fillStyle = BRAND.muted;
+  g.fillText(`${s.title} · Solana · ${s.date}`, pad, 230 + Math.min(2, lines.length) * 92 + 24);
+
+  // The chart.
+  const chart = { x: pad, y: 560, w: PW - pad * 2 - 150, h: 640 };
+  drawCandles(g, m, s, a, chart, now, F);
+
+  // The counter: the move since the call, live as the chart plays.
+  const py = 1340;
+  g.fillStyle = BRAND.panel;
+  rr(g, pad, py, PW - pad * 2, 330, 32);
+  g.fill();
+  g.strokeStyle = BRAND.line;
+  g.lineWidth = 2;
+  g.stroke();
+  if (call && now >= call.t) {
+    const p0 = priceAt(m.bars, call.t);
+    const cur = priceAt(m.bars, Math.min(now, m.t1));
+    const mv = p0 > 0 ? (cur / p0 - 1) * 100 : 0;
+    g.fillStyle = call.color;
+    g.beginPath();
+    g.arc(pad + 52, py + 70, 11, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = BRAND.text;
+    g.font = F(500, 38);
+    g.fillText(`Kixo AI: ${call.word} · ${call.chance}`, pad + 80, py + 83);
+    g.font = F(600, 150, true);
+    g.fillStyle = mv >= 0 ? BRAND.green : C.neg;
+    const txt = arrow(mv);
+    g.fillText(txt, pad + (PW - pad * 2 - g.measureText(txt).width) / 2, py + 245);
+    g.font = F(400, 30);
+    g.fillStyle = BRAND.muted;
+    const lab = "Price move since the call";
+    g.fillText(lab, pad + (PW - pad * 2 - g.measureText(lab).width) / 2, py + 300);
+  } else {
+    g.font = F(500, 44);
+    g.fillStyle = BRAND.muted;
+    const txt = call ? "Waiting for Kixo AI's call" : "Kixo AI is reading the first trades";
+    g.fillText(txt, pad + (PW - pad * 2 - g.measureText(txt).width) / 2, py + 180);
+  }
+
+  // The result line once the replay has played.
+  if (call && p >= 0.999) {
+    const r = afterCall(m, call);
+    // "after launch" only for a coin's story (a trade's zero is its first buy).
+    const at = s.status === "Coin story" ? call.t - m.firstBuy : -1;
+    const when = at > 0 && at < 3600 ? `${span(at)} after launch` : "";
+    const line =
+      call.tone === "good"
+        ? `Called ${when || "early"}. Rose ${Math.round(r.rose)}% in ${span(r.roseIn)}`
+        : `Called ${when || "early"}. Fell ${Math.round(r.fell)}% in ${span(r.fellIn)}`;
+    g.font = F(600, 50);
+    g.fillStyle = BRAND.text;
+    const ls = wrapLines(g, line, PW - pad * 2);
+    ls.slice(0, 2).forEach((l, i) => g.fillText(l, pad, 1760 + i * 60 - (ls.length > 1 ? 30 : 0)));
+  }
+
+  // Footer.
+  const fy = PH - 70;
+  if (a.wordmark) g.drawImage(a.wordmark, pad, fy - 44, 154, 60);
+  g.fillStyle = BRAND.text;
+  g.font = F(500, 32);
+  const cta = "Free AI rug alerts · kixo.trade";
+  g.fillText(cta, PW - pad - g.measureText(cta).width, fy - 8);
+  g.fillStyle = BRAND.muted;
+  g.font = F(400, 22);
+  const nfa = "Not financial advice";
+  g.fillText(nfa, PW - pad - g.measureText(nfa).width, fy + 24);
+}
+
+function wrapLines(g: CanvasRenderingContext2D, text: string, w: number) {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    const next = line ? `${line} ${word}` : word;
+    if (g.measureText(next).width > w && line) {
+      out.push(line);
+      line = word;
+    } else line = next;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+function span(sec: number) {
+  const x = Math.max(0, Math.round(sec));
+  if (x < 60) return `${x} seconds`;
+  if (x < 3600) return `${Math.round(x / 60)} minute${Math.round(x / 60) === 1 ? "" : "s"}`;
+  const h = Math.floor(x / 3600);
+  return `${h} hour${h === 1 ? "" : "s"}`;
 }
 
 type Box = { x: number; y: number; w: number; h: number };
