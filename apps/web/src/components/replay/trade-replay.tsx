@@ -239,7 +239,7 @@ function ShareRow({ spec, model }: { spec: ReplaySpec; model: Model }) {
           <div className="flex rounded-lg border border-border p-0.5" role="group" aria-label="Video format">
             {(
               [
-                ["proof", "AI call 9:16"],
+                ["proof", "AI call video"],
                 ["card", spec.marks.length ? "Trade card 4:5" : "Card 4:5"],
               ] as const
             ).map(([k, label]) => (
