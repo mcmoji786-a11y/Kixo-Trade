@@ -214,7 +214,8 @@ export function lead(near: [AiCall, "early" | "score"][], firstBuy: number, bars
   const high = Math.max(...after.map((b) => b.c));
   const when = c.at <= firstBuy ? `${span(firstBuy - c.at)} before the ${zero}` : `${span(c.at - firstBuy)} after the ${zero}`;
   if (w.tone === "bad" || w.tone === "warn") {
-    const fell = p0 > 0 ? Math.round((1 - low / p0) * 100) : 0;
+    // A coin that lost 99.99% still has a price: never "fell 100%".
+    const fell = p0 > 0 ? Math.min(99, Math.round((1 - low / p0) * 100)) : 0;
     return fell >= 30 ? `Kixo AI called ${w.word} ${when}. The price then fell ${fell}%.` : `Kixo AI called ${w.word} ${when}.`;
   }
   if (w.tone === "good") {

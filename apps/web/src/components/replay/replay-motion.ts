@@ -248,7 +248,7 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   const cs = m.candles;
   let prev = cs[0]?.c ?? m.ref;
   let k0 = 0;
-  const bars: { t: number; o: number; h: number; l: number; c: number }[] = [];
+  const bars: { t: number; o: number; h: number; l: number; c: number; empty: boolean }[] = [];
   for (let i = 0; i < SLOTS; i++) {
     const s0 = m.t0 + i * slot;
     const s1 = s0 + slot;
@@ -256,12 +256,14 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     let h = prev;
     let l = prev;
     let c = prev;
+    let empty = true;
     for (let j = k0; j < cs.length && cs[j].t < s1; j++) {
       h = Math.max(h, cs[j].h);
       l = Math.min(l, cs[j].l);
       c = cs[j].c;
+      empty = false;
     }
-    bars.push({ t: s0, o: prev, h, l, c });
+    bars.push({ t: s0, o: prev, h, l, c, empty });
     prev = c;
   }
   let lo = Infinity;
@@ -324,9 +326,20 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
       }
       cur = { ...x, h, l, c };
     }
+    const mx = X(x.t + slot / 2);
+    // No trades in this slot: a faint level, not a candle.
+    if (x.empty && cur.h === cur.l) {
+      g.strokeStyle = "rgba(245,244,239,0.18)";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(mx - cw / 2, Y(cur.c));
+      g.lineTo(mx + cw / 2, Y(cur.c));
+      g.stroke();
+      last = cur;
+      continue;
+    }
     const up = cur.c >= cur.o;
     const col = up ? B.green : C.neg;
-    const mx = X(x.t + slot / 2);
     g.strokeStyle = col;
     g.lineWidth = 3;
     g.lineCap = "round";
