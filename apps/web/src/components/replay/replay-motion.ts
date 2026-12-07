@@ -259,12 +259,16 @@ function notify(g: CanvasRenderingContext2D, call: MotionCall, s: number, F: (w:
 }
 
 function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | null, b: { x: number; y: number; w: number; h: number }, now: number, sinceCall: number, F: (w: number, px: number, mono?: boolean) => string) {
-  // Candles in fixed time slots, so they share one width; an empty slot repeats the last
-  // price (no trades, no change).
-  const SLOTS = 96;
+  // Candles in fixed time slots, so they share one width. A slot is never finer than the
+  // chart's own data (5-second candles, or 1-minute ones from the pool's history), so each
+  // candle holds real trades and the row does not break into gaps; an empty slot repeats
+  // the last price (no trades, no change).
   const span = m.t1 - m.t0;
-  const slot = span / SLOTS;
   const cs = m.candles;
+  const gaps = cs.slice(1).map((c, i) => c.t - cs[i].t).filter((d) => d > 0).sort((a, b) => a - b);
+  const dataSecs = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 5;
+  const SLOTS = Math.max(24, Math.min(96, Math.floor(span / Math.max(dataSecs, span / 96))));
+  const slot = span / SLOTS;
   let prev = cs[0]?.c ?? m.ref;
   let k0 = 0;
   const bars: { t: number; o: number; h: number; l: number; c: number; empty: boolean }[] = [];
@@ -351,13 +355,13 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     aHi += h / SAMPLES;
   }
   // At least a 12% window, centred, so a quiet stretch is not blown up into noise.
-  const minSpan = Math.log(1.6);
+  const minSpan = Math.log(1.25);
   if (aHi - aLo < minSpan) {
     const mid = (aHi + aLo) / 2;
     aLo = mid - minSpan / 2;
     aHi = mid + minSpan / 2;
   }
-  const pad = (aHi - aLo) * 0.08;
+  const pad = (aHi - aLo) * 0.05;
   const kLo = aLo - pad;
   const kR = aHi + pad - kLo;
   const k = (v: number) => Math.log(Math.max(v, floor));
@@ -401,24 +405,23 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   // Candles up to the playhead; the current one grows as its trades come in.
   const cw = Math.min(44, Math.max(4, (b.w * slot) / (v1 - v0)) * 0.64);
   let last: { c: number } | null = null;
+  let lastCol: string = B.green;
   for (const x of bars) {
     if (x.t > now) break;
     const cur = asOf(x, now);
     last = cur;
     if (x.t + slot < v0 || x.t > v1) continue;
     const mx = X(x.t + slot / 2);
-    // No trades in this slot: a faint level, not a candle.
+    // No trades in this slot: the row carries on as a flat candle at the last price.
     if (x.empty && cur.h === cur.l) {
-      g.strokeStyle = "rgba(245,244,239,0.18)";
-      g.lineWidth = 2;
-      g.beginPath();
-      g.moveTo(mx - cw / 2, Y(cur.c));
-      g.lineTo(mx + cw / 2, Y(cur.c));
-      g.stroke();
+      g.fillStyle = hexA(lastCol, 0.55);
+      round(g, mx - cw / 2, Y(cur.c) - 2, cw, 4, 2);
+      g.fill();
       continue;
     }
     const up = cur.c >= cur.o;
     const col = up ? B.green : C.neg;
+    lastCol = col;
     g.strokeStyle = col;
     g.lineWidth = Math.max(3, cw * 0.12);
     g.lineCap = "round";
