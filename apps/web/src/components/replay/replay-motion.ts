@@ -288,11 +288,17 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   // its top fills the chart with full candles, and the scale widens smoothly when it falls.
   // (Averaged over the last moments, so it glides instead of jumping.)
   const floor = 1e-12;
+  // The camera looks at the recent stretch (about a quarter of the story) while it plays,
+  // then pulls back to the whole story at the end.
+  const span = m.t1 - m.t0;
   const rangeAt = (tau: number) => {
+    const f = (tau - m.t0) / span;
+    const win = span * (f < 0.8 ? 0.26 : 0.26 + 0.74 * easeInOut((f - 0.8) / 0.2));
     let lo = Infinity;
     let hi = -Infinity;
     for (const x of bars) {
       if (x.t > tau) break;
+      if (x.t + slot < tau - win) continue;
       lo = Math.min(lo, x.o);
       hi = Math.max(hi, x.o);
       for (const cd of cs) {
