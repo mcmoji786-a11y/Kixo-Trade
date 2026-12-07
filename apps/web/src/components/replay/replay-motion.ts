@@ -354,6 +354,13 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     aLo += l / SAMPLES;
     aHi += h / SAMPLES;
   }
+  // Never narrower than what is on screen now, so the newest candle always shows whole
+  // (the averaged scale lags behind a fast fall).
+  {
+    const [l, h] = fitAt(now);
+    aLo = Math.min(aLo, l);
+    aHi = Math.max(aHi, h);
+  }
   // At least a 12% window, centred, so a quiet stretch is not blown up into noise.
   const minSpan = Math.log(1.25);
   if (aHi - aLo < minSpan) {
@@ -361,13 +368,14 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     aLo = mid - minSpan / 2;
     aHi = mid + minSpan / 2;
   }
-  const pad = (aHi - aLo) * 0.05;
+  const pad = (aHi - aLo) * 0.07;
   const kLo = aLo - pad;
   const kR = aHi + pad - kLo;
   const k = (v: number) => Math.log(Math.max(v, floor));
   const [v0, v1] = camAt(now);
   const X = (tt: number) => b.x + ((tt - v0) / (v1 - v0)) * b.w;
-  const Y = (v: number) => b.y + 12 + (1 - (k(v) - kLo) / kR) * (b.h - 24);
+  // A margin above and below, so the highest wick and the lowest candle show whole.
+  const Y = (v: number) => b.y + 34 + (1 - (k(v) - kLo) / kR) * (b.h - 68);
   const label = (v: number) => (m.usdPer ? usd(v * m.usdPer) : `${v / m.ref >= 1 ? "+" : ""}${Math.round((v / m.ref - 1) * 100)}%`);
 
   // Grid and value labels.
