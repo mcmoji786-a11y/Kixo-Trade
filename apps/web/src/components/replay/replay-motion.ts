@@ -261,8 +261,9 @@ function notify(g: CanvasRenderingContext2D, call: MotionCall, s: number, F: (w:
 function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | null, b: { x: number; y: number; w: number; h: number }, now: number, sinceCall: number, F: (w: number, px: number, mono?: boolean) => string) {
   // Candles in fixed time slots, so they share one width; an empty slot repeats the last
   // price (no trades, no change).
-  const SLOTS = 48;
-  const slot = (m.t1 - m.t0) / SLOTS;
+  const SLOTS = 96;
+  const span = m.t1 - m.t0;
+  const slot = span / SLOTS;
   const cs = m.candles;
   let prev = cs[0]?.c ?? m.ref;
   let k0 = 0;
@@ -284,28 +285,54 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     bars.push({ t: s0, o: prev, h, l, c, empty });
     prev = c;
   }
-  // The price scale follows what has been shown so far, like a camera: a coin resting near
-  // its top fills the chart with full candles, and the scale widens smoothly when it falls.
-  // (Averaged over the last moments, so it glides instead of jumping.)
-  const floor = 1e-12;
-  // The camera looks at the recent stretch (about an eighth of the story) while it plays,
-  // then pulls back to the whole story at the end.
-  const span = m.t1 - m.t0;
-  const rangeAt = (tau: number) => {
+  // The candle as it stood at `tau` (the forming one only has the trades so far).
+  const asOf = (x: (typeof bars)[number], tau: number) => {
+    if (x.t + slot <= tau) return x;
+    let h = x.o;
+    let l = x.o;
+    let c = x.o;
+    for (const cd of cs) {
+      if (cd.t < x.t || cd.t > tau) continue;
+      h = Math.max(h, cd.h);
+      l = Math.min(l, cd.l);
+      c = cd.c;
+    }
+    return { ...x, h, l, c };
+  };
+
+  // The camera. In time: a window about 30% of the story wide that follows the newest candle
+  // (kept at 72% across), pushes in briefly when Kixo AI calls, and pulls back to the whole
+  // story at the end. In price: fitted to the candles in view, averaged over the last moments
+  // so it glides instead of jumping.
+  const callPunch = call ? 0.22 * Math.sin(Math.PI * clamp(sinceCall / 1.8)) : 0;
+  const camAt = (tau: number) => {
     const f = (tau - m.t0) / span;
-    const win = span * (f < 0.8 ? 0.12 : 0.12 + 0.88 * easeInOut((f - 0.8) / 0.2));
+    let z = f < 0.82 ? 0.3 : 0.3 + 0.7 * easeInOut((f - 0.82) / 0.18);
+    if (f < 0.82) z *= 1 - callPunch;
+    const w = span * z;
+    let v1 = tau + w * 0.28;
+    let v0 = v1 - w;
+    if (v0 < m.t0) {
+      v0 = m.t0;
+      v1 = m.t0 + w;
+    }
+    if (v1 > m.t1) {
+      v1 = m.t1;
+      v0 = m.t1 - w;
+    }
+    return [v0, v1] as const;
+  };
+  const floor = 1e-12;
+  const fitAt = (tau: number) => {
+    const [v0, v1] = camAt(tau);
     let lo = Infinity;
     let hi = -Infinity;
     for (const x of bars) {
-      if (x.t > tau) break;
-      if (x.t + slot < tau - win) continue;
-      lo = Math.min(lo, x.o);
-      hi = Math.max(hi, x.o);
-      for (const cd of cs) {
-        if (cd.t < x.t || cd.t > Math.min(tau, x.t + slot)) continue;
-        lo = Math.min(lo, cd.l);
-        hi = Math.max(hi, cd.h);
-      }
+      if (x.t > Math.min(tau, v1)) break;
+      if (x.t + slot < v0) continue;
+      const c = asOf(x, tau);
+      lo = Math.min(lo, c.l);
+      hi = Math.max(hi, c.h);
     }
     if (!Number.isFinite(lo)) lo = hi = bars[0]?.o ?? m.ref;
     return [Math.log(Math.max(lo, floor)), Math.log(Math.max(hi, floor))];
@@ -314,7 +341,7 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   let aHi = 0;
   const SAMPLES = 8;
   for (let j = 0; j < SAMPLES; j++) {
-    const [l, h] = rangeAt(Math.max(m.t0, now - j * slot * 0.6));
+    const [l, h] = fitAt(Math.max(m.t0, now - j * slot * 0.5));
     aLo += l / SAMPLES;
     aHi += h / SAMPLES;
   }
@@ -325,20 +352,19 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     aLo = mid - minSpan / 2;
     aHi = mid + minSpan / 2;
   }
-  const pad = (aHi - aLo) * 0.06;
+  const pad = (aHi - aLo) * 0.08;
   const kLo = aLo - pad;
   const kR = aHi + pad - kLo;
-  const log = true;
   const k = (v: number) => Math.log(Math.max(v, floor));
-  const X = (tt: number) => b.x + ((tt - m.t0) / (m.t1 - m.t0)) * b.w;
+  const [v0, v1] = camAt(now);
+  const X = (tt: number) => b.x + ((tt - v0) / (v1 - v0)) * b.w;
   const Y = (v: number) => b.y + 12 + (1 - (k(v) - kLo) / kR) * (b.h - 24);
   const label = (v: number) => (m.usdPer ? usd(v * m.usdPer) : `${v / m.ref >= 1 ? "+" : ""}${Math.round((v / m.ref - 1) * 100)}%`);
 
-  // Grid, value labels and times.
+  // Grid and value labels.
   g.font = F(400, 24, true);
   for (let i = 0; i <= 3; i++) {
-    const kv = kLo + (kR * i) / 3;
-    const v = log ? Math.exp(kv) : kv;
+    const v = Math.exp(kLo + (kR * i) / 3);
     const y = Y(v);
     g.strokeStyle = "rgba(245,244,239,0.05)";
     g.lineWidth = 1;
@@ -350,40 +376,31 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.textBaseline = "middle";
     g.fillText(label(v), b.x + b.w + 22, y);
   }
+  // Times across the view.
   g.textBaseline = "alphabetic";
   for (let i = 0; i <= 2; i++) {
-    const tt = m.t0 + (m.t1 - m.t0) * (0.12 + i * 0.38);
+    const tt = v0 + (v1 - v0) * (0.14 + i * 0.36);
     const txt = new Date(tt * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
     g.fillStyle = B.muted;
     g.fillText(txt, X(tt) - g.measureText(txt).width / 2, b.y + b.h + 52);
   }
 
-  // Everything below stays inside the chart (the scale zooms, so levels can fall outside).
+  // Everything in the chart stays inside it (the camera moves, so candles leave the view).
   g.save();
   g.beginPath();
-  g.rect(b.x - 40, b.y - 80, b.w + 260, b.h + 96);
+  g.rect(b.x - 4, b.y - 80, b.w + 8, b.h + 96);
   g.clip();
   const refV = call && now >= call.t ? priceAt(m.bars, call.t) : (bars[0]?.o ?? m.ref);
   const refY = Y(refV);
 
   // Candles up to the playhead; the current one grows as its trades come in.
-  const cw = Math.max(4, (b.w / SLOTS) * 0.64);
+  const cw = Math.min(44, Math.max(4, (b.w * slot) / (v1 - v0)) * 0.64);
   let last: { c: number } | null = null;
   for (const x of bars) {
     if (x.t > now) break;
-    let cur = x;
-    if (x.t + slot > now) {
-      let h = x.o;
-      let l = x.o;
-      let c = x.o;
-      for (const cd of cs) {
-        if (cd.t < x.t || cd.t > now) continue;
-        h = Math.max(h, cd.h);
-        l = Math.min(l, cd.l);
-        c = cd.c;
-      }
-      cur = { ...x, h, l, c };
-    }
+    const cur = asOf(x, now);
+    last = cur;
+    if (x.t + slot < v0 || x.t > v1) continue;
     const mx = X(x.t + slot / 2);
     // No trades in this slot: a faint level, not a candle.
     if (x.empty && cur.h === cur.l) {
@@ -393,13 +410,12 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
       g.moveTo(mx - cw / 2, Y(cur.c));
       g.lineTo(mx + cw / 2, Y(cur.c));
       g.stroke();
-      last = cur;
       continue;
     }
     const up = cur.c >= cur.o;
     const col = up ? B.green : C.neg;
     g.strokeStyle = col;
-    g.lineWidth = 3;
+    g.lineWidth = Math.max(3, cw * 0.12);
     g.lineCap = "round";
     g.beginPath();
     g.moveTo(mx, Y(cur.h));
@@ -407,9 +423,8 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.stroke();
     g.fillStyle = col;
     const top = Y(Math.max(cur.o, cur.c));
-    round(g, mx - cw / 2, top, cw, Math.max(4, Y(Math.min(cur.o, cur.c)) - top), 3);
+    round(g, mx - cw / 2, top, cw, Math.max(4, Y(Math.min(cur.o, cur.c)) - top), Math.min(6, cw / 5));
     g.fill();
-    last = cur;
   }
 
   // Kixo AI's call: a dashed line growing down and the call price as a dashed level.
@@ -447,7 +462,7 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.fill();
   }
 
-  // The current market cap: a dashed level and a pill on the axis.
+  // The current market cap: a dashed level across the chart...
   if (!last) {
     g.restore();
     return;
@@ -463,17 +478,19 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   g.lineTo(b.x + b.w, y);
   g.stroke();
   g.setLineDash([]);
+  g.restore();
+  // ...and its pill on the axis (outside the chart's clip).
+  const py = Math.min(b.y + b.h - 10, Math.max(b.y + 10, y));
   g.font = F(600, 26, true);
   const txt = label(realV);
   const tw = g.measureText(txt).width + 26;
   g.fillStyle = up ? B.green : C.neg;
-  round(g, b.x + b.w + 10, y - 22, tw, 44, 10);
+  round(g, b.x + b.w + 10, py - 22, tw, 44, 10);
   g.fill();
   g.fillStyle = "#0b0c0b";
   g.textBaseline = "middle";
-  g.fillText(txt, b.x + b.w + 23, y + 1);
+  g.fillText(txt, b.x + b.w + 23, py + 1);
   g.textBaseline = "alphabetic";
-  g.restore();
 }
 
 /** The three facts under the result. */
