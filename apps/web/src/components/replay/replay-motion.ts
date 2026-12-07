@@ -305,11 +305,13 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   // story at the end. In price: fitted to the candles in view, averaged over the last moments
   // so it glides instead of jumping.
   const callPunch = call ? 0.22 * Math.sin(Math.PI * clamp(sinceCall / 1.8)) : 0;
-  const camAt = (tau: number) => {
+  const pbAt = (tau: number) => {
     const f = (tau - m.t0) / span;
-    let z = f < 0.82 ? 0.3 : 0.3 + 0.7 * easeInOut((f - 0.82) / 0.18);
-    if (f < 0.82) z *= 1 - callPunch;
-    const w = span * z;
+    return f < 0.82 ? 0 : easeInOut((f - 0.82) / 0.18);
+  };
+  const camAt = (tau: number, pb = pbAt(tau)) => {
+    const f = (tau - m.t0) / span;
+    const w = span * 0.3 * (f < 0.82 ? 1 - callPunch : 1);
     let v1 = tau + w * 0.28;
     let v0 = v1 - w;
     if (v0 < m.t0) {
@@ -320,11 +322,14 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
       v1 = m.t1;
       v0 = m.t1 - w;
     }
-    return [v0, v1] as const;
+    // The pull-back: the view widens to the whole story, start included.
+    return [v0 + (m.t0 - v0) * pb, v1 + (m.t1 - v1) * pb] as const;
   };
   const floor = 1e-12;
+  // Every sample uses this moment's pull-back, so the final view holds the whole story.
+  const pbNow = pbAt(now);
   const fitAt = (tau: number) => {
-    const [v0, v1] = camAt(tau);
+    const [v0, v1] = camAt(tau, pbNow);
     let lo = Infinity;
     let hi = -Infinity;
     for (const x of bars) {
