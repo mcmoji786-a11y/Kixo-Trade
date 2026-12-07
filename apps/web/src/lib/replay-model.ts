@@ -33,7 +33,11 @@ function windowCandles(cs: Candle[], t0: number, t1: number) {
 }
 
 function usdPer(d: ReplayData) {
-  return d.unit === "mcap_sol" && d.sol_usd ? d.sol_usd : null;
+  if (d.unit === "mcap_sol") return d.sol_usd ?? null;
+  // The pool's USD price: pump.fun coins all have 1,000,000,000 tokens, so price x 1B is
+  // their market cap. Other coins stay in % (their supply is not known here).
+  if (d.unit === "usd" && d.mint.endsWith("pump")) return 1e9;
+  return null;
 }
 
 /** Kixo AI's call in plain words (same lines as the chip: lib/ai-risk.ts verdict). */

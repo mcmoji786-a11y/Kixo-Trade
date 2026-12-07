@@ -152,7 +152,7 @@ function storyOf(spec: ReplaySpec, m: Model): Story {
     title: spec.symbol || spec.mint.slice(0, 6),
     who: spec.who,
     status: spec.marks.length ? (sells.length ? "Closed" : "Open") : "Coin story",
-    date: when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }),
+    date: when.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }),
     cost,
     pnl,
     closedAt,

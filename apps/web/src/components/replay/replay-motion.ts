@@ -7,10 +7,10 @@ import { C, priceAt, type Model } from "@/lib/replay-model";
 
 export const MOTION_W = 1080;
 export const MOTION_H = 1350;
-export const MOTION_SECS = 25;
+export const MOTION_SECS = 20;
 
-const INTRO = 1.2;
-const PLAY_END = 18.5;
+const INTRO = 1.0;
+const PLAY_END = 15.0;
 const B = { bg: "#0b0c0b", card: "#111311", panel: "#161816", raise: "#1b1e1b", line: "rgba(245,244,239,0.08)", text: "#F5F4EF", muted: "#8A8F8A", green: "#1DBF73", mint: "#2EE59D" };
 
 export type MotionCall = { t: number; word: string; tone: "bad" | "warn" | "good"; color: string; chance: string; kind: "early" | "score" };
@@ -154,7 +154,7 @@ export function motionFrame(g: CanvasRenderingContext2D, m: Model, call: MotionC
   g.moveTo(panel.x, panel.y + 250);
   g.lineTo(panel.x + panel.w, panel.y + 250);
   g.stroke();
-  const facts = factsOf(m, call, info);
+  const facts = factsOf(m, call);
   facts.forEach((fa, i) => {
     const a = easeOut((t - PLAY_END - 0.3 - i * 0.25) / 0.5);
     if (a <= 0) return;
@@ -250,7 +250,7 @@ function notify(g: CanvasRenderingContext2D, call: MotionCall, s: number, F: (w:
   g.fillStyle = B.muted;
   g.font = F(400, 26);
   g.textAlign = "right";
-  g.fillText(call.kind === "early" ? "30-second read" : "2-minute score", x + w - 32, y + 60);
+  g.fillText(`${utcTime(call.t)} UTC · ${call.kind === "early" ? "30-second read" : "2-minute score"}`, x + w - 32, y + 60);
   g.textAlign = "start";
   g.fillStyle = call.color;
   g.font = F(600, 36);
@@ -304,14 +304,14 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   // (kept at 72% across), pushes in briefly when Kixo AI calls, and pulls back to the whole
   // story at the end. In price: fitted to the candles in view, averaged over the last moments
   // so it glides instead of jumping.
-  const callPunch = call ? 0.22 * Math.sin(Math.PI * clamp(sinceCall / 1.8)) : 0;
+  const callPunch = call ? 0.1 * Math.sin(Math.PI * clamp(sinceCall / 2.4)) : 0;
   const pbAt = (tau: number) => {
     const f = (tau - m.t0) / span;
     return f < 0.82 ? 0 : easeInOut((f - 0.82) / 0.18);
   };
   const camAt = (tau: number, pb = pbAt(tau)) => {
     const f = (tau - m.t0) / span;
-    const w = span * 0.3 * (f < 0.82 ? 1 - callPunch : 1);
+    const w = span * 0.45 * (f < 0.82 ? 1 - callPunch : 1);
     let v1 = tau + w * 0.28;
     let v0 = v1 - w;
     if (v0 < m.t0) {
@@ -344,14 +344,14 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   };
   let aLo = 0;
   let aHi = 0;
-  const SAMPLES = 8;
+  const SAMPLES = 12;
   for (let j = 0; j < SAMPLES; j++) {
-    const [l, h] = fitAt(Math.max(m.t0, now - j * slot * 0.5));
+    const [l, h] = fitAt(Math.max(m.t0, now - j * slot * 0.6));
     aLo += l / SAMPLES;
     aHi += h / SAMPLES;
   }
   // At least a 12% window, centred, so a quiet stretch is not blown up into noise.
-  const minSpan = Math.log(1.12);
+  const minSpan = Math.log(1.6);
   if (aHi - aLo < minSpan) {
     const mid = (aHi + aLo) / 2;
     aLo = mid - minSpan / 2;
@@ -385,7 +385,7 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   g.textBaseline = "alphabetic";
   for (let i = 0; i <= 2; i++) {
     const tt = v0 + (v1 - v0) * (0.14 + i * 0.36);
-    const txt = new Date(tt * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+    const txt = i === 2 ? `${utcTime(tt)} UTC` : utcTime(tt);
     g.fillStyle = B.muted;
     g.fillText(txt, X(tt) - g.measureText(txt).width / 2, b.y + b.h + 52);
   }
@@ -465,6 +465,26 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     g.beginPath();
     g.arc(x, refY, 11, 0, Math.PI * 2);
     g.fill();
+    // Its market cap and time, the same figures as the facts below.
+    if (m.usdPer) {
+      const tag = `MC ${usd(refV * m.usdPer)} · ${utcTime(call.t)}`;
+      g.font = F(600, 24, true);
+      const tw = g.measureText(tag).width + 24;
+      const tx = Math.min(Math.max(b.x, x + 18), b.x + b.w - tw);
+      const ty = refY + (refY < b.y + 70 ? 22 : -58);
+      g.globalAlpha = easeOut(sinceCall / 0.6);
+      g.fillStyle = "#1a1d1a";
+      round(g, tx, ty, tw, 38, 9);
+      g.fill();
+      g.strokeStyle = hexA(call.color, 0.7);
+      g.lineWidth = 2;
+      g.stroke();
+      g.fillStyle = B.text;
+      g.textBaseline = "middle";
+      g.fillText(tag, tx + 12, ty + 20);
+      g.textBaseline = "alphabetic";
+      g.globalAlpha = 1;
+    }
   }
 
   // The current market cap: a dashed level across the chart...
@@ -498,8 +518,13 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   g.textBaseline = "alphabetic";
 }
 
+/** Times in UTC (crypto's common clock, the same for every viewer): "19:02". */
+function utcTime(sec: number) {
+  return new Date(sec * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+}
+
 /** The three facts under the result. */
-function factsOf(m: Model, call: MotionCall | null, info: MotionInfo): { k: string; v: string }[] {
+function factsOf(m: Model, call: MotionCall | null): { k: string; v: string }[] {
   if (!call) return [];
   const p0 = priceAt(m.bars, call.t);
   let low = { v: p0, t: call.t };
@@ -510,7 +535,7 @@ function factsOf(m: Model, call: MotionCall | null, info: MotionInfo): { k: stri
     if (c.h > high.v) high = { v: c.h, t: c.t };
   }
   const mc = (v: number) => (m.usdPer ? usd(v * m.usdPer) : "");
-  const when = info.launchZero ? `${span(call.t - m.firstBuy)} in` : new Date(call.t * 1000).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  const when = `${utcTime(call.t)} UTC`;
   if (call.tone === "good") return [{ k: "Called", v: when }, { k: m.usdPer ? "MC at call" : "Rose", v: m.usdPer ? mc(p0) : signed((high.v / p0 - 1) * 100) }, { k: "Top in", v: span(high.t - call.t) }];
   return [
     { k: "Called", v: when },
