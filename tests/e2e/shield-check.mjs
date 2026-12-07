@@ -24,7 +24,7 @@ const get = async (p) => json(await (await fetch(GW + p)).text());
 const st = await get("/shield/stats");
 check("stats served", st && typeof st.on === "boolean", JSON.stringify(st ?? {}).slice(0, 120));
 check("Shield is on", st?.on === true);
-check("design served (70% payout, 30% trigger, 20% cap)", st?.design?.payout === 0.7 && st?.design?.trigger === 0.3 && st?.design?.cap === 0.2, JSON.stringify(st?.design));
+check("design served (70% payout, 30% trigger, 10% cap)", st?.design?.payout === 0.7 && st?.design?.trigger === 0.3 && st?.design?.cap === 0.1, JSON.stringify(st?.design));
 const unknown = await get("/shield/quote?mint=11111111111111111111111111111112");
 check("no quote for a coin Kixo AI never read", unknown?.available === false, unknown?.why);
 
@@ -46,7 +46,7 @@ for (const { c, q } of offered.slice(0, 3)) {
   check(`quote is consistent (${c.symbol}: ${(q.premium_rate * 100).toFixed(2)}%, $${q.premium_usd} on $50, pays $${q.payout_usd})`, Math.abs(q.premium_usd - want) < 0.011 && q.payout_usd === 35 && q.premium_rate >= 0.002);
 }
 if (refused.length) {
-  check("refused coins are the risky ones (Kixo AI's chance is high)", refused.every((x) => x.c.dump >= 0.15), refused.map((x) => x.c.dump).join(","));
+  check("refused coins are the risky ones (Kixo AI's chance is high)", refused.every((x) => x.c.dump >= 0.07), refused.map((x) => x.c.dump).join(","));
 }
 
 // --- 2/3. Buying covers with a temporary account
@@ -97,7 +97,17 @@ const cname = `sb-${new URL(env.SUPABASE_URL).hostname.split(".")[0]}-auth-token
 const value = "base64-" + Buffer.from(JSON.stringify(A.session)).toString("base64url");
 const chunks = value.length > 3180 ? value.match(/.{1,3180}/g).map((v, i) => ({ name: `${cname}.${i}`, value: v })) : [{ name: cname, value }];
 const b = await chromium.launch({ channel: "chrome", args: ["--disable-quic", "--disable-features=EncryptedClientHello,UseDnsHttpsSvcb,UseDnsHttpsSvcbAlpn"] });
+// Closes whatever opens over a fresh account's first visit (tours, the username sheet).
+const clean = async (p) => {
+  for (const name of ["Not now", /^Keep @/]) {
+    await p.getByRole("button", { name }).first().click({ timeout: 1500 }).catch(() => {});
+  }
+  await p.getByText("Not now", { exact: true }).first().click({ timeout: 800 }).catch(() => {});
+  await p.keyboard.press("Escape").catch(() => {});
+};
 const shot = async (p, name, opts = {}) => {
+  await clean(p);
+  await p.waitForTimeout(400);
   await p.screenshot({ path: path.join(SHOTS, `${name}.png`), ...opts });
   console.log(`  shot ${name}.png`);
 };
@@ -125,6 +135,7 @@ try {
       if (coin) {
         await p.goto(`${WEB}/token/${coin.mint}`, { waitUntil: "load", timeout: 60000 });
         await p.waitForTimeout(4000);
+        await clean(p);
         await p.locator("label", { hasText: "Amount" }).locator("input").first().fill("50", { timeout: 15000 }).catch(() => {});
         const opt = p.getByText("Kixo Shield", { exact: true }).first();
         await opt.waitFor({ timeout: 20000 }).catch(() => {});
@@ -142,6 +153,7 @@ try {
       if (refused.length) {
         await p.goto(`${WEB}/token/${refused[0].c.mint}`, { waitUntil: "load", timeout: 60000 });
         await p.waitForTimeout(4000);
+        await clean(p);
         await p.locator("label", { hasText: "Amount" }).locator("input").first().fill("50", { timeout: 15000 }).catch(() => {});
         await p.getByText("No Kixo Shield on this coin", { exact: false }).first().waitFor({ timeout: 20000 }).catch(() => {});
         await p.waitForTimeout(800);
@@ -160,6 +172,6 @@ try {
 }
 console.log(`\n${results.pass} passed, ${results.fail} failed, ${results.skip} skipped`);
 console.log(`account kept for the hour's results: ${A.email}`);
-fs.writeFileSync(path.join(SHOTS, "test-account.txt"), `${A.email}\n${A.id}\n${covered.map((c) => `${c.symbol} ${c.mint}`).join("\n")}\n`);
+fs.writeFileSync(path.join(SHOTS, `test-account-${Date.now()}.txt`), `${A.email}\n${A.id}\n${covered.map((c) => `${c.symbol} ${c.mint}`).join("\n")}\n`);
 if (process.env.KEEP === "0") await cleanup();
 process.exit(results.fail ? 1 : 0);

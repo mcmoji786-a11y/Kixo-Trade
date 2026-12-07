@@ -56,7 +56,7 @@ export function ShieldBoard() {
       <Mine />
 
       <p className="max-w-2xl text-xs leading-5 text-muted">
-        Tested before launch on 458,539 past coins, each priced by a model that had never seen it: Shield was offered on 82% of coins at 1.43% on average, paid out on 0.91% of covers, and claims came to 45% of premiums. It paid for itself in every period of the test, including a week when crashes jumped eightfold. Demo only: no real money is covered
+        Tested before launch on 458,539 past coins, each priced by a model that had never seen it: Shield was offered on 80% of coins at 1.05% on average, paid out on 0.57% of covers, and claims came to 38% of premiums. It paid for itself in every period of the test, including a week when crashes jumped eightfold. Demo only: no real money is covered
       </p>
     </section>
   );

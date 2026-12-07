@@ -52,7 +52,7 @@ FOLDS = big_test.FOLDS
 
 # The design the gateway ships.
 DESIGN = {
-    "trigger": 0.30, "payout": 0.70, "cap": 0.20, "load": 0.50, "min_premium": 0.002,
+    "trigger": 0.30, "payout": 0.70, "cap": 0.10, "load": 0.50, "min_premium": 0.002,
     "look_h": 24, "pause": 2.0, "adjust_min": 0.7, "adjust_max": 5.0,
 }
 # Coins whose chance is above this are left out of the adjust (they are never covered).
