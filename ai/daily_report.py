@@ -206,7 +206,7 @@ def early_block(s: dict) -> str:
 
 def extra_links(day: str) -> str:
     """Links to that day's other results, when they ran (range read, big test, labs)."""
-    names = {"range-test.html": "range read test", "big-test.html": "big test (every coin)", "feature-lab.html": "feature lab", "feature-lab-30s.html": "feature lab 30 s"}
+    names = {"range-test.html": "range read test", "big-test.html": "big test (every coin)", "shield-test.html": "Kixo Shield test", "feature-lab.html": "feature lab", "feature-lab-30s.html": "feature lab 30 s"}
     return "".join(f' · <a href="{f}">{n}</a>' for f, n in names.items() if (OUT / day / f).exists())
 
 

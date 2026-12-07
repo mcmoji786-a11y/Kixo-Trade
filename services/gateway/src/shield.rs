@@ -120,8 +120,12 @@ fn adjust_now(d: &Design) -> (f64, f64) {
 
 /// The full quote kept with a 2-minute score (ai_risk.rs): serve.py's chance and design,
 /// priced with the adjust of this moment. None without a pricing table.
+/// The latest quote's design, for /shield/stats before any outcome carries one.
+static LAST_DESIGN: Mutex<Option<Value>> = Mutex::new(None);
+
 pub fn priced(raw: &Value) -> Option<Value> {
     let d = Design::of(raw)?;
+    *LAST_DESIGN.lock().expect("shield design lock") = Some(raw.clone());
     let chance = raw["chance"].as_f64()?.clamp(0.0, 1.0);
     let (adjust, _) = adjust_now(&d);
     let adjusted = (chance * adjust).min(1.0);
@@ -409,7 +413,8 @@ pub async fn stats(State(c): State<DemoCtx>) -> Json<Value> {
             }
             json!({ "covers": n, "active": active, "paid": paid, "covered_usd": cover, "premiums_usd": prem, "payouts_usd": out })
         });
-    let design = rows.iter().rev().find_map(|(q, ..)| Design::of(q).map(|d| (d, q.clone())));
+    let latest = LAST_DESIGN.lock().expect("shield design lock").clone();
+    let design = latest.iter().chain(rows.iter().rev().map(|(q, ..)| q)).find_map(|q| Design::of(q).map(|d| (d, q.clone())));
     let (adjust, expected) = design.as_ref().map_or((1.0, 0.0), |(d, _)| adjust_now(d));
     let paused_now = design.as_ref().is_some_and(|(d, _)| adjust >= d.pause);
     let v = json!({
