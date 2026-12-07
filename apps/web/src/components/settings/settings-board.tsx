@@ -118,6 +118,11 @@ export function SettingsBoard() {
             {feat.danger_warning && <Row label="Warn me when I buy a Danger coin" hint="A warning next to the buy when Kixo AI gives the coin a high chance of crashing within the hour. It never slows the order">
               <Switch on={s.safety.warn_danger} onChange={(v) => safety({ warn_danger: v })} label="Warn me when I buy a Danger coin" />
             </Row>}
+            {feat.shield && (
+              <Row label="Auto-insure every buy" hint="Each demo buy gets Kixo Insurance when Kixo AI offers it (fresh coins it rates calm). Coins it refuses are bought without. Paid claims wait in your Insurance wallet">
+                <Switch on={s.safety.auto_insure} onChange={(v) => safety({ auto_insure: v })} label="Auto-insure every buy" />
+              </Row>
+            )}
             {feat.rug_exit && (
               <>
                 <Row label="Rug exit" hint="Sells your whole demo position by itself on a rug sign, even when Kixo is closed. Demo only for now">

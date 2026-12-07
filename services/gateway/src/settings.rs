@@ -169,11 +169,13 @@ pub struct Safety {
     pub rug_exit_dev: bool,
     /// ...when Kixo AI calls the coin Danger.
     pub rug_exit_ai: bool,
+    /// Auto-insure: every demo buy gets Kixo Insurance when Kixo AI offers it (shield.rs).
+    pub auto_insure: bool,
 }
 
 impl Default for Safety {
     fn default() -> Self {
-        Self { daily_loss_limit_usd: 0.0, day_offset_min: 0, warn_danger: true, rug_exit: false, rug_exit_dev: true, rug_exit_ai: true }
+        Self { daily_loss_limit_usd: 0.0, day_offset_min: 0, warn_danger: true, rug_exit: false, rug_exit_dev: true, rug_exit_ai: true, auto_insure: false }
     }
 }
 

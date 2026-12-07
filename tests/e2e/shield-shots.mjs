@@ -65,7 +65,7 @@ const panel = (p, text) => p.locator("section").filter({ hasText: text }).first(
 try {
   const ctx = await context({ width: 1440, height: 900 }, false);
   const p = await ctx.newPage();
-  await p.goto(`${WEB}/shield`, { waitUntil: "load", timeout: 60000 });
+  await p.goto(`${WEB}/insurance`, { waitUntil: "load", timeout: 60000 });
   await p.waitForTimeout(2000);
   await clean(p);
 
@@ -84,7 +84,7 @@ try {
     await shot(p, "1-buy-with-shield");
     await shot(panel(p, "back if it falls"), "1-buy-with-shield-panel");
     await p.getByRole("button", { name: /^Buy / }).first().click();
-    await p.getByText("Kixo Shield on").first().waitFor({ timeout: 15000 }).catch(() => {});
+    await p.getByText("Insured by Kixo").first().waitFor({ timeout: 15000 }).catch(() => {});
     await p.waitForTimeout(600);
     await shot(p, "2-shield-on-toast");
   } else console.log("no fresh coin to cover right now");
@@ -94,29 +94,49 @@ try {
   if (bad) {
     console.log(`refused coin: ${bad.c.symbol} (crash chance ${(bad.c.dump * 100).toFixed(0)}%)`);
     await openCoin(p, bad.c.mint);
-    await p.getByText("No Kixo Shield on this coin").first().waitFor({ timeout: 20000 }).catch(() => {});
+    await p.getByText("No insurance on this coin").first().waitFor({ timeout: 20000 }).catch(() => {});
     await p.waitForTimeout(600);
     await shot(p, "3-refused-coin");
-    await shot(panel(p, "No Kixo Shield"), "3-refused-coin-panel");
+    await shot(panel(p, "No insurance on"), "3-refused-coin-panel");
   } else console.log("no refused coin right now");
 
-  // 3. The Shield page with the cover.
-  await p.goto(`${WEB}/shield`, { waitUntil: "load", timeout: 60000 });
-  await p.getByText("Your covers").first().waitFor({ timeout: 20000 }).catch(() => {});
+  // 3. Auto-insure on the Instant tab.
+  if (good) {
+    await p.goto(`${WEB}/token/${good.c.mint}`, { waitUntil: "load", timeout: 60000 });
+    await p.waitForTimeout(3000);
+    await clean(p);
+    await p.getByRole("button", { name: "Instant", exact: true }).first().click().catch(() => {});
+    await p.getByRole("switch", { name: "Auto-insure every buy" }).first().click({ timeout: 10000 }).catch(() => {});
+    await p.waitForTimeout(1200);
+    await shot(p, "4-instant-auto-insure");
+    await shot(panel(p, "Auto-insure"), "4-instant-auto-insure-panel");
+  }
+
+  // 4. The Insurance page: the top, the wallet and policies, and one policy's proof.
+  await p.goto(`${WEB}/insurance`, { waitUntil: "load", timeout: 60000 });
+  await p.getByText("Your policies").first().waitFor({ timeout: 20000 }).catch(() => {});
   await p.waitForTimeout(2500);
   await clean(p);
-  await shot(p, "4-shield-page");
-  await shot(p, "4-shield-page-full", { fullPage: true });
+  await shot(p, "5-insurance-page");
+  await shot(p, "5-insurance-page-full", { fullPage: true });
+  const policy = p.locator("button").filter({ hasText: /left|Paid|Ended/ }).first();
+  if (await policy.count()) {
+    await policy.click();
+    await p.getByRole("dialog").waitFor({ timeout: 10000 }).catch(() => {});
+    await p.waitForTimeout(2000);
+    await shot(p, "6-policy-proof");
+    await shot(p.getByRole("dialog").locator("> div").first(), "6-policy-proof-card");
+  }
   await ctx.close();
 
   const phone = await context({ width: 390, height: 844 }, true);
   const m = await phone.newPage();
-  await m.goto(`${WEB}/shield`, { waitUntil: "load", timeout: 60000 });
+  await m.goto(`${WEB}/insurance`, { waitUntil: "load", timeout: 60000 });
   await m.waitForTimeout(3000);
   await clean(m);
   await m.waitForTimeout(800);
-  await shot(m, "5-shield-page-phone");
-  await shot(m, "5-shield-page-phone-full", { fullPage: true });
+  await shot(m, "7-insurance-page-phone");
+  await shot(m, "7-insurance-page-phone-full", { fullPage: true });
   await phone.close();
 } finally {
   await b.close();

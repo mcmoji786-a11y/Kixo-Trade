@@ -1,17 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ArrowRight, Loader2, ShieldCheck, X } from "lucide-react";
 import { useAccount } from "@/lib/account";
-import { myCovers, shieldStats, type ShieldCover, type ShieldStats } from "@/lib/shield";
+import { refreshDemo } from "@/lib/demo";
+import { updateSettings, useSettings } from "@/lib/settings";
+import { pushToast } from "@/lib/toast";
+import { claimProof, moveClaims, myInsurance, shieldStats, type ClaimProof, type Mine, type ShieldCover, type ShieldStats } from "@/lib/shield";
 
 const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const pct = (v: number | null | undefined, d = 1) => (v == null ? "–" : `${(v * 100).toFixed(d)}%`);
-const time = (s: number) => new Date(s * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+const utc = (s: number) => new Date(s * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+const tsOf = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+const GREEN = "#2ee59d";
+const RED = "#ff4d5e";
 
-/** Kixo Shield: how the cover works, its live record against what really happened, the
- *  coins it refused that then crashed, the demo pool and the user's own covers. */
+/** Kixo Insurance: the offer, the live record as a picture (insured coins against refused
+ *  ones), the user's Insurance wallet and policies with the proof of each claim, how it
+ *  works, and the coins it refused that then crashed. */
 export function ShieldBoard() {
   const [s, setS] = useState<ShieldStats | null>(null);
   const [err, setErr] = useState(false);
@@ -25,106 +32,444 @@ export function ShieldBoard() {
       clearInterval(t);
     };
   }, []);
-
   const d = s?.design;
   const payout = d ? Math.round(d.payout * 100) : 70;
   const fall = d ? Math.round((1 - d.trigger) * 100) : 70;
 
   return (
-    <section className="flex flex-col gap-6">
-      <div>
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-medium text-text">Kixo Shield</h1>
-          <span className="rounded-md border border-warning/30 px-2 py-0.5 text-xs text-warning">Demo</span>
-          {s && <Status s={s} />}
+    <section className="flex flex-col gap-10 pb-8">
+      <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <div>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="rounded-md border border-warning/30 px-2 py-0.5 text-warning">Demo · virtual money</span>
+            {s && <Status s={s} />}
+          </div>
+          <h1 className="mt-4 text-3xl leading-tight font-medium text-text sm:text-4xl">Insure a new coin for cents. Get {payout}% back if it rugs</h1>
+          <p className="mt-3 max-w-xl text-sm leading-6 text-text-2">
+            Kixo AI prices every new coin from its first two minutes. Calm coins cost little to insure, and coins it expects to crash get no cover at all. If an insured coin falls {fall}% within the hour, {payout}% of what you put in lands in your Insurance wallet
+          </p>
+          <div className="mt-6 flex flex-wrap items-center gap-3">
+            <Link href="/radar" className="flex h-10 items-center gap-2 rounded-lg bg-text px-4 text-sm font-medium text-bg transition-opacity hover:opacity-90">
+              Find a coin to insure <ArrowRight size={16} strokeWidth={1.5} />
+            </Link>
+            <AutoInsureButton />
+          </div>
         </div>
-        <p className="mt-1 max-w-2xl text-sm text-text-2">
-          Rug cover for new coins, priced by Kixo AI. Add it to a buy and get {payout}% back if the coin falls {fall}% within the hour. Calm coins cost little to cover, and coins the AI expects to crash get no cover at all
-        </p>
+        <Picture s={s} err={err} />
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <Fact k="Pays" v={`${payout}% back`} sub={`if the price falls ${fall}% from your buy within the hour, paid the moment it happens`} />
-        <Fact k="Costs" v="Kixo AI's crash chance" sub={`× ${payout}% × ${d ? (1 + d.load).toFixed(1) : "1.5"}, adjusted every hour to the last ${d?.look_h ?? 24} hours of real crashes`} />
-        <Fact k="Sold" v="3 minutes after the read" sub="Kixo AI reads a coin at 2 minutes; Shield is sold in the 3 minutes after, while the read is fresh" />
-      </div>
+      <Wallet />
 
-      {err && !s && <p className="text-sm text-muted">The Shield record is not available right now</p>}
-      {s && <Record s={s} />}
+      <Steps payout={payout} fall={fall} />
+
       {s && s.refused_crashed.length > 0 && <Refused s={s} />}
-      {s?.pool && <Pool p={s.pool} />}
-      <Mine />
 
-      <p className="max-w-2xl text-xs leading-5 text-muted">
-        Tested before launch on 458,539 past coins, each priced by a model that had never seen it: Shield was offered on 80% of coins at 1.05% on average, paid out on 0.57% of covers, and claims came to 38% of premiums. It paid for itself in every period of the test, including a week when crashes jumped eightfold. Demo only: no real money is covered
-      </p>
+      <Proof s={s} />
     </section>
   );
 }
 
 function Status({ s }: { s: ShieldStats }) {
-  if (!s.on) return <span className="text-xs text-muted">Off</span>;
-  if (s.paused) return <span className="text-xs text-warning">Paused: coins are crashing more than Kixo AI expected</span>;
+  if (!s.on) return <span className="text-muted">Off</span>;
+  if (s.paused) return <span className="text-warning">Paused: coins are crashing more than Kixo AI expected</span>;
   return (
-    <span className="flex items-center gap-1.5 text-xs text-text-2">
+    <span className="flex items-center gap-1.5 text-text-2">
       <span className="h-1.5 w-1.5 rounded-full bg-emerald" aria-hidden="true" />
       Live
     </span>
   );
 }
 
-function Fact({ k, v, sub }: { k: string; v: string; sub: string }) {
+function AutoInsureButton() {
+  const auth = useAccount();
+  const { settings } = useSettings();
+  if (auth.status !== "signed-in") return null;
+  const on = settings.safety.auto_insure;
   return (
-    <div className="rounded-xl border border-border bg-surface px-4 py-3">
-      <p className="text-xs text-muted">{k}</p>
-      <p className="mt-1 text-sm text-text">{v}</p>
-      <p className="mt-1 text-xs leading-5 text-text-2">{sub}</p>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => updateSettings((cur) => ({ ...cur, safety: { ...cur.safety, auto_insure: !cur.safety.auto_insure } }))}
+      className={`flex h-10 items-center gap-2 rounded-lg border px-4 text-sm transition-colors ${on ? "border-emerald/40 text-text" : "border-border text-text-2 hover:bg-surface-2 hover:text-text"}`}
+    >
+      <ShieldCheck size={16} strokeWidth={1.5} className={on ? "text-emerald" : ""} aria-hidden="true" />
+      Auto-insure {on ? "on" : "off"}
+    </button>
+  );
+}
+
+/** The live record as a picture: every recent coin is a dot, insured on the left and refused
+ *  on the right, green if it held and red if it fell past the trigger. */
+function Picture({ s, err }: { s: ShieldStats | null; err: boolean }) {
+  const dots = s?.dots ?? [];
+  const trigger = s?.design?.trigger ?? 0.3;
+  const insured = dots.filter((x) => x[0] === 1);
+  const refused = dots.filter((x) => x[0] === 0);
+  const r = s?.record;
+  const ready = insured.length + refused.length >= 12;
+  return (
+    <div className="rounded-2xl border border-border bg-surface p-5">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-sm text-text">Last {s?.window_h ?? 48} hours, every coin Kixo AI read</p>
+        <p className="flex items-center gap-3 text-[11px] text-muted">
+          <span className="flex items-center gap-1.5">
+            <Dot color={GREEN} /> held
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Dot color={RED} /> fell {Math.round((1 - trigger) * 100)}%+
+          </span>
+        </p>
+      </div>
+      {!ready ? (
+        <p className="my-10 text-center text-sm text-text-2">{err ? "The live record is not available right now" : "The record fills as the first insured hour ends. Each coin will appear here as a dot"}</p>
+      ) : (
+        <div className="mt-5 grid grid-cols-2 gap-5">
+          <Field label="Insured" coins={r?.offered.coins ?? insured.length} crashed={r?.offered.crashed ?? null} dots={insured} trigger={trigger} good />
+          <Field label="Refused by Kixo AI" coins={r?.too_risky.coins ?? refused.length} crashed={r?.too_risky.crashed ?? null} dots={refused} trigger={trigger} />
+        </div>
+      )}
     </div>
   );
 }
 
-/** The record: covered coins against refused ones, over the last 48 hours. */
-function Record({ s }: { s: ShieldStats }) {
-  const r = s.record;
-  const covered = r.offered;
-  const per100 = covered.coins > 0 ? { prem: (covered.premiums / covered.coins) * 100, paid: (covered.payouts / covered.coins) * 100 } : null;
-  return (
-    <section className="rounded-2xl border border-border bg-surface p-4">
-      <p className="flex items-center gap-2 text-sm text-text">
-        <ShieldCheck size={16} strokeWidth={1.5} className="text-emerald" />
-        Live record, last {s.window_h} hours
-      </p>
-      <p className="mt-1 text-xs text-muted">Every coin Kixo AI read at 2 minutes, and what it did in the hour after. Crashed means it fell {s.design ? Math.round((1 - s.design.trigger) * 100) : 70}% or more</p>
-      {r.scored === 0 ? (
-        <p className="mt-4 text-sm text-text-2">The record starts filling an hour after Shield went live</p>
-      ) : (
-        <>
-          <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <Side label="Shield offered" coins={covered.coins} crashed={covered.crashed} good />
-            <Side label="Shield refused: too likely to crash" coins={r.too_risky.coins} crashed={r.too_risky.crashed} />
-          </div>
-          {per100 && (
-            <p className="mt-3 text-xs leading-5 text-text-2">
-              If every offered coin had been covered for $100: premiums <span className="font-mono tabular-nums text-text">{money(per100.prem)}</span>, payouts{" "}
-              <span className="font-mono tabular-nums text-text">{money(per100.paid)}</span> a coin on average
-              {covered.loss_ratio != null && <> · claims came to <span className="font-mono tabular-nums text-text">{pct(covered.loss_ratio, 0)}</span> of premiums</>}
-              {r.paused.coins > 0 && <> · {r.paused.coins.toLocaleString()} coins came while Shield was paused</>}
-            </p>
-          )}
-        </>
-      )}
-    </section>
-  );
+function Dot({ color }: { color: string }) {
+  return <span className="inline-block h-2 w-2 rounded-full" style={{ background: color }} aria-hidden="true" />;
 }
 
-function Side({ label, coins, crashed, good }: { label: string; coins: number; crashed: number | null; good?: boolean }) {
+function Field({ label, coins, crashed, dots, trigger, good }: { label: string; coins: number; crashed: number | null; dots: [number, number][]; trigger: number; good?: boolean }) {
+  // Crashed coins first, so the share reads at a glance.
+  const sorted = [...dots].sort((a, b) => a[1] - b[1]);
   return (
-    <div className="rounded-xl border border-border bg-bg px-4 py-3">
+    <div>
       <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-1 font-mono text-2xl tabular-nums ${good ? "text-emerald" : "text-negative"}`}>{pct(crashed)}</p>
+      <p className={`mt-1 font-mono text-3xl tabular-nums ${good ? "text-emerald" : "text-negative"}`}>{pct(crashed, 0)}</p>
       <p className="text-xs text-text-2">
         crashed, of <span className="font-mono tabular-nums">{coins.toLocaleString()}</span> coins
       </p>
+      <div className="mt-4 flex flex-wrap gap-1" aria-hidden="true">
+        {sorted.slice(0, 120).map((x, i) => (
+          <span key={i} className="h-2.5 w-2.5 rounded-full" style={{ background: x[1] <= trigger ? RED : GREEN, opacity: x[1] <= trigger ? 1 : 0.35 + 0.65 * Math.min(1, x[1]) }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The Insurance wallet and the user's policies. */
+function Wallet() {
+  const auth = useAccount();
+  const signedIn = auth.status === "signed-in";
+  const [m, setM] = useState<Mine | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<ShieldCover | null>(null);
+  const load = useCallback(() => myInsurance().then(setM).catch(() => setM({ covers: [], wallet_usd: 0, claims_waiting: 0, wallet_ready: true })), []);
+  useEffect(() => {
+    if (!signedIn) return;
+    load();
+    const t = setInterval(load, 15_000);
+    return () => clearInterval(t);
+  }, [signedIn, load]);
+
+  const moveAll = async () => {
+    setBusy(true);
+    try {
+      const r = await moveClaims();
+      pushToast({ tone: "good", title: "Moved to your main wallet", body: `${money(r.moved_usd)} from ${r.claims} claim${r.claims === 1 ? "" : "s"}` });
+      refreshDemo();
+      await load();
+    } catch (e) {
+      pushToast({ tone: "bad", title: "Nothing moved", body: e instanceof Error ? e.message.slice(0, 140) : "Try again" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!signedIn) {
+    return (
+      <div className="rounded-2xl border border-border bg-surface p-5 text-sm text-text-2">
+        <Link href="/login" className="text-text underline-offset-2 hover:underline">
+          Sign in
+        </Link>{" "}
+        to insure demo buys and keep an Insurance wallet
+      </div>
+    );
+  }
+  const covers = m?.covers ?? [];
+  const active = covers.filter((c) => c.status === "active");
+  return (
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+      <div className="flex flex-col justify-between rounded-2xl border border-border bg-surface p-5">
+        <div>
+          <p className="flex items-center gap-2 text-sm text-text">
+            <ShieldCheck size={16} strokeWidth={1.5} className="text-emerald" aria-hidden="true" />
+            Insurance wallet
+          </p>
+          <p className="mt-4 font-mono text-4xl tabular-nums text-text">{m ? money(m.wallet_usd) : "…"}</p>
+          <p className="mt-1 text-xs leading-5 text-text-2">
+            {m?.claims_waiting ? `${m.claims_waiting} paid claim${m.claims_waiting === 1 ? "" : "s"} waiting. Check the proof on each, then move it to your main wallet` : "Paid claims wait here until you move them to your main wallet"}
+          </p>
+        </div>
+        <button
+          type="button"
+          disabled={busy || !m?.claims_waiting}
+          onClick={moveAll}
+          className="mt-5 flex h-10 items-center justify-center gap-2 rounded-lg bg-text text-sm font-medium text-bg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {busy && <Loader2 size={16} strokeWidth={1.5} className="animate-spin" />}
+          Move all to main wallet
+        </button>
+        <p className="mt-2 text-center text-[11px] text-muted">Claims only ever move to your own main wallet</p>
+      </div>
+
+      <div className="rounded-2xl border border-border bg-surface p-5">
+        <div className="flex items-baseline justify-between">
+          <p className="text-sm text-text">Your policies</p>
+          <p className="text-xs text-muted">{active.length ? `${active.length} covering now` : `${covers.length} in total`}</p>
+        </div>
+        {m == null ? (
+          <p className="mt-4 text-xs text-muted">Loading</p>
+        ) : covers.length === 0 ? (
+          <p className="mt-4 text-sm text-text-2">
+            None yet. Open a coin Kixo AI has just read and tick <span className="text-text">Insure this buy</span> under the amount, or turn on Auto-insure
+          </p>
+        ) : (
+          <div className="mt-4 grid max-h-[460px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+            {covers.map((c) => (
+              <Policy key={c.id} c={c} onOpen={() => setOpen(c)} />
+            ))}
+          </div>
+        )}
+      </div>
+      {open && <ClaimSheet cover={open} onClose={() => setOpen(null)} onMoved={() => (load(), refreshDemo())} />}
+    </div>
+  );
+}
+
+/** One policy: the coin, what it covers, a ring for the hour left, and its result. */
+function Policy({ c, onOpen }: { c: ShieldCover; onOpen: () => void }) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    if (c.status !== "active") return;
+    const t = setInterval(() => setNow(Date.now() / 1000), 1000);
+    return () => clearInterval(t);
+  }, [c.status]);
+  const from = tsOf(c.bought_at);
+  const ends = tsOf(c.ends_at);
+  const left = Math.max(0, ends - now);
+  const share = c.status === "active" ? left / Math.max(1, ends - from) : 0;
+  const waiting = c.status === "paid" && c.moved_at === null;
+  const payout = Number(c.cover_usd) * Number(c.payout_rate);
+  const label =
+    c.status === "active"
+      ? `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")} left`
+      : c.status === "paid"
+        ? waiting
+          ? "Paid, in your wallet"
+          : "Paid, moved"
+        : c.status === "expired"
+          ? "Ended, no rug"
+          : "Account reset";
+  return (
+    <button type="button" onClick={onOpen} className="flex items-center gap-3 rounded-xl border border-border bg-bg px-3 py-3 text-left transition-colors hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-emerald">
+      <Ring share={share} status={c.status} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-baseline justify-between gap-2">
+          <span className="truncate text-sm text-text">{c.symbol || `${c.mint.slice(0, 4)}…`}</span>
+          <span className="font-mono text-xs tabular-nums text-text-2">{money(Number(c.cover_usd))}</span>
+        </span>
+        <span className="mt-0.5 flex items-baseline justify-between gap-2 text-[11px]">
+          <span className={c.status === "paid" ? "text-emerald" : c.status === "active" ? "text-text-2" : "text-muted"}>{label}</span>
+          <span className="font-mono tabular-nums text-muted">{c.status === "paid" ? `+${money(Number(c.payout_usd ?? payout))}` : `pays ${money(payout)}`}</span>
+        </span>
+      </span>
+    </button>
+  );
+}
+
+function Ring({ share, status }: { share: number; status: ShieldCover["status"] }) {
+  const R = 15;
+  const C = 2 * Math.PI * R;
+  const live = status === "active" || status === "paid";
+  const col = live ? GREEN : "#5b605c";
+  return (
+    <svg width="38" height="38" viewBox="0 0 38 38" className="shrink-0" aria-hidden="true">
+      <circle cx="19" cy="19" r={R} fill="none" stroke="#ffffff14" strokeWidth="3" />
+      {status === "active" && <circle cx="19" cy="19" r={R} fill="none" stroke={col} strokeWidth="3" strokeLinecap="round" strokeDasharray={`${C * share} ${C}`} transform="rotate(-90 19 19)" />}
+      {status === "paid" && <circle cx="19" cy="19" r={R} fill="none" stroke={col} strokeWidth="3" />}
+      <path d="M19 11.5l5.5 2.2v4.4c0 3.6-2.4 6.3-5.5 7.4-3.1-1.1-5.5-3.8-5.5-7.4v-4.4z" fill="none" stroke={col} strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** One policy's proof: the chart from the buy through the hour, with the buy, the line it
+ *  pays at and the moment it touched it, and the move to the main wallet. */
+function ClaimSheet({ cover, onClose, onMoved }: { cover: ShieldCover; onClose: () => void; onMoved: () => void }) {
+  const [p, setP] = useState<ClaimProof | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [moved, setMoved] = useState(cover.moved_at != null);
+  useEffect(() => {
+    claimProof(cover.id)
+      .then(setP)
+      .catch((e) => setErr(e instanceof Error ? e.message.slice(0, 120) : "Proof not available"));
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [cover.id, onClose]);
+  const c = p?.cover ?? cover;
+  const trigger = Number(c.trigger_x);
+  const fell = c.low_x == null ? null : Math.max(0, 1 - Number(c.low_x));
+  const waiting = c.status === "paid" && !moved;
+  const move = async () => {
+    setBusy(true);
+    try {
+      const r = await moveClaims(c.id);
+      setMoved(true);
+      pushToast({ tone: "good", title: "Moved to your main wallet", body: money(r.moved_usd) });
+      onMoved();
+    } catch (e) {
+      pushToast({ tone: "bad", title: "Not moved", body: e instanceof Error ? e.message.slice(0, 140) : "Try again" });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const verdict =
+    c.status === "paid"
+      ? `Verified: it fell ${pct(fell, 0)} within the hour, past the ${Math.round((1 - trigger) * 100)}% line`
+      : c.status === "active"
+        ? "Covering: pays the moment the price touches the line"
+        : c.status === "expired"
+          ? "The hour ended without a rug. Your coin held"
+          : "The demo account was reset, so this policy ended";
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-6" role="dialog" aria-modal="true" aria-label={`Policy ${c.id}`} onClick={onClose}>
+      <div className="w-full max-w-2xl rounded-t-2xl border border-border bg-surface p-5 sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs text-muted">Policy #{c.id}</p>
+            <p className="mt-0.5 text-lg text-text">
+              <Link href={`/token/${c.mint}`} className="hover:text-emerald">
+                {c.symbol || c.mint.slice(0, 6)}
+              </Link>
+            </p>
+            <p className={`mt-1 text-sm ${c.status === "paid" ? "text-emerald" : "text-text-2"}`}>{verdict}</p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close" className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-text">
+            <X size={18} strokeWidth={1.5} />
+          </button>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-border bg-bg p-3">
+          {err ? <p className="py-10 text-center text-xs text-muted">{err}</p> : !p ? <p className="py-10 text-center text-xs text-muted">Loading the chart</p> : <ProofChart p={p} trigger={trigger} />}
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-xs sm:grid-cols-3">
+          <Fact k="Bought (UTC)" v={utc(tsOf(c.bought_at))} />
+          <Fact k="Covered" v={money(Number(c.cover_usd))} />
+          <Fact k="Premium" v={money(Number(c.premium_usd))} />
+          <Fact k="Kixo AI crash chance" v={pct(Number(c.chance), 1)} />
+          <Fact k="Lowest in the hour" v={fell == null ? "–" : `−${pct(fell, 0)}`} tone={fell != null && fell >= 1 - trigger ? "text-negative" : undefined} />
+          <Fact k={c.status === "paid" ? "Paid" : "Pays"} v={money(Number(c.payout_usd ?? Number(c.cover_usd) * Number(c.payout_rate)))} tone={c.status === "paid" ? "text-emerald" : undefined} />
+        </dl>
+
+        {c.status === "paid" && (
+          <button
+            type="button"
+            disabled={!waiting || busy}
+            onClick={move}
+            className="mt-5 flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-text text-sm font-medium text-bg transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {busy && <Loader2 size={16} strokeWidth={1.5} className="animate-spin" />}
+            {waiting ? `Move ${money(Number(c.payout_usd))} to main wallet` : "Moved to your main wallet"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Fact({ k, v, tone }: { k: string; v: string; tone?: string }) {
+  return (
+    <div>
+      <dt className="text-muted">{k}</dt>
+      <dd className={`mt-0.5 font-mono tabular-nums ${tone ?? "text-text"}`}>{v}</dd>
+    </div>
+  );
+}
+
+/** The policy's hour as candles, priced against the buy (1 = the buy's price). */
+function ProofChart({ p, trigger }: { p: ClaimProof; trigger: number }) {
+  const rows = p.chart;
+  if (!p.chart_kept || rows.length < 2) return <p className="py-10 text-center text-xs text-muted">The chart of this coin is no longer kept; the recorded lowest price stands below</p>;
+  const W = 640;
+  const H = 220;
+  const pad = { l: 8, r: 70, t: 12, b: 22 };
+  const t0 = Math.min(rows[0][0], p.from);
+  const t1 = Math.max(rows[rows.length - 1][0], p.from + 60);
+  const hi = Math.max(1.1, ...rows.map((r) => r[2]));
+  const lo = Math.max(0.0001, Math.min(trigger * 0.8, ...rows.map((r) => r[3])));
+  // Log scale: a fall to 30% and a rise to 3x read the same distance.
+  const y = (v: number) => pad.t + ((Math.log(hi) - Math.log(Math.max(v, lo))) / (Math.log(hi) - Math.log(lo))) * (H - pad.t - pad.b);
+  const x = (t: number) => pad.l + ((t - t0) / Math.max(1, t1 - t0)) * (W - pad.l - pad.r);
+  const cw = Math.max(1.5, Math.min(8, ((W - pad.l - pad.r) / rows.length) * 0.6));
+  const hit = p.cover.low_at ?? rows.find((r) => r[3] <= trigger)?.[0] ?? null;
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="The coin's price through the policy's hour">
+      <line x1={pad.l} x2={W - pad.r} y1={y(1)} y2={y(1)} stroke="#ffffff40" strokeDasharray="4 4" />
+      <text x={W - pad.r + 6} y={y(1) + 4} fill="#a3a8a4" fontSize="11">
+        Your buy
+      </text>
+      <line x1={pad.l} x2={W - pad.r} y1={y(trigger)} y2={y(trigger)} stroke={RED} strokeOpacity="0.7" strokeDasharray="4 4" />
+      <text x={W - pad.r + 6} y={y(trigger) + 4} fill={RED} fontSize="11">
+        Pays here
+      </text>
+      <line x1={x(p.from)} x2={x(p.from)} y1={pad.t} y2={H - pad.b} stroke="#ffffff20" />
+      {rows.map(([t, o, h, l, c]) => {
+        const col = c >= o ? GREEN : RED;
+        return (
+          <g key={t}>
+            <line x1={x(t)} x2={x(t)} y1={y(h)} y2={y(l)} stroke={col} strokeWidth="1" />
+            <rect x={x(t) - cw / 2} y={Math.min(y(o), y(c))} width={cw} height={Math.max(1, Math.abs(y(o) - y(c)))} fill={col} />
+          </g>
+        );
+      })}
+      {hit != null && (
+        <g>
+          <circle cx={x(hit)} cy={y(trigger)} r="5" fill="none" stroke={RED} strokeWidth="2" />
+          <text x={Math.min(x(hit) + 8, W - pad.r - 80)} y={y(trigger) - 8} fill={RED} fontSize="11">
+            Paid {utc(hit)} UTC
+          </text>
+        </g>
+      )}
+      <text x={x(p.from)} y={H - 6} fill="#7b807c" fontSize="11" textAnchor="middle">
+        {utc(p.from)}
+      </text>
+      <text x={W - pad.r} y={H - 6} fill="#7b807c" fontSize="11" textAnchor="end">
+        {utc(Math.min(p.ends, t1))}
+      </text>
+    </svg>
+  );
+}
+
+function Steps({ payout, fall }: { payout: number; fall: number }) {
+  const steps = [
+    { n: "1", t: "Buy a coin Kixo AI just read", b: "Every new coin gets its read at two minutes. For the next three minutes, a calm coin can be insured" },
+    { n: "2", t: "Tick Insure this buy", b: "The premium follows the AI's crash chance, usually cents on $50. Auto-insure does it on every buy, the Instant tab included" },
+    { n: "3", t: "If it rugs, you are paid at once", b: `A fall of ${fall}% within the hour puts ${payout}% of your buy in your Insurance wallet. Check the proof, then move it to your main wallet` },
+  ];
+  return (
+    <div>
+      <h2 className="text-sm text-text">How it works</h2>
+      <ol className="mt-3 grid gap-3 md:grid-cols-3">
+        {steps.map((s) => (
+          <li key={s.n} className="rounded-xl border border-border px-4 py-4">
+            <span className="font-mono text-xs text-emerald">{s.n}</span>
+            <p className="mt-2 text-sm text-text">{s.t}</p>
+            <p className="mt-1 text-xs leading-5 text-text-2">{s.b}</p>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
@@ -133,7 +478,7 @@ function Refused({ s }: { s: ShieldStats }) {
   return (
     <section>
       <h2 className="text-sm text-text">Refused, then crashed</h2>
-      <p className="mt-0.5 text-xs text-muted">Coins Shield would not cover because Kixo AI expected them to crash, and how far they fell within the hour</p>
+      <p className="mt-0.5 text-xs text-muted">Coins Kixo AI would not insure, and how far they fell within the hour</p>
       <table className="mt-3 w-full text-xs tabular-nums">
         <thead>
           <tr className="border-b border-border text-left text-muted">
@@ -151,7 +496,7 @@ function Refused({ s }: { s: ShieldStats }) {
                   {c.symbol || `${c.mint.slice(0, 4)}…`}
                 </Link>
               </td>
-              <td className="py-2 text-right font-mono text-text-2">{time(c.at)}</td>
+              <td className="py-2 text-right font-mono text-text-2">{utc(c.at)}</td>
               <td className="py-2 text-right font-mono text-text-2">{pct(c.chance, 0)}</td>
               <td className="py-2 text-right font-mono text-negative">−{pct(1 - c.low_x, 0)}</td>
             </tr>
@@ -162,95 +507,34 @@ function Refused({ s }: { s: ShieldStats }) {
   );
 }
 
-function Pool({ p }: { p: NonNullable<ShieldStats["pool"]> }) {
+/** The demo pool and the test before launch. */
+function Proof({ s }: { s: ShieldStats | null }) {
+  const pool = s?.pool;
   return (
-    <section className="rounded-2xl border border-border bg-surface p-4">
-      <p className="text-sm text-text">Demo pool</p>
-      <p className="mt-0.5 text-xs text-muted">Every cover traders bought on their demo accounts</p>
-      <dl className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Stat k="Covers" v={p.covers.toLocaleString()} sub={`${p.active} running now`} />
-        <Stat k="Paid out" v={p.paid.toLocaleString()} sub="covers" />
-        <Stat k="Premiums" v={money(p.premiums_usd)} />
-        <Stat k="Payouts" v={money(p.payouts_usd)} />
-      </dl>
-    </section>
-  );
-}
-
-function Stat({ k, v, sub }: { k: string; v: string; sub?: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-bg px-3 py-2.5">
-      <dt className="text-xs text-muted">{k}</dt>
-      <dd className="mt-0.5 font-mono text-base tabular-nums text-text">{v}</dd>
-      {sub && <dd className="text-[11px] text-muted">{sub}</dd>}
+    <div className="grid gap-6 border-t border-border pt-6 md:grid-cols-2">
+      <div>
+        <h2 className="text-sm text-text">Tested before launch</h2>
+        <p className="mt-2 text-xs leading-5 text-text-2">
+          On 458,539 past coins, each priced by a model that had never seen it: insurance was offered on 80% of coins at 1.05% on average, paid out on 0.57% of policies, and claims came to 38% of premiums. It paid for itself in every period of the test, including a week when crashes jumped eightfold, because the price follows the last 24 hours of real crashes and pauses when the AI is off
+        </p>
+      </div>
+      {pool && (
+        <dl className="grid grid-cols-2 gap-3 self-start">
+          <Stat k="Policies on demo" v={pool.covers.toLocaleString()} />
+          <Stat k="Covering now" v={pool.active.toLocaleString()} />
+          <Stat k="Premiums" v={money(pool.premiums_usd)} />
+          <Stat k="Paid out" v={money(pool.payouts_usd)} />
+        </dl>
+      )}
     </div>
   );
 }
 
-const STATUS: Record<ShieldCover["status"], { label: string; tone: string }> = {
-  active: { label: "Covering", tone: "text-emerald" },
-  paid: { label: "Paid", tone: "text-emerald" },
-  expired: { label: "Ended, no rug", tone: "text-text-2" },
-  void: { label: "Account reset", tone: "text-muted" },
-};
-
-function Mine() {
-  const auth = useAccount();
-  const [rows, setRows] = useState<ShieldCover[] | null>(null);
-  const signedIn = auth.status === "signed-in";
-  useEffect(() => {
-    if (!signedIn) return;
-    let alive = true;
-    const load = () => myCovers().then((v) => alive && setRows(v)).catch(() => alive && setRows([]));
-    load();
-    const t = setInterval(load, 20_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, [signedIn]);
-  if (!signedIn) return null;
+function Stat({ k, v }: { k: string; v: string }) {
   return (
-    <section>
-      <h2 className="text-sm text-text">Your covers</h2>
-      {rows == null ? (
-        <p className="mt-2 text-xs text-muted">Loading</p>
-      ) : rows.length === 0 ? (
-        <p className="mt-2 text-xs text-text-2">None yet. On a coin Kixo AI has just read, tick Kixo Shield under the buy amount</p>
-      ) : (
-        <table className="mt-3 w-full text-xs tabular-nums">
-          <thead>
-            <tr className="border-b border-border text-left text-muted">
-              <th className="py-2 font-normal">Coin</th>
-              <th className="py-2 text-right font-normal">Covered</th>
-              <th className="py-2 text-right font-normal">Premium</th>
-              <th className="py-2 text-right font-normal">Lowest</th>
-              <th className="py-2 text-right font-normal">Result</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((c) => {
-              const st = STATUS[c.status];
-              return (
-                <tr key={c.id} className="border-b border-border/60">
-                  <td className="py-2">
-                    <Link href={`/token/${c.mint}`} className="text-text hover:text-emerald">
-                      {c.symbol || `${c.mint.slice(0, 4)}…`}
-                    </Link>
-                  </td>
-                  <td className="py-2 text-right font-mono text-text-2">{money(Number(c.cover_usd))}</td>
-                  <td className="py-2 text-right font-mono text-text-2">{money(Number(c.premium_usd))}</td>
-                  <td className="py-2 text-right font-mono text-text-2">{c.low_x == null ? "–" : Number(c.low_x) >= 1 ? "0%" : `−${pct(1 - Number(c.low_x), 0)}`}</td>
-                  <td className={`py-2 text-right ${st.tone}`}>
-                    {st.label}
-                    {c.status === "paid" && c.payout_usd != null && <span className="font-mono"> {money(Number(c.payout_usd))}</span>}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
-    </section>
+    <div className="rounded-xl border border-border px-3 py-2.5">
+      <dt className="text-xs text-muted">{k}</dt>
+      <dd className="mt-0.5 font-mono text-base tabular-nums text-text">{v}</dd>
+    </div>
   );
 }

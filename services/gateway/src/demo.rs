@@ -406,6 +406,10 @@ pub struct OrderIn {
     /// Buy only: add Kixo Shield, the rug cover (shield.rs), paid from the balance.
     #[serde(default)]
     shield: bool,
+    /// Buy only: insure it when Kixo AI offers insurance, and buy anyway when not (the
+    /// user's Auto-insure setting).
+    #[serde(default)]
+    shield_auto: bool,
 }
 
 /// The preset's priority fee plus tip in SOL, inside the limits real trades have.
@@ -486,11 +490,18 @@ pub async fn order(State(c): State<DemoCtx>, headers: HeaderMap, Json(o): Json<O
         return Ok(Json(json!({ "fill": fill, "symbol": q.symbol })));
     }
     // Shield's premium comes from the balance too: the buy and the premium must both fit.
-    let shield_offer = if o.shield && fill.side == "buy" { Some(crate::shield::offer(&o.mint).map_err(|m| (StatusCode::BAD_REQUEST, format!("Shield: {m}. Nothing was traded")))?) } else { None };
+    let shield_offer = if o.shield && fill.side == "buy" {
+        Some(crate::shield::offer(&o.mint).map_err(|m| (StatusCode::BAD_REQUEST, format!("Insurance: {m}. Nothing was traded")))?)
+    } else if o.shield_auto && fill.side == "buy" {
+        crate::shield::offer(&o.mint).ok()
+    } else {
+        None
+    };
+    let auto_refused = if o.shield_auto && !o.shield && fill.side == "buy" && shield_offer.is_none() { crate::shield::offer(&o.mint).err() } else { None };
     if let Some(sh) = &shield_offer {
         let premium = fill.usd.min(1_000.0) * sh.premium;
         if fill.usd + premium > cash + 1e-9 {
-            return Err((StatusCode::BAD_REQUEST, format!("not enough demo balance for the buy and Shield (${:.2} needed)", fill.usd + premium)));
+            return Err((StatusCode::BAD_REQUEST, format!("not enough demo balance for the buy and insurance (${:.2} needed)", fill.usd + premium)));
         }
     }
     check_slippage(&fill, o.expect, o.slippage_bps).map_err(|m| (StatusCode::CONFLICT, m))?;
@@ -509,7 +520,11 @@ pub async fn order(State(c): State<DemoCtx>, headers: HeaderMap, Json(o): Json<O
     if fill.side == "buy" {
         crate::rug_exit::note_buy(&u.id, &o.mint);
     }
-    let shield = if shield_offer.is_some() { Some(crate::shield::attach(&c, &u.id, &o.mint, &q.symbol, fill.usd, fill.market_usd).await) } else { None };
+    let shield = if shield_offer.is_some() {
+        Some(crate::shield::attach(&c, &u.id, &o.mint, &q.symbol, fill.usd, fill.market_usd).await)
+    } else {
+        auto_refused.map(|why| json!({ "ok": false, "auto": true, "error": why }))
+    };
     if fill.side == "sell" && o.fraction.unwrap_or(0.0) >= 0.999 {
         // Closing the position cancels its sell orders; the answer does not wait for it.
         let (c2, uid, mint) = (c.clone(), u.id.clone(), o.mint.clone());

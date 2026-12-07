@@ -83,7 +83,7 @@ if (refused.length) {
   const before = json((await A("/demo/account"))[1])?.cash_usd;
   const [s3, b3] = await A("/demo/order", "POST", { mint: refused[0].c.mint, side: "buy", usd: 20, shield: true });
   const after = json((await A("/demo/account"))[1])?.cash_usd;
-  check("a buy with Shield on a refused coin is refused whole", s3 === 400 && /Shield: .*Nothing was traded/.test(b3) && Math.abs(before - after) < 0.001, b3.slice(0, 160));
+  check("a buy with Shield on a refused coin is refused whole", s3 === 400 && /Insurance: .*Nothing was traded/.test(b3) && Math.abs(before - after) < 0.001, b3.slice(0, 160));
 } else skip("refused coin buy", "no coin refused right now");
 const mine = json((await A("/shield/mine"))[1]);
 check("/shield/mine lists every cover, active", (mine?.covers ?? []).filter((x) => x.status === "active").length === covered.length, JSON.stringify(mine).slice(0, 160));
@@ -118,7 +118,7 @@ try {
     // No welcome or trade-page tour over the pictures.
     await ctx.addInitScript(() => { try { localStorage.setItem("kixo.tour.v1", "1"); localStorage.setItem("kixo.tour.trade.v1", "1"); } catch {} });
     const p = await ctx.newPage();
-    await p.goto(`${WEB}/shield`, { waitUntil: "load", timeout: 60000 });
+    await p.goto(`${WEB}/insurance`, { waitUntil: "load", timeout: 60000 });
     await p.getByText("Not now", { exact: true }).click({ timeout: 3000 }).catch(() => {});
     await p.getByText("Live record", { exact: false }).first().waitFor({ timeout: 30000 }).catch(() => {});
     await p.waitForTimeout(2500);
@@ -137,16 +137,16 @@ try {
         await p.waitForTimeout(4000);
         await clean(p);
         await p.locator("label", { hasText: "Amount" }).locator("input").first().fill("50", { timeout: 15000 }).catch(() => {});
-        const opt = p.getByText("Kixo Shield", { exact: true }).first();
+        const opt = p.locator("label").filter({ hasText: "back if it falls" }).first();
         await opt.waitFor({ timeout: 20000 }).catch(() => {});
         await opt.click().catch(() => {});
         await p.waitForTimeout(1200);
-        const panel = p.locator("section").filter({ hasText: "Kixo Shield" }).first();
+        const panel = p.locator("section").filter({ hasText: "back if it falls" }).first();
         await shot(p, "buy-with-shield");
         await panel.screenshot({ path: path.join(SHOTS, "buy-with-shield-panel.png") }).catch(() => {});
         // Buy it, to catch the toast.
         await p.getByRole("button", { name: /^Buy / }).first().click().catch(() => {});
-        await p.getByText("Kixo Shield on", { exact: false }).first().waitFor({ timeout: 15000 }).catch(() => {});
+        await p.getByText("Insured by Kixo", { exact: false }).first().waitFor({ timeout: 15000 }).catch(() => {});
         await p.waitForTimeout(800);
         await shot(p, "buy-with-shield-toast");
       } else skip("buy screenshot", "no coin offered right now");
@@ -155,12 +155,12 @@ try {
         await p.waitForTimeout(4000);
         await clean(p);
         await p.locator("label", { hasText: "Amount" }).locator("input").first().fill("50", { timeout: 15000 }).catch(() => {});
-        await p.getByText("No Kixo Shield on this coin", { exact: false }).first().waitFor({ timeout: 20000 }).catch(() => {});
+        await p.getByText("No insurance on this coin", { exact: false }).first().waitFor({ timeout: 20000 }).catch(() => {});
         await p.waitForTimeout(800);
         await shot(p, "refused-coin");
-        await p.locator("section").filter({ hasText: "No Kixo Shield" }).first().screenshot({ path: path.join(SHOTS, "refused-coin-panel.png") }).catch(() => {});
+        await p.locator("section").filter({ hasText: "No insurance on" }).first().screenshot({ path: path.join(SHOTS, "refused-coin-panel.png") }).catch(() => {});
       }
-      await p.goto(`${WEB}/shield`, { waitUntil: "load", timeout: 60000 });
+      await p.goto(`${WEB}/insurance`, { waitUntil: "load", timeout: 60000 });
       await p.getByText("Your covers").first().waitFor({ timeout: 20000 }).catch(() => {});
       await p.waitForTimeout(2500);
       await shot(p, "shield-page-with-covers", { fullPage: true });

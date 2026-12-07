@@ -11,12 +11,15 @@ import { updateSettings, useSettings } from "@/lib/settings";
 import { pushToast } from "@/lib/toast";
 import { useDemo } from "@/lib/demo";
 import { useRadarFeed } from "@/components/radar/use-radar-feed";
+import { useFeatures } from "@/lib/features";
+import { AutoInsure } from "./auto-insure";
 
 export function InstantTrade({ mint, symbol }: { mint: string; symbol: string }) {
   const { venue, why } = useVenue();
   const { settings } = useSettings();
   const { solUsd } = useRadarFeed();
   const { mode, account } = useDemo();
+  const features = useFeatures();
   const demo = venue !== "real";
   const buys = demo ? settings.demo.buy_presets_usd : settings.trading.buy_presets;
   const sells = settings.trading.sell_presets;
@@ -73,6 +76,8 @@ export function InstantTrade({ mint, symbol }: { mint: string; symbol: string })
           </button>
         )}
       </div>
+
+      {demo && features.shield && <AutoInsure />}
 
       <p className="mt-2.5 text-[11px] text-muted">Buy {demo ? "(USD)" : "(SOL)"}</p>
       <div className="mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">

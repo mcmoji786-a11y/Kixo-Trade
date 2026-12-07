@@ -131,7 +131,7 @@ pub fn priced(raw: &Value) -> Option<Value> {
     let adjusted = (chance * adjust).min(1.0);
     let paused = adjust >= d.pause;
     let why = if paused {
-        Some("Shield is paused: coins are crashing more than Kixo AI expected")
+        Some("Insurance is paused: coins are crashing more than Kixo AI expected")
     } else if adjusted > d.cap {
         Some("Kixo AI: too likely to crash")
     } else {
@@ -158,23 +158,23 @@ pub struct Offer {
 
 pub fn offer(mint: &str) -> Result<Offer, String> {
     if !on() {
-        return Err("Shield is off".into());
+        return Err("Insurance is off".into());
     }
     if !READY.load(std::sync::atomic::Ordering::Relaxed) {
-        return Err("Shield is being set up".into());
+        return Err("Insurance is being set up".into());
     }
-    let r = crate::ai_risk::score_of(mint).ok_or("Shield needs Kixo AI's 2-minute read, and this coin has none")?;
-    let q = r.shield.clone().ok_or("no Shield price for this coin yet")?;
-    let d = Design::of(&q).ok_or("no Shield price for this coin yet")?;
+    let r = crate::ai_risk::score_of(mint).ok_or("Insurance needs Kixo AI's 2-minute read, and this coin has none")?;
+    let q = r.shield.clone().ok_or("no insurance price for this coin yet")?;
+    let d = Design::of(&q).ok_or("no insurance price for this coin yet")?;
     if now() - r.at > OFFER_SECS {
-        return Err(format!("Shield is sold in the first {} minutes after Kixo AI's 2-minute read", OFFER_SECS / 60));
+        return Err(format!("Insurance is sold in the first {} minutes after Kixo AI's 2-minute read", OFFER_SECS / 60));
     }
     if q["ok"].as_bool() != Some(true) {
-        return Err(q["why"].as_str().unwrap_or("no Shield for this coin").to_string());
+        return Err(q["why"].as_str().unwrap_or("no insurance for this coin").to_string());
     }
     // A pause that began after the read stops new covers too.
     if adjust_now(&d).0 >= d.pause {
-        return Err("Shield is paused: coins are crashing more than Kixo AI expected".into());
+        return Err("Insurance is paused: coins are crashing more than Kixo AI expected".into());
     }
     if let Some((x, ..)) = crate::ai_risk::moves(mint) {
         if x > 0.0 && !(MOVED_MIN..=MOVED_MAX).contains(&x) {
@@ -216,7 +216,7 @@ pub async fn attach(c: &DemoCtx, user: &str, mint: &str, symbol: &str, spent_usd
     };
     let cover = spent_usd.clamp(0.0, MAX_COVER_USD);
     if cover < MIN_COVER_USD || market_usd <= 0.0 {
-        return json!({ "ok": false, "error": "the buy is too small for Shield" });
+        return json!({ "ok": false, "error": "the buy is too small for insurance" });
     }
     // Room left on this coin.
     let active = c
@@ -225,7 +225,7 @@ pub async fn attach(c: &DemoCtx, user: &str, mint: &str, symbol: &str, spent_usd
         .await
         .map(|v| v.as_array().map_or(0.0, |a| a.iter().map(|r| num(&r["cover_usd"])).sum::<f64>()));
     match active {
-        Ok(sum) if sum + cover > MAX_COIN_COVER_USD => return json!({ "ok": false, "error": "Shield is full on this coin" }),
+        Ok(sum) if sum + cover > MAX_COIN_COVER_USD => return json!({ "ok": false, "error": "Insurance is full on this coin" }),
         Err(e) => return json!({ "ok": false, "error": e.1 }),
         _ => {}
     }
@@ -292,11 +292,22 @@ fn parse_ts(s: &str) -> Option<i64> {
 
 /// The lowest price since `from` as a multiple of the price at `from`, from the coin's own
 /// chart (live book, else the saved chart). None when there is no chart since then.
-fn low_since(app: &crate::AppState, mint: &str, from: i64) -> Option<f64> {
-    let candles = app.books.lock().expect("books lock").candles(mint).or_else(|| crate::candle_store::get(mint))?;
+fn low_since(app: &crate::AppState, mint: &str, from: i64, trigger: f64) -> Option<(f64, Option<i64>)> {
+    let candles = chart(app, mint)?;
     let start = candles.iter().take_while(|c| c.t <= from).last().map(|c| c.c)?;
-    let low = candles.iter().filter(|c| c.t >= from).map(|c| c.l).fold(f64::INFINITY, f64::min);
-    (start > 0.0 && low.is_finite()).then(|| low / start)
+    if start <= 0.0 {
+        return None;
+    }
+    let after = candles.iter().filter(|c| c.t >= from);
+    let low = after.clone().map(|c| c.l).fold(f64::INFINITY, f64::min);
+    // The moment the cover paid: the first candle that touched the trigger.
+    let hit_at = after.clone().find(|c| c.l / start <= trigger).map(|c| c.t);
+    low.is_finite().then(|| (low / start, hit_at))
+}
+
+/// The coin's chart: the live book, else the saved one.
+fn chart(app: &crate::AppState, mint: &str) -> Option<Vec<crate::book::Candle>> {
+    app.books.lock().expect("books lock").candles(mint).or_else(|| crate::candle_store::get(mint))
 }
 
 /// Settles covers: paid the moment the price reaches the trigger, expired after the hour.
@@ -321,13 +332,19 @@ pub fn spawn(c: DemoCtx) {
                 let (Some(id), Some(mint)) = (r["id"].as_i64(), r["mint"].as_str()) else { continue };
                 let (Some(from), Some(ends)) = (r["bought_at"].as_str().and_then(parse_ts), r["ends_at"].as_str().and_then(parse_ts)) else { continue };
                 let trigger = num(&r["trigger_x"]);
-                let low = low_since(&c.app, mint, from);
-                let hit = low.is_some_and(|l| l <= trigger);
+                let low = low_since(&c.app, mint, from, trigger);
+                let hit = low.is_some_and(|(l, _)| l <= trigger);
                 if !hit && t < ends {
                     continue;
                 }
-                let body = json!({ "p_id": id, "p_paid": hit, "p_low_x": low.map(|l| (l * 1e4).round() / 1e4) });
-                match c.acct.rest(reqwest::Method::POST, "rpc/demo_shield_settle", Some(body)).await {
+                let low_x = low.map(|(l, _)| (l * 1e4).round() / 1e4);
+                let body = json!({ "p_id": id, "p_paid": hit, "p_low_x": low_x, "p_low_at": low.and_then(|(_, at)| at) });
+                // Before migration 0030 the function takes three arguments.
+                let res = match c.acct.rest(reqwest::Method::POST, "rpc/demo_shield_settle", Some(body)).await {
+                    Err(e) if e.1.starts_with("not set up") => c.acct.rest(reqwest::Method::POST, "rpc/demo_shield_settle", Some(json!({ "p_id": id, "p_paid": hit, "p_low_x": low_x }))).await,
+                    r => r,
+                };
+                match res {
                     Ok(v) if hit => tracing::info!(id, mint, payout = %v["payout_usd"], "shield paid"),
                     Ok(_) => {}
                     Err(e) => tracing::warn!(id, err = %e.1, "shield settle failed"),
@@ -340,15 +357,83 @@ pub fn spawn(c: DemoCtx) {
 /// `GET /shield/mine`: the user's covers, newest first.
 pub async fn mine(State(c): State<DemoCtx>, headers: HeaderMap) -> Result<Json<Value>, (StatusCode, String)> {
     let u = c.acct.user(&headers).await?;
-    let v = c
-        .acct
-        .rest(
-            reqwest::Method::GET,
-            &format!("demo_shields?user_id=eq.{}&select=id,mint,symbol,cover_usd,premium_usd,payout_rate,trigger_x,chance,bought_at,ends_at,status,low_x,payout_usd&order=bought_at.desc&limit=50", u.id),
-            None,
-        )
-        .await?;
-    Ok(Json(json!({ "covers": v })))
+    const COLS: &str = "id,mint,symbol,cover_usd,premium_usd,payout_rate,trigger_x,entry_price_usd,chance,bought_at,ends_at,status,low_x,payout_usd,round";
+    let v = match c.acct.rest(reqwest::Method::GET, &format!("demo_shields?user_id=eq.{}&select={COLS},low_at,moved_at&order=bought_at.desc&limit=100", u.id), None).await {
+        Ok(v) => v,
+        Err(_) => c.acct.rest(reqwest::Method::GET, &format!("demo_shields?user_id=eq.{}&select={COLS}&order=bought_at.desc&limit=100", u.id), None).await?,
+    };
+    // The Insurance wallet: paid claims not moved to the main balance yet (this round).
+    let round = c.acct.rest(reqwest::Method::GET, &format!("demo_accounts?user_id=eq.{}&select=resets", u.id), None).await.ok().and_then(|a| a[0]["resets"].as_i64());
+    let waiting: Vec<&Value> = v
+        .as_array()
+        .map(|a| a.iter().filter(|r| r["status"] == "paid" && r.get("moved_at").is_some_and(|m| m.is_null()) && r["round"].as_i64() == round).collect())
+        .unwrap_or_default();
+    let wallet = waiting.iter().map(|r| num(&r["payout_usd"])).sum::<f64>();
+    Ok(Json(json!({ "covers": v, "wallet_usd": (wallet * 100.0).round() / 100.0, "claims_waiting": waiting.len(), "wallet_ready": v.as_array().and_then(|a| a.first()).is_none_or(|r| r.get("moved_at").is_some()) })))
+}
+
+#[derive(Deserialize)]
+pub struct MoveIn {
+    /// One claim, or every waiting claim when absent.
+    id: Option<i64>,
+}
+
+/// `POST /shield/move`: paid claims from the Insurance wallet to the user's own main balance.
+pub async fn move_claims(State(c): State<DemoCtx>, headers: HeaderMap, Json(m): Json<MoveIn>) -> Result<Json<Value>, (StatusCode, String)> {
+    let u = c.acct.user(&headers).await?;
+    let ids: Vec<i64> = match m.id {
+        Some(id) => vec![id],
+        None => c
+            .acct
+            .rest(reqwest::Method::GET, &format!("demo_shields?user_id=eq.{}&status=eq.paid&moved_at=is.null&select=id", u.id), None)
+            .await?
+            .as_array()
+            .map(|a| a.iter().filter_map(|r| r["id"].as_i64()).collect())
+            .unwrap_or_default(),
+    };
+    let (mut moved, mut cash, mut n) = (0.0, None, 0);
+    for id in ids {
+        match c.acct.rest(reqwest::Method::POST, "rpc/demo_shield_move", Some(json!({ "p_user": u.id, "p_id": id }))).await {
+            Ok(v) => {
+                moved += num(&v["moved_usd"]);
+                cash = v["cash_usd"].as_f64().or(cash);
+                n += 1;
+            }
+            Err(e) if e.1.starts_with("not set up") => return Err(e),
+            Err(_) => {}
+        }
+    }
+    if n == 0 {
+        return Err((StatusCode::BAD_REQUEST, "nothing to move: no paid claim is waiting".into()));
+    }
+    Ok(Json(json!({ "moved_usd": (moved * 100.0).round() / 100.0, "claims": n, "cash_usd": cash })))
+}
+
+/// `GET /shield/claim/{id}`: the proof of one cover: its terms, the chart from just before
+/// the buy to the end of the hour (or now), and where it touched the trigger.
+pub async fn claim(State(c): State<DemoCtx>, headers: HeaderMap, axum::extract::Path(id): axum::extract::Path<i64>) -> Result<Json<Value>, (StatusCode, String)> {
+    let u = c.acct.user(&headers).await?;
+    let v = c.acct.rest(reqwest::Method::GET, &format!("demo_shields?id=eq.{id}&user_id=eq.{}&select=*", u.id), None).await?;
+    let row = v.as_array().and_then(|a| a.first()).cloned().ok_or((StatusCode::NOT_FOUND, "no such cover".into()))?;
+    let mint = row["mint"].as_str().unwrap_or("").to_string();
+    let from = row["bought_at"].as_str().and_then(parse_ts).unwrap_or(0);
+    let ends = row["ends_at"].as_str().and_then(parse_ts).unwrap_or(from + COVER_SECS);
+    let until = ends.min(now());
+    // The chart in market cap (SOL) candles, read relative to the price at the buy.
+    let (candles, start) = match chart(&c.app, &mint) {
+        Some(cs) => {
+            let start = cs.iter().take_while(|k| k.t <= from).last().map(|k| k.c);
+            let pts: Vec<Value> = cs
+                .iter()
+                .filter(|k| k.t >= from - 120 && k.t <= until + 60)
+                .filter_map(|k| start.filter(|s| *s > 0.0).map(|s| json!([k.t, (k.o / s * 1e4).round() / 1e4, (k.h / s * 1e4).round() / 1e4, (k.l / s * 1e4).round() / 1e4, (k.c / s * 1e4).round() / 1e4])))
+                .collect();
+            (pts, start)
+        }
+        None => (Vec::new(), None),
+    };
+    let ai = crate::ai_risk::score_of(&mint).map(|r| json!({ "dump": r.dump, "at": r.at }));
+    Ok(Json(json!({ "cover": row, "chart": candles, "chart_kept": start.is_some(), "from": from, "ends": ends, "ai": ai })))
 }
 
 /// `GET /shield/stats`: Shield's live record and the demo pool (cached for a minute).
@@ -372,7 +457,7 @@ pub async fn stats(State(c): State<DemoCtx>) -> Json<Value> {
             offered.1 += u32::from(crashed);
             offered.2 += num(&q["premium"]);
             offered.3 += if crashed { num(&q["payout"]) } else { 0.0 };
-        } else if q["why"].as_str().is_some_and(|w| w.starts_with("Shield is paused")) {
+        } else if q["why"].as_str().is_some_and(|w| w.starts_with("Insurance is paused")) {
             paused.0 += 1;
             paused.1 += u32::from(crashed);
         } else {
@@ -383,6 +468,15 @@ pub async fn stats(State(c): State<DemoCtx>) -> Json<Value> {
             }
         }
     }
+    // A sample of recent coins for the page's picture: each a dot, insured or refused, and
+    // how far it fell (newest first, at most 240).
+    let dots: Vec<Value> = rows
+        .iter()
+        .rev()
+        .filter(|(q, ..)| !q["why"].as_str().is_some_and(|w| w.starts_with("Insurance is paused")))
+        .take(240)
+        .map(|(q, low_x, ..)| json!([u8::from(q["ok"].as_bool() == Some(true)), (low_x.min(1.0) * 100.0).round() / 100.0]))
+        .collect();
     recent_refused.sort_by_key(|v| std::cmp::Reverse(v["at"].as_i64().unwrap_or(0)));
     recent_refused.truncate(12);
     let rate = |n: u32, of: u32| if of > 0 { json!(f64::from(n) / f64::from(of)) } else { Value::Null };
@@ -431,6 +525,7 @@ pub async fn stats(State(c): State<DemoCtx>) -> Json<Value> {
             "paused": { "coins": paused.0, "crashed": rate(paused.1, paused.0) },
         },
         "refused_crashed": recent_refused,
+        "dots": dots,
         "pool": pool,
     });
     *CACHE.lock().expect("shield stats lock") = Some((Instant::now(), v.clone()));

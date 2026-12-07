@@ -6,6 +6,7 @@ import { accessToken, currentUserId, useAccount } from "./account";
 import { useFeatures } from "./features";
 import { pushToast } from "./toast";
 import type { DemoRule } from "./growth";
+import { getSettings } from "./settings";
 
 /* Demo or real. In demo the whole app (trade panel, portfolio, P&L, sniper) runs on a
    virtual $10,000 account that the gateway fills at live market prices. In real it shows
@@ -219,8 +220,10 @@ export type OrderInput = {
   /** Slippage, checked against `expect`: the previewed tokens (buy) or USD (sell). */
   slippage_bps?: number;
   expect?: number;
-  /** Buy only: add Kixo Shield (lib/shield.ts), its premium paid from the balance. */
+  /** Buy only: add Kixo Insurance (lib/shield.ts), its premium paid from the balance. */
   shield?: boolean;
+  /** Buy only: insure when Kixo AI offers it, buy anyway when not (Auto-insure). */
+  shield_auto?: boolean;
 };
 
 /** Order fields for a fee preset, as a real trade would pay them. */
@@ -236,9 +239,22 @@ export const previewOrder = (o: OrderInput) => call<{ fill: DemoFill; symbol: st
 
 /** Places a demo order at the live market (filled about a second later, like a real one). */
 export async function placeOrder(o: OrderInput) {
+  // Auto-insure (Settings, Safety, or the Instant tab): every buy asks for insurance.
+  if (o.side === "buy" && o.shield === undefined && getSettings().safety.auto_insure) o = { ...o, shield_auto: true };
   const res = await call<{ fill: DemoFill; symbol: string; cash_usd: number; realized_usd: number | null; shield?: import("./shield").ShieldResult | null }>("/demo/order", o);
   refreshDemo();
+  if (res.shield) announceInsurance(res.shield);
   return res;
+}
+
+/** The insurance part of a buy, as a toast (every buy path: ticket, Instant, sniper, copy). */
+function announceInsurance(s: import("./shield").ShieldResult) {
+  if (s.ok) {
+    const usd = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
+    pushToast({ tone: "good", title: "Insured by Kixo", body: `${usd(s.payout_usd)} back if it falls 70% within the hour · paid ${usd(s.premium_usd)}` });
+  } else {
+    pushToast({ tone: "info", title: s.auto ? "Bought without insurance" : "Bought, not insured", body: s.error });
+  }
 }
 
 export async function resetDemo() {
