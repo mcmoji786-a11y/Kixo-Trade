@@ -461,6 +461,39 @@ def predict(body):
     x = pd.DataFrame([f])
     out = {k: round(float(b.predict(x[model_columns(b)])[0]), 4) for k, b in boosters.items()}
     out["trades"] = int(len(early))
+    if "dump" in out:
+        s = shield_quote(out["dump"], f)
+        if s:
+            out["shield"] = s
+    return out
+
+
+# Kixo Shield (shield_test.py): the crash chance read through the calibration the test made
+# (shield_price.json, with the design's numbers). The gateway (shield.rs) prices the cover
+# from it, adjusted to the last 24 hours of real outcomes. Reloaded when the table changes.
+shield_price = None
+shield_loaded_at = 0.0
+
+
+def load_shield_price():
+    global shield_price, shield_loaded_at
+    path = f"{MODELS}/shield_price.json"
+    try:
+        stamp = os.path.getmtime(path)
+        if stamp > shield_loaded_at:
+            shield_price, shield_loaded_at = json.load(open(path)), stamp
+    except (OSError, ValueError):
+        pass
+
+
+def shield_quote(dump, f):
+    load_shield_price()
+    p = shield_price
+    if not p:
+        return None
+    xs, ys = zip(*p["map"])
+    out = {k: p[k] for k in ("payout", "trigger", "cap", "load", "min_premium", "look_h", "pause", "adjust_min", "adjust_max")}
+    out["chance"] = round(float(np.interp(dump, xs, ys)), 5)
     return out
 
 

@@ -84,6 +84,12 @@ if ((Get-Date).DayOfWeek -eq "Sunday") {
 if ($LASTEXITCODE -ne 0) { Write-Log "strategy lab failed: see ai-lab.log"; exit 1 }
 $lab = (Get-Content "$Logs\ai-lab.log" | Select-String -Pattern "current Auto trade" | Select-Object -First 1 | ForEach-Object { $_.Line.Trim() })
 Write-Log "lab: $lab"
+
+# Kixo Shield: the rug cover's honest test and its pricing table (shield_price.json, sent
+# to the server with the models). A failed test keeps yesterday's table.
+& $Py "$Root\ai\shield_test.py" *> "$Logs\ai-shield.log"
+if ($LASTEXITCODE -ne 0) { Write-Log "shield test failed: see ai-shield.log (yesterday's prices stay)" }
+else { Write-Log ("shield: " + ((Get-Content "$Logs\ai-shield.log" | Select-String -Pattern "^SHIELD" | ForEach-Object { $_.Line.Trim() }) -join " ")) }
 Write-Log "done; the AI service switches to the new models within a minute"
 
 # The server (demo.kixo.trade) gets the new models too; its AI service reloads them by itself.

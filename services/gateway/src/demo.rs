@@ -403,6 +403,9 @@ pub struct OrderIn {
     slippage_bps: Option<u32>,
     #[serde(default)]
     expect: Option<f64>,
+    /// Buy only: add Kixo Shield, the rug cover (shield.rs), paid from the balance.
+    #[serde(default)]
+    shield: bool,
 }
 
 /// The preset's priority fee plus tip in SOL, inside the limits real trades have.
@@ -482,6 +485,14 @@ pub async fn order(State(c): State<DemoCtx>, headers: HeaderMap, Json(o): Json<O
     if o.preview {
         return Ok(Json(json!({ "fill": fill, "symbol": q.symbol })));
     }
+    // Shield's premium comes from the balance too: the buy and the premium must both fit.
+    let shield_offer = if o.shield && fill.side == "buy" { Some(crate::shield::offer(&o.mint).map_err(|m| (StatusCode::BAD_REQUEST, format!("Shield: {m}. Nothing was traded")))?) } else { None };
+    if let Some(sh) = &shield_offer {
+        let premium = fill.usd.min(1_000.0) * sh.premium;
+        if fill.usd + premium > cash + 1e-9 {
+            return Err((StatusCode::BAD_REQUEST, format!("not enough demo balance for the buy and Shield (${:.2} needed)", fill.usd + premium)));
+        }
+    }
     check_slippage(&fill, o.expect, o.slippage_bps).map_err(|m| (StatusCode::CONFLICT, m))?;
     let res = c
         .acct
@@ -498,12 +509,14 @@ pub async fn order(State(c): State<DemoCtx>, headers: HeaderMap, Json(o): Json<O
     if fill.side == "buy" {
         crate::rug_exit::note_buy(&u.id, &o.mint);
     }
+    let shield = if shield_offer.is_some() { Some(crate::shield::attach(&c, &u.id, &o.mint, &q.symbol, fill.usd, fill.market_usd).await) } else { None };
     if fill.side == "sell" && o.fraction.unwrap_or(0.0) >= 0.999 {
         // Closing the position cancels its sell orders; the answer does not wait for it.
         let (c2, uid, mint) = (c.clone(), u.id.clone(), o.mint.clone());
         tokio::spawn(async move { cancel_open(&c2, &uid, Some(&mint), "position closed").await });
     }
-    Ok(Json(json!({ "fill": fill, "symbol": q.symbol, "cash_usd": num(&res["cash_usd"]), "realized_usd": res["realized_usd"] })))
+    let cash_after = shield.as_ref().and_then(|s| s["cash_usd"].as_f64()).unwrap_or_else(|| num(&res["cash_usd"]));
+    Ok(Json(json!({ "fill": fill, "symbol": q.symbol, "cash_usd": cash_after, "realized_usd": res["realized_usd"], "shield": shield })))
 }
 
 /// `POST /demo/reset`: back to the starting balance; trade history is kept.

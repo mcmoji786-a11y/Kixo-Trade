@@ -219,6 +219,8 @@ pub struct FeatureFlags {
     /// Kixo AI early read: crash and 2x chances from a coin's first 30 seconds, shown until
     /// the 2-minute score is in (ai_risk.rs, serve.py /predict_early).
     pub ai_early: bool,
+    /// Kixo Shield (demo): rug cover priced by Kixo AI, bought with a demo buy (shield.rs).
+    pub shield: bool,
     /// Trade and coin replays with Kixo AI's calls on the chart (replay.rs).
     pub replay: bool,
     /// Replay share links (replay.rs `share`): saved on the server, open to anyone.
@@ -313,6 +315,7 @@ impl Default for FeatureFlags {
             tv_chart: true,
             wallet_scan: true,
             ai_early: true,
+            shield: true,
             replay: true,
             replay_share: true,
             sniper_backtest: true,
@@ -549,6 +552,12 @@ impl AdminState {
     pub fn ai_early(&self) -> bool {
         let f = self.features.lock().expect("features lock");
         f.ai_risk && f.ai_early
+    }
+
+    /// Whether Kixo Shield is sold and shown (it needs Kixo AI's 2-minute score).
+    pub fn shield(&self) -> bool {
+        let f = self.features.lock().expect("features lock");
+        f.ai_risk && f.shield
     }
 
     /// Whether trade and coin replays are open.

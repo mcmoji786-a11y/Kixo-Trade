@@ -16,6 +16,7 @@ import {
   ScanEye,
   ScanSearch,
   Settings,
+  ShieldCheck,
   Trophy,
   Users,
   Wallet,
@@ -37,6 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { slug: "sniper", label: "Sniper", phase: "Phase 1", icon: Crosshair, live: true },
       { slug: "ai", label: "Kixo AI", phase: "Phase 2", icon: ScanSearch, live: true },
+      { slug: "shield", label: "Kixo Shield", phase: "Phase 2", icon: ShieldCheck, live: true },
       { slug: "smart-money", label: "Smart Money", phase: "Phase 1", icon: Brain, live: true },
       { slug: "tracker", label: "Wallet Tracker", phase: "Phase 1", icon: ScanEye, live: true },
       { slug: "wallets", label: "Wallet Monitor", phase: "Phase 1", icon: Wallet, live: true },

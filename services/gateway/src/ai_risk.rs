@@ -67,6 +67,11 @@ pub struct Risk {
     name: String,
     #[serde(skip)]
     image: Option<String>,
+    /// Kixo Shield's quote from the 2-minute read (serve.py `shield_quote`): the calibrated
+    /// crash chance, the premium and payout as shares of the position, and why a coin is
+    /// refused. None for the early read and before the pricing table exists.
+    #[serde(skip)]
+    pub shield: Option<Value>,
 }
 
 /// The model's horizon: an outcome is known one hour after the score (train_rug.py).
@@ -104,6 +109,8 @@ struct SavedScore {
     name: String,
     #[serde(default)]
     image: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shield: Option<Value>,
 }
 
 /// Writes the last two hours of scores (atomically: a temp file, then a rename).
@@ -114,7 +121,7 @@ fn save_scores_to(path: &str) -> usize {
         s.scores
             .iter()
             .filter(|(_, r)| r.at >= cut)
-            .map(|(m, r)| SavedScore { mint: m.clone(), dump: r.dump, pump: r.pump, trades: r.trades, at: r.at, p0: r.p0, lo: r.lo, hi: r.hi, resolved: r.resolved, symbol: r.symbol.clone(), mc: r.mc, name: r.name.clone(), image: r.image.clone() })
+            .map(|(m, r)| SavedScore { mint: m.clone(), dump: r.dump, pump: r.pump, trades: r.trades, at: r.at, p0: r.p0, lo: r.lo, hi: r.hi, resolved: r.resolved, symbol: r.symbol.clone(), mc: r.mc, name: r.name.clone(), image: r.image.clone(), shield: r.shield.clone() })
             .collect()
     };
     list.sort_by_key(|x| x.at);
@@ -141,7 +148,7 @@ fn load_scores_from(path: &str) -> usize {
         }
         s.order.push_back(x.mint.clone());
         // The price now is unknown after a restart (0) until the coin trades again.
-        s.scores.insert(x.mint, Risk { dump: x.dump, pump: x.pump, trades: x.trades, at: x.at, p0: x.p0, lo: x.lo, hi: x.hi, last: 0.0, resolved: x.resolved, symbol: x.symbol, mc: x.mc, name: x.name, image: x.image });
+        s.scores.insert(x.mint, Risk { dump: x.dump, pump: x.pump, trades: x.trades, at: x.at, p0: x.p0, lo: x.lo, hi: x.hi, last: 0.0, resolved: x.resolved, symbol: x.symbol, mc: x.mc, name: x.name, image: x.image, shield: x.shield });
         n += 1;
     }
     n
@@ -172,6 +179,10 @@ struct Outcome {
     name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     image: Option<String>,
+    /// Kixo Shield's quote when it was scored (offered or refused, and the premium), so
+    /// the Shield's live record is measured against what really happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    shield: Option<Value>,
 }
 
 struct Pending {
@@ -398,6 +409,7 @@ pub async fn run(ctx: AiCtx) {
                     mc,
                     name,
                     image,
+                    shield: None,
                 };
                 let mut s = store().lock().expect("ai store lock");
                 if s.early.len() >= MAX_SCORES {
@@ -513,6 +525,7 @@ pub async fn run(ctx: AiCtx) {
                             mc,
                             name,
                             image,
+                            shield: v.get("shield").filter(|x| x.is_object()).and_then(crate::shield::priced),
                         };
                         let mut s = store().lock().expect("ai store lock");
                         s.scores.insert(mint.clone(), risk);
@@ -555,6 +568,15 @@ pub fn moves(mint: &str) -> Option<(f64, f64, f64)> {
     (r.p0 > 0.0).then(|| (r.last / r.p0, r.lo / r.p0, r.hi / r.p0))
 }
 
+/// Kixo Shield's live record (shield.rs): every 2-minute score of the last `secs` seconds
+/// whose hour is over and that had a Shield quote, as (quote, lowest price in the hour as
+/// a multiple of the price when scored, mint, symbol, when scored).
+pub fn shield_outcomes(secs: i64) -> Vec<(Value, f64, String, String, i64)> {
+    let cut = now() - secs;
+    let s = store().lock().expect("ai store lock");
+    s.outcomes.iter().filter(|o| o.at >= cut).filter_map(|o| o.shield.clone().map(|q| (q, o.low_x, o.mint.clone(), o.symbol.clone(), o.at))).collect()
+}
+
 /// Coins scored in the last `secs` seconds, newest first.
 pub fn recent(secs: i64) -> Vec<(String, Risk)> {
     let t = now();
@@ -588,6 +610,7 @@ fn resolve(t: i64) {
                 mc_usd: r.mc,
                 name: r.name.clone(),
                 image: r.image.clone(),
+                shield: r.shield.clone(),
             });
         }
     }
@@ -601,7 +624,7 @@ fn resolve(t: i64) {
     for (mint, r) in s.early.iter_mut() {
         if !r.resolved && t >= r.at + HORIZON {
             r.resolved = true;
-            early_done.push(Outcome { at: r.at, dump: r.dump, pump: r.pump, dumped: r.lo <= 0.3 * r.p0, doubled: r.hi >= 2.0 * r.p0, mint: mint.clone(), symbol: r.symbol.clone(), low_x: r.lo / r.p0, high_x: r.hi / r.p0, mc_usd: r.mc, name: r.name.clone(), image: r.image.clone() });
+            early_done.push(Outcome { at: r.at, dump: r.dump, pump: r.pump, dumped: r.lo <= 0.3 * r.p0, doubled: r.hi >= 2.0 * r.p0, mint: mint.clone(), symbol: r.symbol.clone(), low_x: r.lo / r.p0, high_x: r.hi / r.p0, mc_usd: r.mc, name: r.name.clone(), image: r.image.clone(), shield: None });
         }
     }
     let cut = t - HORIZON - 600;
@@ -887,7 +910,7 @@ pub async fn overview(State(ctx): State<AiCtx>) -> Json<Value> {
             .take(8)
             .map(|(m, l)| {
                 let r0 = first.get(m.as_str());
-                let as_risk = Risk { dump: r0.map_or(0.0, |r| r.dump), pump: r0.map_or(0.0, |r| r.pump), trades: 0, at: l.at, p0: l.p0, lo: l.lo, hi: l.hi, last: l.last, resolved: l.resolved, symbol: l.symbol.clone(), mc: None, name: String::new(), image: None };
+                let as_risk = Risk { dump: r0.map_or(0.0, |r| r.dump), pump: r0.map_or(0.0, |r| r.pump), trades: 0, at: l.at, p0: l.p0, lo: l.lo, hi: l.hi, last: l.last, resolved: l.resolved, symbol: l.symbol.clone(), mc: None, name: String::new(), image: None, shield: None };
                 let mut c = card(m, &as_risk, &board);
                 let mut why = vec![format!("Re-checked at {} min: {:.0}% chance of +50% before -25%", l.ck / 60, l.win * 100.0)];
                 why.push(format!("{} wallets hold it", l.holders));
@@ -1094,7 +1117,7 @@ mod similar_tests {
     use super::*;
 
     fn o(dump: f64, pump: f64, dumped: bool, low_x: f64, high_x: f64) -> Outcome {
-        Outcome { at: 0, dump, pump, dumped, doubled: high_x >= 2.0, mint: String::new(), symbol: String::new(), low_x, high_x, mc_usd: None, name: String::new(), image: None }
+        Outcome { at: 0, dump, pump, dumped, doubled: high_x >= 2.0, mint: String::new(), symbol: String::new(), low_x, high_x, mc_usd: None, name: String::new(), image: None, shield: None }
     }
 
     #[test]
@@ -1124,7 +1147,7 @@ mod tests {
         {
             let mut s = store().lock().unwrap();
             for (m, at) in [(fresh, t - 60), (old, t - KEEP_SCORES_SECS - 60)] {
-                s.scores.insert(m.into(), Risk { dump: 0.81, pump: 0.06, trades: 40, at, p0: 1e-7, lo: 5e-8, hi: 1.2e-7, last: 1e-7, resolved: false, symbol: "ZAP".into(), mc: None, name: String::new(), image: None });
+                s.scores.insert(m.into(), Risk { dump: 0.81, pump: 0.06, trades: 40, at, p0: 1e-7, lo: 5e-8, hi: 1.2e-7, last: 1e-7, resolved: false, symbol: "ZAP".into(), mc: None, name: String::new(), image: None, shield: None });
             }
         }
         assert!(save_scores_to(&path) >= 1);

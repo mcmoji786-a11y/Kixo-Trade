@@ -8,6 +8,7 @@ mod admin_guard;
 mod helius_usage;
 mod demo;
 mod rug_exit;
+mod shield;
 mod presence;
 mod book;
 mod chain_holders;
@@ -369,6 +370,9 @@ async fn main() -> Result<()> {
         .route("/demo/account", get(demo::get_account))
         .route("/demo/order", axum::routing::post(demo::order))
         .route("/demo/reset", axum::routing::post(demo::reset))
+        .route("/shield/mine", get(shield::mine))
+        .route("/shield/quote", get(shield::quote))
+        .route("/shield/stats", get(shield::stats))
         .route("/demo/trades", get(demo::trades))
         .route("/demo/orders", get(demo::list_rules).post(demo::create_rule))
         .route("/demo/orders/{id}/cancel", axum::routing::post(demo::cancel_rule))
@@ -495,6 +499,7 @@ async fn main() -> Result<()> {
     }
     if primary() {
     rug_exit::spawn(rug_exit::RugCtx { demo: demo::DemoCtx { app: state.clone(), acct: acct.clone() }, admin: admin_state.clone() });
+    shield::spawn(demo::DemoCtx { app: state.clone(), acct: acct.clone() });
     }
     let alerts_ctx_for_x = alerts_ctx.clone();
     let emails_routes: Router<Arc<AppState>> = Router::new()

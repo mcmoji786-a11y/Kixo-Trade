@@ -219,6 +219,8 @@ export type OrderInput = {
   /** Slippage, checked against `expect`: the previewed tokens (buy) or USD (sell). */
   slippage_bps?: number;
   expect?: number;
+  /** Buy only: add Kixo Shield (lib/shield.ts), its premium paid from the balance. */
+  shield?: boolean;
 };
 
 /** Order fields for a fee preset, as a real trade would pay them. */
@@ -234,7 +236,7 @@ export const previewOrder = (o: OrderInput) => call<{ fill: DemoFill; symbol: st
 
 /** Places a demo order at the live market (filled about a second later, like a real one). */
 export async function placeOrder(o: OrderInput) {
-  const res = await call<{ fill: DemoFill; symbol: string; cash_usd: number; realized_usd: number | null }>("/demo/order", o);
+  const res = await call<{ fill: DemoFill; symbol: string; cash_usd: number; realized_usd: number | null; shield?: import("./shield").ShieldResult | null }>("/demo/order", o);
   refreshDemo();
   return res;
 }

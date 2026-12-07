@@ -20,6 +20,7 @@ import { createRule } from "@/lib/growth";
 import { useFeatures } from "@/lib/features";
 import { RealTicket } from "./real-ticket";
 import { FeePresets } from "./fee-presets";
+import { ShieldOption } from "./shield-option";
 
 const SELL_PCT = ["25", "50", "75", "100"];
 
@@ -47,7 +48,9 @@ export function TradePanel({ symbol, mint }: { symbol: string; mint: string }) {
   const [busy, setBusy] = useState(false);
   const [tp, setTp] = useState("");
   const [sl, setSl] = useState("");
-  const exitsOn = useFeatures().demo_orders;
+  const features = useFeatures();
+  const exitsOn = features.demo_orders;
+  const [shield, setShield] = useState(false);
   const demo = mode === "demo" && auth.status === "signed-in";
   const held = account?.positions.find((p) => p.mint === mint);
   const value = Number(amount);
@@ -89,10 +92,18 @@ export function TradePanel({ symbol, mint }: { symbol: string; mint: string }) {
       const expect = preview ? (side === "buy" ? preview.tokens : preview.usd) : undefined;
       const r = await placeOrder(
         side === "buy"
-          ? { mint, side, usd: value, ...fee, expect }
+          ? { mint, side, usd: value, ...fee, expect, shield: shield || undefined }
           : { mint, side, fraction: value / 100, ...fee, expect },
       );
       const f = r.fill;
+      if (r.shield) {
+        pushToast(
+          r.shield.ok
+            ? { tone: "good", title: "Kixo Shield on", body: `${money(r.shield.payout_usd)} back if it falls 70% within the hour · paid ${money(r.shield.premium_usd)}` }
+            : { tone: "bad", title: "Bought without Shield", body: r.shield.error },
+        );
+        setShield(false);
+      }
       const sym = r.symbol || symbol;
       // The fill, with its share card one click away (a sell's profit shown large).
       tradeToast({ venue: "demo", side, mint, symbol: sym, usd: f.usd, sol: f.sol, tokens: f.tokens, priceUsd: f.price_usd, feeUsd: f.fee_usd, realizedUsd: side === "sell" ? r.realized_usd : null, impactPct: f.impact_pct, openedAt: side === "sell" ? openedAt : null, source: "manual" });
@@ -234,6 +245,10 @@ export function TradePanel({ symbol, mint }: { symbol: string; mint: string }) {
                 tone="text-negative"
               />
             </div>
+          )}
+
+          {side === "buy" && features.shield && valid && (
+            <ShieldOption mint={mint} amount={value} on={shield} onChange={setShield} />
           )}
 
           <FeePresets side={side} compact amountSol={side === "buy" && preview ? preview.sol : undefined} />
