@@ -288,12 +288,12 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
   // its top fills the chart with full candles, and the scale widens smoothly when it falls.
   // (Averaged over the last moments, so it glides instead of jumping.)
   const floor = 1e-12;
-  // The camera looks at the recent stretch (about a quarter of the story) while it plays,
+  // The camera looks at the recent stretch (about an eighth of the story) while it plays,
   // then pulls back to the whole story at the end.
   const span = m.t1 - m.t0;
   const rangeAt = (tau: number) => {
     const f = (tau - m.t0) / span;
-    const win = span * (f < 0.8 ? 0.26 : 0.26 + 0.74 * easeInOut((f - 0.8) / 0.2));
+    const win = span * (f < 0.8 ? 0.12 : 0.12 + 0.88 * easeInOut((f - 0.8) / 0.2));
     let lo = Infinity;
     let hi = -Infinity;
     for (const x of bars) {
@@ -318,8 +318,8 @@ function drawChart(g: CanvasRenderingContext2D, m: Model, call: MotionCall | nul
     aLo += l / SAMPLES;
     aHi += h / SAMPLES;
   }
-  // At least a 30% window, centred, so a quiet stretch is not blown up into noise.
-  const minSpan = Math.log(1.3);
+  // At least a 12% window, centred, so a quiet stretch is not blown up into noise.
+  const minSpan = Math.log(1.12);
   if (aHi - aLo < minSpan) {
     const mid = (aHi + aLo) / 2;
     aLo = mid - minSpan / 2;
