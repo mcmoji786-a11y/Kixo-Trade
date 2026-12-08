@@ -33,7 +33,7 @@ export async function uploadProfileImage(kind: keyof typeof SIZES, file: File): 
   if (!sb || !uid) throw new Error("Sign in first");
   const { w, h } = SIZES[kind];
   const blob = await resize(file, w, h);
-  const path = `${uid}/${kind}-${Date.now()}.webp`;
+  const path = `${uid}/${kind}-${Date.now()}-${crypto.randomUUID().slice(0, 13)}.webp`;
   const { error } = await sb.storage.from("profile-media").upload(path, blob, { contentType: "image/webp", upsert: true, cacheControl: "31536000" });
   if (error) throw new Error(/bucket/i.test(error.message) ? "Pictures open after Kixo's database update (migration 0021)" : error.message);
   return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
@@ -65,7 +65,7 @@ export async function uploadPostImage(kind: "post" | "story", file: File): Promi
   const uid = currentUserId();
   if (!sb || !uid) throw new Error("Sign in first");
   const blob = kind === "post" ? await fit(file, 1600, 1600) : await fit(file, 1080, 1920);
-  const path = `${uid}/${kind}-${Date.now()}.webp`;
+  const path = `${uid}/${kind}-${Date.now()}-${crypto.randomUUID().slice(0, 13)}.webp`;
   const { error } = await sb.storage.from("profile-media").upload(path, blob, { contentType: "image/webp", upsert: true, cacheControl: "31536000" });
   if (error) throw new Error(/bucket/i.test(error.message) ? "Pictures open after Kixo's database update (migration 0021)" : error.message);
   return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
@@ -95,7 +95,7 @@ export async function uploadPostVideo(file: File): Promise<string> {
   const uid = currentUserId();
   if (!sb || !uid) throw new Error("Sign in first");
   const ext = file.type === "video/webm" ? "webm" : "mp4";
-  const path = `${uid}/video-${Date.now()}.${ext}`;
+  const path = `${uid}/video-${Date.now()}-${crypto.randomUUID().slice(0, 13)}.${ext}`;
   const { error } = await sb.storage.from("profile-media").upload(path, file, { contentType: file.type, upsert: true, cacheControl: "31536000" });
   if (error) throw new Error(/mime|size|exceed/i.test(error.message) ? "Videos open after Kixo's database update (migration 0025)" : error.message);
   return sb.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
