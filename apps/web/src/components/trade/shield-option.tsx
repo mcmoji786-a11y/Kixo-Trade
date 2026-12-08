@@ -105,6 +105,11 @@ export function ShieldOption({ mint, amount, on, onChange }: { mint: string; amo
               </>
             )}
           </span>
+          {amount > q.max_cover_usd && (
+            <span className="text-warning">
+              Only <span className="font-mono tabular-nums">{usd(q.max_cover_usd)}</span> of your <span className="font-mono tabular-nums">{usd(amount)}</span> is insured, the rest is not
+            </span>
+          )}
         </span>
       </label>
       {autoRow}
