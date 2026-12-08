@@ -699,7 +699,11 @@ async fn main() -> Result<()> {
         .with_state(state);
 
     let port = config.gateway_port;
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    // GATEWAY_BIND=127.0.0.1 on the server: only its own proxy reaches the gateway, so the
+    // Cloudflare visitor header can never come straight from the internet, even with the
+    // firewall down. Default 0.0.0.0 (this PC, phones on the Wi-Fi with LAN_TESTING).
+    let bind = std::env::var("GATEWAY_BIND").ok().and_then(|v| v.trim().parse::<std::net::IpAddr>().ok()).unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
+    let listener = tokio::net::TcpListener::bind((bind, port)).await?;
     tracing::info!("gateway listening on http://localhost:{port}");
     // Client addresses for the creator-application spam guard.
     axum::serve(listener, app.into_make_service_with_connect_info::<std::net::SocketAddr>()).await?;
@@ -2512,10 +2516,19 @@ async fn img_proxy(State(state): State<Arc<AppState>>, Query(q): Query<ImgQuery>
             if res.content_length().is_some_and(|l| l as usize > IMG_MAX_BYTES) {
                 return StatusCode::PAYLOAD_TOO_LARGE.into_response();
             }
-            let Ok(body) = res.bytes().await else { return StatusCode::BAD_GATEWAY.into_response() };
-            if body.len() > IMG_MAX_BYTES {
-                return StatusCode::PAYLOAD_TOO_LARGE.into_response();
+            // Read in pieces and stop at the limit: a server that sends no length (or lies
+            // about it) cannot make us hold more than IMG_MAX_BYTES.
+            let mut res = res;
+            let mut buf = Vec::new();
+            loop {
+                match res.chunk().await {
+                    Ok(Some(c)) if buf.len() + c.len() <= IMG_MAX_BYTES => buf.extend_from_slice(&c),
+                    Ok(Some(_)) => return StatusCode::PAYLOAD_TOO_LARGE.into_response(),
+                    Ok(None) => break,
+                    Err(_) => return StatusCode::BAD_GATEWAY.into_response(),
+                }
             }
+            let body = axum::body::Bytes::from(buf);
             let mut cache = IMGS.lock().expect("img lock");
             let map = cache.get_or_insert_with(HashMap::new);
             if map.len() >= IMG_CACHE {
