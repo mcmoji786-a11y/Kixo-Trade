@@ -417,7 +417,8 @@ function Fact({ k, v, tone }: { k: string; v: string; tone?: string }) {
 /** The policy's hour as candles, priced against the buy (1 = the buy's price). */
 function ProofChart({ p, trigger }: { p: ClaimProof; trigger: number }) {
   const rows = p.chart;
-  if (!p.chart_kept || rows.length < 2) return <p className="py-10 text-center text-xs text-muted">The chart of this coin is no longer kept; the recorded lowest price stands below</p>;
+  if (!p.chart_kept) return <p className="py-10 text-center text-xs text-muted">The chart of this coin is no longer kept; the recorded lowest price stands below</p>;
+  if (!rows.some((r) => r[0] > p.from)) return <p className="py-10 text-center text-xs text-muted">No trades on this coin since your buy yet. The chart fills as it trades</p>;
   const W = 640;
   const H = 220;
   const pad = { l: 8, r: 70, t: 12, b: 22 };

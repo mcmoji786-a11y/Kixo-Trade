@@ -476,10 +476,13 @@ pub async fn claim(State(c): State<DemoCtx>, headers: HeaderMap, axum::extract::
     // The chart in market cap (SOL) candles, read relative to the price at the buy.
     let (candles, start) = match chart(&c.app, &mint) {
         Some(cs) => {
-            let start = cs.iter().take_while(|k| k.t <= from).last().map(|k| k.c);
+            let before = cs.iter().take_while(|k| k.t <= from).last();
+            let start = before.map(|k| k.c);
+            // From the last candle before the buy (a quiet coin may have none in minutes).
+            let first = before.map_or(from - 120, |k| k.t.min(from - 120));
             let pts: Vec<Value> = cs
                 .iter()
-                .filter(|k| k.t >= from - 120 && k.t <= until + 60)
+                .filter(|k| k.t >= first && k.t <= until + 60)
                 .filter_map(|k| start.filter(|s| *s > 0.0).map(|s| json!([k.t, (k.o / s * 1e4).round() / 1e4, (k.h / s * 1e4).round() / 1e4, (k.l / s * 1e4).round() / 1e4, (k.c / s * 1e4).round() / 1e4])))
                 .collect();
             (pts, start)
