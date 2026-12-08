@@ -304,6 +304,9 @@ async fn main() -> Result<()> {
         stats,
         cmd_rx,
     ));
+    // Second source of new pump.fun coins (free PumpPortal feed), used only for coins the
+    // stream above misses (KIXO_PUMPPORTAL=0 turns it off).
+    tokio::spawn(monexa_ingest::pumpportal::run(state.ingest_cmd.clone()));
     // Charts survive restarts (data/candles.json.gz), saved every two minutes.
     candle_store::load();
     tokio::spawn(helius_usage::save_loop(state.stats.clone()));

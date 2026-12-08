@@ -26,7 +26,7 @@ pub const MOONSHOT: &str = "MoonCVVNZFSYkqNXP6bxHLPL6QQJiMagDL3qcqUQTrG";
 pub const SOURCES: [&str; 4] = [METAPLEX, LAUNCHLAB, METEORA_DBC, MOONSHOT];
 
 /// The Token-2022 program.
-const TOKEN_2022: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
+pub(crate) const TOKEN_2022: &str = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 
 /// Cheap log check before any RPC call: a new mint, and not a pump.fun create
 /// (those arrive decoded on their own subscription).
@@ -99,7 +99,7 @@ pub fn dbc_pool(tx: &Value) -> Option<(String, String)> {
     })
 }
 
-async fn call(http: &reqwest::Client, url: &str, method: &str, params: Value) -> Option<Value> {
+pub(crate) async fn call(http: &reqwest::Client, url: &str, method: &str, params: Value) -> Option<Value> {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
     let res = http.post(url).json(&body).timeout(Duration::from_secs(10)).send().await.ok()?;
     let v: Value = res.json().await.ok()?;

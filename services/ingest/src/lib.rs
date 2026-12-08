@@ -12,6 +12,7 @@ pub mod logs;
 pub mod market;
 pub mod moonshot;
 pub mod pumpfun;
+pub mod pumpportal;
 pub mod pumpswap;
 pub mod sol_price;
 
@@ -86,6 +87,9 @@ pub enum IngestCommand {
     /// free nodes' streams drop most events). Handled exactly like one from the stream,
     /// so it is decoded, counted once and moves the market the same way.
     Replay(String),
+    /// A new pump.fun coin from a second source (pumpportal.rs). Added only when our own
+    /// stream does not have it already.
+    External(NewToken),
 }
 
 /// Prefix that marks a pending subscription as a pool rather than a curve.
@@ -106,6 +110,8 @@ pub struct IngestStats {
     /// Failed transactions are streamed (logsSubscribe cannot filter them) and dropped.
     pub failed_txs: AtomicU64,
     pub failed_bytes: AtomicU64,
+    /// New coins our stream missed that came from the backup source (PumpPortal).
+    pub backup_tokens: AtomicU64,
 }
 
 #[derive(Serialize)]
@@ -119,6 +125,7 @@ pub struct StatsSnapshot {
     pub reconnects: u64,
     pub failed_txs: u64,
     pub failed_bytes: u64,
+    pub backup_tokens: u64,
 }
 
 impl IngestStats {
@@ -134,6 +141,7 @@ impl IngestStats {
             reconnects: l(&self.reconnects),
             failed_txs: l(&self.failed_txs),
             failed_bytes: l(&self.failed_bytes),
+            backup_tokens: l(&self.backup_tokens),
         }
     }
 }
@@ -365,6 +373,26 @@ impl Engine {
                         }
                     }
                     IngestCommand::Replay(text) => self.handle(&text, &mut tx, &mut subs, out, stats).await?,
+                    IngestCommand::External(mut token) => {
+                        // Our own stream had it: keep its copy. Otherwise read the token
+                        // program from the mint (the backup feed does not say) and track it.
+                        if !self.tracker.contains(&token.mint) {
+                            let owner = launches::call(&self.http, &self.rpc_url, "getAccountInfo", serde_json::json!([token.mint, { "encoding": "base64", "dataSlice": { "offset": 0, "length": 0 }, "commitment": "confirmed" }]))
+                                .await
+                                .and_then(|v| v["value"]["owner"].as_str().map(String::from));
+                            if let Some(owner) = owner {
+                                token.standard = if owner == launches::TOKEN_2022 { pumpfun::TokenStandard::Token2022 } else { pumpfun::TokenStandard::Spl };
+                                if self.tracker.add(token.clone()) {
+                                    stats.tokens_detected.fetch_add(1, Ordering::Relaxed);
+                                    stats.backup_tokens.fetch_add(1, Ordering::Relaxed);
+                                    if !self.program_wide {
+                                        subs.subscribe(&mut tx, token.mint.clone(), &token.bonding_curve).await?;
+                                    }
+                                    let _ = out.send(IngestEvent::Created(token));
+                                }
+                            }
+                        }
+                    }
                 },
 
                 Some(mut token) = self.launched_rx.recv() => {
