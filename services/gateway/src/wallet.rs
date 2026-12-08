@@ -237,15 +237,15 @@ pub async fn two_fa(State(c): State<WalletCtx>, headers: HeaderMap, Json(b): Jso
     Ok(Json(json!({ "two_fa": b.on })))
 }
 
-fn now_secs() -> i64 {
+pub(crate) fn now_secs() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
 
 /// Network fee of a one-signature transfer, plus its small priority fee
 /// (1,000 compute units at 20,000 micro-lamports each).
-const TRANSFER_FEE: u64 = 5_000 + 20;
+pub(crate) const TRANSFER_FEE: u64 = 5_000 + 20;
 /// Below this an account cannot exist on Solana (rent exemption for a plain account).
-const RENT_MIN: u64 = 890_880;
+pub(crate) const RENT_MIN: u64 = 890_880;
 
 #[derive(Deserialize)]
 pub struct WithdrawIn {
@@ -281,7 +281,7 @@ pub fn withdraw_amount(balance: u64, want: u64, max: bool, recipient_balance: u6
 
 /// The platform fee wallet (admin setting, else FEE_WALLET), when it can receive fees:
 /// a fee transfer to an account below the rent minimum would fail.
-async fn fee_wallet(c: &WalletCtx, rpc: &crate::trade::Rpc) -> Option<Pubkey> {
+pub(crate) async fn fee_wallet(c: &WalletCtx, rpc: &crate::trade::Rpc) -> Option<Pubkey> {
     let w = c.admin.fee_wallet().or_else(|| std::env::var("FEE_WALLET").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))?;
     let pk = stx::pubkey(&w).ok()?;
     let bal = crate::trade::rpc(rpc, "getBalance", json!([w, { "commitment": "confirmed" }])).await.ok()?["value"].as_u64()?;
@@ -334,6 +334,15 @@ pub async fn withdraw(State(c): State<WalletCtx>, headers: HeaderMap, Json(b): J
         builds.insert(id.clone(), Build { user: user.id.clone(), from, message: message.clone(), created: Instant::now(), kind: "withdraw", amount: lamports, fee });
     }
     Ok(Json(json!({ "build_id": id, "tx": B64.encode(stx::unsigned_tx(&message)), "lamports": lamports, "kixo_fee": fee, "fee_wallet": fee_to.filter(|_| fee > 0).map(|f| stx::b58(&f)), "network_fee": TRANSFER_FEE, "to": stx::b58(&to) })))
+}
+
+/// Keeps a built transfer until the wallet's signature comes back (Kixo Pay builds its own).
+pub(crate) fn register_build(c: &WalletCtx, user: &str, from: Pubkey, message: Vec<u8>, kind: &'static str, amount: u64, fee: u64) -> String {
+    let id = format!("{:016x}{:016x}", rand_u64(), rand_u64());
+    let mut builds = c.w.builds.lock().expect("builds lock");
+    builds.retain(|_, d| d.created.elapsed() < BUILD_TTL);
+    builds.insert(id.clone(), Build { user: user.to_string(), from, message, created: Instant::now(), kind, amount, fee });
+    id
 }
 
 pub(crate) fn rand_u64() -> u64 {
@@ -441,6 +450,9 @@ pub async fn transfer_send(State(c): State<WalletCtx>, headers: HeaderMap, Json(
     };
     crate::ops::log_transfer(json!({ "ts": now_secs(), "user": user.id, "kind": d.kind, "sig": signature, "amount": d.amount, "fee": d.fee, "status": "sent" }));
     send(c.clone(), raw.clone(), tx.clone()).await;
+    if d.kind == "pay" {
+        crate::pay::sent(&c, &b.build_id, &signature).await;
+    }
     let sig = signature.clone();
     tokio::spawn(async move {
         for _ in 0..10 {

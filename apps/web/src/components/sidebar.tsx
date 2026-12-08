@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 import { NAV_GROUPS } from "@/lib/nav";
 import { useSupportUnread } from "@/lib/support";
 import { toggleNews, useNews } from "@/lib/news";
+import { useFeatures } from "@/lib/features";
 
 /** Navigation used by the desktop sidebar and the mobile drawer. `rail`: the desktop
  *  icon rail, whose labels fade in when the sidebar opens on hover. */
@@ -18,6 +19,7 @@ export function NavList({ onNavigate, rail = false }: { onNavigate?: () => void;
   const dm = useUnreadDm();
   const dmCount = dm.chats + dm.requests;
   const news = useNews(false);
+  const features = useFeatures();
   return (
     <nav className="flex flex-col gap-2.5 px-1.5 py-2" aria-label="Main">
       {NAV_GROUPS.map((group, gi) => (
@@ -25,7 +27,7 @@ export function NavList({ onNavigate, rail = false }: { onNavigate?: () => void;
           <div className={`relative h-5 px-2 text-xs whitespace-nowrap text-muted ${label}`}>{group.label}</div>
           {rail && gi > 0 && <div className="-mt-2.5 mb-2.5 ml-3 h-px w-5 bg-border transition-opacity group-hover/side:opacity-0" aria-hidden="true" />}
           <ul className="flex flex-col gap-0.5">
-            {group.items.map((item) => {
+            {group.items.filter((item) => !item.flag || features[item.flag]).map((item) => {
               const href = `/${item.slug}`;
               // On desktop News is a panel beside the page, not a page of its own.
               const panel = item.slug === "news" && !onNavigate;

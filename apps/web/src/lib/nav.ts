@@ -15,6 +15,7 @@ import {
   Radar,
   ScanEye,
   ScanSearch,
+  Send,
   Settings,
   ShieldCheck,
   Trophy,
@@ -22,7 +23,8 @@ import {
   Wallet,
 } from "lucide-react";
 
-export type NavItem = { slug: string; label: string; phase: string; icon: LucideIcon; live?: boolean };
+/** `flag`: shown only while that admin switch is on. */
+export type NavItem = { slug: string; label: string; phase: string; icon: LucideIcon; live?: boolean; flag?: "kixo_pay" };
 export type NavGroup = { label: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -51,6 +53,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { slug: "community", label: "Community", phase: "Phase 2", icon: Users, live: true },
       { slug: "callouts", label: "Callouts", phase: "Phase 2", icon: Megaphone, live: true },
       { slug: "messages", label: "Messages", phase: "Phase 2", icon: MessageCircle, live: true },
+      { slug: "pay", label: "Kixo Pay", phase: "Phase 3", icon: Send, live: true, flag: "kixo_pay" },
       { slug: "competition", label: "Competition", phase: "Phase 1", icon: Trophy, live: true },
       { slug: "rewards", label: "Rewards", phase: "Phase 1", icon: Gift, live: true },
     ],

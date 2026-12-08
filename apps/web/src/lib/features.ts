@@ -56,6 +56,7 @@ export type Features = {
   wallet_scan: boolean;
   ai_early: boolean;
   shield: boolean;
+  kixo_pay: boolean;
   replay: boolean;
   replay_share: boolean;
   sniper_backtest: boolean;
@@ -136,6 +137,7 @@ export const ALL_ON: Features = {
   wallet_scan: true,
   ai_early: true,
   shield: true,
+  kixo_pay: false,
   replay: true,
   replay_share: true,
   sniper_backtest: true,
@@ -216,6 +218,7 @@ export const FEATURE_LIST: { key: keyof Features; label: string; hint: string }[
   { key: "tour", label: "Welcome tour", hint: "A one-minute guided tour of the platform for new users, step by step on the real screen. Users can replay it from Settings" },
   { key: "social", label: "Community", hint: "Trader profiles, following traders, the live trade feed, the leaderboard and one-tap copying of Kixo traders (demo trades only)" },
   { key: "ai_chat", label: "Ask Kixo AI: language model", hint: "The AI page's chat answers with a free language model (Gemini, Groq, OpenRouter keys in .env), kept to Solana and crypto. Off: built-in answers from Kixo's data only" },
+  { key: "kixo_pay", label: "Kixo Pay (real SOL)", hint: "Users send SOL from their Kixo wallet to another user's by @name, signed in their browser; Kixo takes 0.1%. Real money: keep off until tested with small amounts. While off, only the owner (OWNER_EMAIL) can send, at /pay" },
   { key: "shield", label: "Kixo Insurance", hint: "Demo rug cover priced by Kixo AI: a buy in the first 3 minutes after the 2-minute read can be insured; if the coin falls 70% within the hour, 70% comes back as a claim in the Insurance wallet, which the user moves to their main balance after checking the proof. Auto-insure in Settings and on the Instant tab. Off: the option and the page hide (needs Kixo AI risk on)" },
   { key: "ai_early", label: "Kixo AI early read", hint: "A first crash and 2x read from a coin's first 30 seconds, shown until the 2-minute score is in. Less sure than the 2-minute score; has its own track record in the daily report" },
   { key: "replay_share", label: "Replay share links and videos", hint: "In a replay: Share link (saved on the server from Kixo's own data, opens for anyone at /r/<id> with a preview picture) and Download video. Off: links stop opening and the buttons hide" },

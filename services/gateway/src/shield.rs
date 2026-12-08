@@ -255,6 +255,10 @@ pub async fn attach(c: &DemoCtx, user: &str, mint: &str, symbol: &str, spent_usd
 }
 
 /// Unix seconds as an ISO time for Postgres.
+pub(crate) fn iso(t: i64) -> String {
+    chrono_iso(t)
+}
+
 fn chrono_iso(t: i64) -> String {
     let days = t.div_euclid(86_400);
     let secs = t.rem_euclid(86_400);

@@ -34,6 +34,7 @@ import {
 import { ago } from "@/lib/posts";
 import { uploadPostImage } from "@/lib/profile-media";
 import { pushToast } from "@/lib/toast";
+import { useFeatures } from "@/lib/features";
 import { TraderAvatar } from "@/components/social/social-bits";
 import { CoinChip, PostCard, RankChip } from "@/components/social/posts/post-card";
 import { ConfirmDialog, MenuItem, MenuLine, Popover, ReportDialog, SmallDialog } from "@/components/social/posts/menu";
@@ -193,6 +194,7 @@ function ChatPane({ id, onBack, onGone }: { id: number; onBack: () => void; onGo
   const [err, setErr] = useState<string | null>(null);
   const [reply, setReply] = useState<ChatMessage | null>(null);
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const payOn = useFeatures().kixo_pay;
   const [dialog, setDialog] = useState<null | "delete" | "block" | { report: number }>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const nearBottom = useRef(true);
@@ -298,6 +300,12 @@ function ChatPane({ id, onBack, onGone }: { id: number; onBack: () => void; onGo
           </span>
         </Link>
         <span className="ml-auto flex items-center gap-1">
+          {payOn && (
+            <Link href={`/pay?to=${p.handle}`} className="flex h-9 items-center gap-1.5 rounded-full border border-border px-3.5 text-sm text-text transition-colors hover:bg-surface-2">
+              <Send size={15} strokeWidth={1.75} />
+              Pay
+            </Link>
+          )}
           <Link href={`/u/${p.handle}`} className="hidden h-9 items-center gap-1.5 rounded-full border border-border px-3.5 text-sm text-text transition-colors hover:bg-surface-2 sm:flex">
             <UserRound size={15} strokeWidth={1.75} />
             Profile

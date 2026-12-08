@@ -221,6 +221,9 @@ pub struct FeatureFlags {
     pub ai_early: bool,
     /// Kixo Shield (demo): rug cover priced by Kixo AI, bought with a demo buy (shield.rs).
     pub shield: bool,
+    /// Kixo Pay: SOL between users' Kixo wallets by @handle (pay.rs). Real money: off by
+    /// default; the owner can test while it is off.
+    pub kixo_pay: bool,
     /// Trade and coin replays with Kixo AI's calls on the chart (replay.rs).
     pub replay: bool,
     /// Replay share links (replay.rs `share`): saved on the server, open to anyone.
@@ -316,6 +319,7 @@ impl Default for FeatureFlags {
             wallet_scan: true,
             ai_early: true,
             shield: true,
+            kixo_pay: false,
             replay: true,
             replay_share: true,
             sniper_backtest: true,
@@ -552,6 +556,11 @@ impl AdminState {
     pub fn ai_early(&self) -> bool {
         let f = self.features.lock().expect("features lock");
         f.ai_risk && f.ai_early
+    }
+
+    /// Whether Kixo Pay is open to everyone (real money: off until the founder turns it on).
+    pub fn kixo_pay(&self) -> bool {
+        self.features.lock().expect("features lock").kixo_pay
     }
 
     /// Whether Kixo Shield is sold and shown (it needs Kixo AI's 2-minute score).

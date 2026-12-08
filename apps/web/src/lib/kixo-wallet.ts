@@ -486,6 +486,26 @@ export async function withdrawSol(to: string, sol: number | "max"): Promise<{ si
   return { signature: sent.signature, lamports: built.lamports, fee: built.kixo_fee };
 }
 
+/** Kixo Pay: sends `sol` to the Kixo wallet of @`handle` (gateway pay.rs). The transfer is
+ *  checked before signing: only this amount to that user's address (looked up just before),
+ *  plus Kixo's 0.1% at most. Returns the signature. */
+export async function payHandle(handle: string, address: string, sol: number, note: string): Promise<{ signature: string; lamports: number; fee: number }> {
+  const from = kixoAddress();
+  if (!from) throw new WalletError("No Kixo wallet");
+  const built = await call<{ build_id: string; tx: string; lamports: number; kixo_fee: number; to: string }>("/pay/send", { to: handle, lamports: Math.round(sol * 1e9), note });
+  if (built.to !== address) throw new WalletError("Not signed: the address changed since you checked it");
+  const tx = unb64(built.tx);
+  const { checkTransfer } = await import("./tx-check");
+  try {
+    checkTransfer(tx, { from, to: address, amount: BigInt(Math.round(sol * 1e9)), maxFeeBps: 10 });
+  } catch (e) {
+    throw new WalletError(`Not signed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  const signed = await signTxWithKixo(tx);
+  const sent = await call<{ signature: string }>("/kixo-wallet/withdraw/send", { build_id: built.build_id, tx: b64(signed) });
+  return { signature: sent.signature, lamports: built.lamports, fee: built.kixo_fee };
+}
+
 /* ---------------- Phantom: only to move SOL in and out ---------------- */
 
 let phantomAddr: string | null = null;
