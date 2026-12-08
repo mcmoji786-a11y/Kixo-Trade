@@ -244,7 +244,7 @@ export function TradePanel({ symbol, mint }: { symbol: string; mint: string }) {
             </div>
           )}
 
-          {side === "buy" && features.shield && valid && (
+          {side === "buy" && features.shield && (
             <ShieldOption mint={mint} amount={value} on={shield} onChange={setShield} />
           )}
 
