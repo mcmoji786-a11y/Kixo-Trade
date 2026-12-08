@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 
 /** `flag`: shown only while that admin switch is on. */
-export type NavItem = { slug: string; label: string; phase: string; icon: LucideIcon; live?: boolean; flag?: "kixo_pay" };
+export type NavItem = { slug: string; label: string; phase: string; icon: LucideIcon; live?: boolean; flag?: "kixo_pay" | "shield" };
 export type NavGroup = { label: string; items: NavItem[] };
 
 export const NAV_GROUPS: NavGroup[] = [
@@ -38,7 +38,7 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Tools",
     items: [
       { slug: "ai", label: "Kixo AI", phase: "Phase 2", icon: ScanSearch, live: true },
-      { slug: "insurance", label: "Kixo Insurance", phase: "Phase 2", icon: ShieldCheck, live: true },
+      { slug: "insurance", label: "Kixo Insurance", phase: "Phase 2", icon: ShieldCheck, live: true, flag: "shield" },
       { slug: "smart-money", label: "Smart Money", phase: "Phase 1", icon: Brain, live: true },
       { slug: "tracker", label: "Wallet Tracker", phase: "Phase 1", icon: ScanEye, live: true },
       { slug: "wallets", label: "Wallet Monitor", phase: "Phase 1", icon: Wallet, live: true },

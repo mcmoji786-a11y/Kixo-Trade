@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GATEWAY_HTTP } from "@/lib/gateway";
+import { useFeatures } from "@/lib/features";
 
 type Call = { mint: string; symbol?: string | null; dump: number; pump: number; at: number; mc_usd?: number | null };
 
@@ -30,6 +31,12 @@ export default function LaunchField() {
   const [tip, setTip] = useState<{ x: number; y: number; c: Call } | null>(null);
   const [count, setCount] = useState(0);
   const [span, setSpan] = useState(0);
+  // Rings mark coins that can be insured: none while Kixo Insurance is switched off.
+  const insure = useFeatures().shield;
+  const insureRef = useRef(insure);
+  useEffect(() => {
+    insureRef.current = insure;
+  }, [insure]);
 
   useEffect(() => {
     const el = box.current;
@@ -96,7 +103,7 @@ export default function LaunchField() {
       points = sorted.map((c, i) => {
         const calm = c.dump < 0.1;
         // A ring only on the newest few calm coins still inside their insurance window.
-        const ring = calm && Date.now() / 1000 - c.at < 180 && rings < 6;
+        const ring = insureRef.current && calm && Date.now() / 1000 - c.at < 180 && rings < 6;
         if (ring) rings++;
         const danger = c.dump >= 0.4;
         if (!seen.has(c.mint)) seen.set(c.mint, still ? now - 5000 : now);
@@ -265,9 +272,11 @@ export default function LaunchField() {
         <li className="flex items-center gap-1.5">
           <span className="size-2 rounded-full bg-[#ff4d5e]" /> Danger, sinking
         </li>
-        <li className="flex items-center gap-1.5">
-          <span className="size-2.5 rounded-full border border-[#2ee59d]" /> Can be insured now
-        </li>
+        {insure && (
+          <li className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full border border-[#2ee59d]" /> Can be insured now
+          </li>
+        )}
       </ul>
       {tip && (
         <div className="pointer-events-none absolute z-10 rounded-lg border border-border bg-surface-2 px-3 py-2 text-xs shadow-[0_12px_32px_rgba(0,0,0,0.5)]" style={{ left: Math.min(tip.x + 14, 9999), top: tip.y + 14 }}>

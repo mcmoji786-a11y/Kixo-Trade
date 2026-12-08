@@ -21,6 +21,7 @@ import { AiRecord } from "@/components/landing/ai-record";
 import { AiTicker, JustCalled } from "@/components/landing/ai-pulse";
 import { LaunchFieldLazy } from "@/components/landing/launch-field-lazy";
 import { InsuranceBand, NumbersBand } from "@/components/landing/landing-extras";
+import { IfFeature } from "@/components/landing/if-feature";
 
 export async function generateMetadata(): Promise<Metadata> {
   const s = await seo();
@@ -75,7 +76,7 @@ export default function LandingPage() {
               <span className="block text-text-2">Skip the rug</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-text-2">
-              Kixo sees every new Solana coin the second it launches and reads its first 2 minutes with its own AI. Calm coins you can buy and insure for cents; Danger coins you see coming.
+              Kixo sees every new Solana coin the second it launches and reads its first 2 minutes with its own AI. Calm coins you can buy with a clear read; Danger coins you see coming.
             </p>
             <div className="mt-10 flex flex-wrap items-center gap-3">
               <TradeNowButton className={buttonClass("primary", "lg")}>Start with $10,000 demo</TradeNowButton>
@@ -97,7 +98,9 @@ export default function LandingPage() {
         <ProductTour />
         <RugStory />
         <AiRecord />
-        <InsuranceBand />
+        <IfFeature flag="shield">
+          <InsuranceBand />
+        </IfFeature>
         <Features />
         <WhyKixo />
         <Faq />

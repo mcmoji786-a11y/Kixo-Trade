@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { GATEWAY_HTTP } from "./gateway";
 import { accessToken, currentUserId, useAccount } from "./account";
-import { useFeatures } from "./features";
+import { featuresNow, useFeatures } from "./features";
 import { pushToast } from "./toast";
 import type { DemoRule } from "./growth";
 import { getSettings } from "./settings";
@@ -240,7 +240,7 @@ export const previewOrder = (o: OrderInput) => call<{ fill: DemoFill; symbol: st
 /** Places a demo order at the live market (filled about a second later, like a real one). */
 export async function placeOrder(o: OrderInput) {
   // Auto-insure (Settings, Safety, or the Instant tab): every buy asks for insurance.
-  if (o.side === "buy" && o.shield === undefined && getSettings().safety.auto_insure) o = { ...o, shield_auto: true };
+  if (o.side === "buy" && o.shield === undefined && featuresNow().shield && getSettings().safety.auto_insure) o = { ...o, shield_auto: true };
   const res = await call<{ fill: DemoFill; symbol: string; cash_usd: number; realized_usd: number | null; shield?: import("./shield").ShieldResult | null }>("/demo/order", o);
   refreshDemo();
   if (res.shield) announceInsurance(res.shield);

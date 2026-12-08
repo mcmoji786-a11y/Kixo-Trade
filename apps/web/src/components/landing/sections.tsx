@@ -3,6 +3,8 @@ import { SocialLinks } from "@/components/marketing/marketing-ui";
 import Link from "next/link";
 import { Bell, Check, KeyRound, Radar, Receipt, ShieldCheck, Sparkle, Users, Wallet, type LucideIcon } from "lucide-react";
 import { VerdictLegend } from "./live-preview";
+import { IfFeature } from "./if-feature";
+import type { Features } from "@/lib/features";
 import { ButtonLink } from "@/components/ui/button";
 import { Reveal } from "./reveal";
 import { GUIDES } from "@/lib/guides";
@@ -23,7 +25,7 @@ function SectionHead({ id, eyebrow, title, body }: { id: string; eyebrow: string
 
 /* ---------- features ---------- */
 
-type Feature = { icon: LucideIcon; title: string; body: string; items: string[]; wide?: boolean; moment?: "verdicts" | "demo" };
+type Feature = { icon: LucideIcon; title: string; body: string; items: string[]; wide?: boolean; moment?: "verdicts" | "demo"; flag?: keyof Features };
 
 /** Everything here works today on the demo account. Keep it true. */
 const FEATURES: Feature[] = [
@@ -44,6 +46,7 @@ const FEATURES: Feature[] = [
   {
     icon: ShieldCheck,
     title: "Kixo Insurance",
+    flag: "shield",
     body: "Insure a new coin for cents: if it falls 70% within the hour, 70% of your buy comes back. Kixo AI sets the price and refuses the coins it expects to crash.",
     items: ["Auto-insure every buy", "An Insurance wallet with the proof of each claim"],
   },
@@ -81,9 +84,17 @@ export function Features() {
       <SectionHead id="features" eyebrow="Features" title="Everything a Solana memecoin trader needs, on one screen" body="All of it works today on the demo account. Real-SOL trading opens after its security review" />
       <div className="mt-12 grid gap-4 md:grid-cols-3">
         {FEATURES.map((f, i) => (
-          <Reveal key={f.title} delay={(i % 3) * 60} className={f.wide ? "md:col-span-2" : ""}>
-            <FeatureCard f={f} />
-          </Reveal>
+          f.flag ? (
+            <IfFeature key={f.title} flag={f.flag}>
+              <Reveal delay={(i % 3) * 60} className={f.wide ? "md:col-span-2" : ""}>
+                <FeatureCard f={f} />
+              </Reveal>
+            </IfFeature>
+          ) : (
+            <Reveal key={f.title} delay={(i % 3) * 60} className={f.wide ? "md:col-span-2" : ""}>
+              <FeatureCard f={f} />
+            </Reveal>
+          )
         ))}
       </div>
     </section>
@@ -287,7 +298,9 @@ export function SiteFooter() {
             <Link href="/ai" className="hover:text-text">Kixo AI</Link>
             <Link href="/callouts" className="hover:text-text">Callouts</Link>
             <Link href="/community" className="hover:text-text">Community</Link>
-            <Link href="/insurance" className="hover:text-text">Kixo Insurance</Link>
+            <IfFeature flag="shield">
+              <Link href="/insurance" className="hover:text-text">Kixo Insurance</Link>
+            </IfFeature>
             <Link href="/smart-money" className="hover:text-text">Smart Money</Link>
             <Link href="/competition" className="hover:text-text">Competition</Link>
             <Link href="/#features" className="hover:text-text">Features</Link>
