@@ -1,6 +1,6 @@
 "use client";
 /* Landing: Kixo AI's latest real calls, read from the gateway (/ai/overview): the hero's
-   "just called" card and the ticker under the hero. Nothing here is made up; with the AI
+   "just called" card and the row of calls under the hero. Nothing here is made up; with the AI
    service offline both stay hidden. */
 import { useEffect, useState } from "react";
 import { GATEWAY_HTTP } from "@/lib/gateway";
@@ -63,28 +63,12 @@ export function JustCalled() {
   );
 }
 
-/** A slow strip of the AI's latest real calls under the hero. Stops on hover. */
+/** The AI's latest real calls under the hero, newest first, as one still row. */
 export function AiTicker() {
   const o = useCalls();
   // Only calls that say something: Danger, Careful or Good odds.
-  const calls = [...(o?.riskiest ?? []).slice(0, 12), ...(o?.best ?? []).slice(0, 12)].filter((c) => c.symbol && verdict(asRisk(c)).key !== "calm").sort((a, b) => b.at - a.at);
-  if (calls.length < 6) return null;
-  const row = (key: string) => (
-    <ul className="flex shrink-0 items-center gap-8 pr-8" aria-hidden={key === "b"}>
-      {calls.map((c) => {
-        const v = verdict(asRisk(c));
-        return (
-          <li key={`${key}${c.mint}`} className="flex shrink-0 items-center gap-2 text-sm">
-            <span className={`size-1.5 rounded-full ${v.dot}`} />
-            <span className="text-text">{c.symbol}</span>
-            <span className="font-mono text-xs text-muted">
-              {v.label} · crash {pct(c.dump)}
-            </span>
-          </li>
-        );
-      })}
-    </ul>
-  );
+  const calls = [...(o?.riskiest ?? []).slice(0, 12), ...(o?.best ?? []).slice(0, 12)].filter((c) => c.symbol && verdict(asRisk(c)).key !== "calm").sort((a, b) => b.at - a.at).slice(0, 8);
+  if (calls.length < 4) return null;
   return (
     <div className="border-y border-border bg-surface">
       <div className="mx-auto flex max-w-300 items-center gap-6 px-4 md:px-8">
@@ -92,12 +76,20 @@ export function AiTicker() {
           <span className="size-1.5 rounded-full bg-emerald" />
           Kixo AI, latest calls
         </p>
-        <div className="ticker-mask min-w-0 flex-1 overflow-hidden">
-          <div className="ticker flex w-max">
-            {row("a")}
-            {row("b")}
-          </div>
-        </div>
+        <ul className="flex h-12 min-w-0 flex-1 flex-wrap items-center gap-x-8 overflow-hidden">
+          {calls.map((c) => {
+            const v = verdict(asRisk(c));
+            return (
+              <li key={c.mint} className="flex h-12 shrink-0 items-center gap-2 text-sm">
+                <span className={`size-1.5 rounded-full ${v.dot}`} />
+                <span className="text-text">{c.symbol}</span>
+                <span className="font-mono text-xs text-muted">
+                  {v.label} · crash {pct(c.dump)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
       </div>
     </div>
   );

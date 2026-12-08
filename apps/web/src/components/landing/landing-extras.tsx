@@ -1,9 +1,7 @@
 "use client";
-/* Landing: the numbers band (counts up once when it scrolls into view) and the
-   "Kixo AI auto trade, coming soon" section. Numbers come from the gateway where they
+/* Landing: the numbers band and the Kixo Insurance section. Numbers come from the gateway where they
    can; the fee and the demo balance are product facts. */
-import { useEffect, useRef, useState } from "react";
-import { Check } from "lucide-react";
+import { useEffect, useState } from "react";
 import { GATEWAY_HTTP } from "@/lib/gateway";
 import { TradeNowButton } from "@/components/account/auth-gate";
 import { buttonClass } from "@/components/ui/button";
@@ -22,38 +20,6 @@ function useOverview() {
   return o;
 }
 
-/** A number that counts up from 0 the first time it is seen. */
-function CountUp({ to, format }: { to: number; format: (v: number) => string }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    let raf = 0;
-    const io = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
-      io.disconnect();
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        setV(to);
-        return;
-      }
-      const t0 = performance.now();
-      const step = (t: number) => {
-        const k = Math.min(1, (t - t0) / 1200);
-        setV(to * (1 - Math.pow(1 - k, 3)));
-        if (k < 1) raf = requestAnimationFrame(step);
-      };
-      raf = requestAnimationFrame(step);
-    });
-    io.observe(el);
-    return () => {
-      io.disconnect();
-      cancelAnimationFrame(raf);
-    };
-  }, [to]);
-  return <span ref={ref}>{format(v)}</span>;
-}
-
 export function NumbersBand() {
   const o = useOverview();
   const trained = o?.model?.coins ?? 487_368;
@@ -70,7 +36,7 @@ export function NumbersBand() {
         {items.map((it) => (
           <div key={it.k} className="border-t border-border pt-5">
             <dd className="font-mono text-3xl tabular-nums text-text md:text-4xl">
-              <CountUp to={it.to} format={it.f} />
+              {it.f(it.to)}
             </dd>
             <dt className="mt-2 text-sm text-text-2">{it.k}</dt>
           </div>
@@ -80,51 +46,66 @@ export function NumbersBand() {
   );
 }
 
-const ROADMAP = [
-  { done: true, title: "Reads every launch", body: "The first 2 minutes of every new Solana coin, and who bought it" },
-  { done: true, title: "Calls Danger", body: "Live on Sol Radar, the trade page and the AI page" },
-  { done: true, title: "Gets you out", body: "Rug exit sells your demo position when the dev sells or the AI says Danger" },
-  { done: false, title: "Trades for you", body: "Kixo AI auto trade buys and sells on its own, under your limits" },
-];
+type Stats = {
+  design?: { payout: number; trigger: number } | null;
+  record?: { offered: { coins: number; crashed: number | null }; too_risky: { coins: number; crashed: number | null } };
+};
 
-export function AutoTradeSoon() {
-  const o = useOverview();
+/** Kixo Insurance on the landing: the offer and its live record, insured coins against the
+ *  ones Kixo AI refused (/shield/stats). Without the record yet, the offer alone. */
+export function InsuranceBand() {
+  const [st, setSt] = useState<Stats | null>(null);
+  useEffect(() => {
+    fetch(`${GATEWAY_HTTP}/shield/stats`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setSt)
+      .catch(() => setSt(null));
+  }, []);
+  const r = st?.record;
+  const ready = !!r && r.offered.coins + r.too_risky.coins >= 50;
+  const pct = (v: number | null | undefined) => (v == null ? "–" : `${(v * 100).toFixed(1)}%`);
+  const row = (label: string, coins: number, crashed: number | null, good: boolean) => (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-2">
+      <p className="text-sm text-text">
+        {label} <span className="font-mono text-xs text-muted">· {coins.toLocaleString("en-US")} coins</span>
+      </p>
+      <p className={`row-span-2 text-right font-mono text-3xl leading-none tabular-nums ${good ? "text-emerald" : "text-negative"}`}>{pct(crashed)}</p>
+      <div className="h-2 overflow-hidden rounded-full bg-surface-3">
+        <div className="h-full rounded-full" style={{ width: `${Math.max(2, (crashed ?? 0) * 100)}%`, background: good ? "#2ee59d" : "#ff4d5e" }} />
+      </div>
+    </div>
+  );
   return (
     <section className="border-b border-border">
       <div className="mx-auto grid max-w-300 gap-12 px-4 py-20 md:px-8 lg:grid-cols-2 lg:items-center">
         <Reveal>
-          <p className="font-mono text-xs text-cyan">Coming soon</p>
-          <h2 className="mt-3 text-3xl font-medium leading-tight text-text md:text-4xl">Kixo AI auto trade is in training</h2>
+          <p className="font-mono text-xs text-emerald">Kixo Insurance</p>
+          <h2 className="mt-3 text-3xl font-medium leading-tight text-text md:text-4xl">Insure a new coin for cents. Get 70% back if it rugs</h2>
           <p className="mt-4 text-base leading-7 text-text-2">
-            We are training Kixo AI on every new Solana launch, every night. Before it trades for you, it has to prove it makes money after fees on coins it has never seen. It launches soon. Until then, practise with Kixo AI&apos;s calls on the demo account.
+            Kixo AI prices every new coin from its first two minutes. A calm coin costs cents to insure. If it falls 70% within the hour, 70% of your buy lands in your Insurance wallet, with the chart as proof. Coins the AI expects to crash get no cover at all. Demo money for now.
           </p>
-          <div className="mt-8">
-            <TradeNowButton className={buttonClass("primary", "lg")}>Start on demo today</TradeNowButton>
+          <div className="mt-8 flex flex-wrap items-center gap-3">
+            <TradeNowButton className={buttonClass("primary", "lg")}>Start on demo</TradeNowButton>
+            <a href="/insurance" className={buttonClass("ghost", "lg")}>
+              See the live record
+            </a>
           </div>
         </Reveal>
 
         <Reveal delay={100}>
-          <div className="overflow-hidden rounded-2xl border border-border bg-bg">
-            <div className="flex items-center justify-between border-b border-border px-5 py-3">
-              <span className="text-sm text-text">Kixo AI</span>
-              <span className="font-mono text-xs text-muted">{o?.model?.coins ? `${o.model.coins.toLocaleString("en-US")} launches · retrained nightly` : "retrained nightly"}</span>
+          <div className="rounded-2xl border border-border bg-surface p-6">
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-sm text-text">Live record, last 48 hours</p>
+              <p className="font-mono text-xs text-muted">crashed within the hour</p>
             </div>
-            <ol className="flex flex-col">
-              {ROADMAP.map((r, i) => (
-                <li key={r.title} className="flex gap-4 border-b border-border px-5 py-4 last:border-0">
-                  <span className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border ${r.done ? "border-positive/40 text-positive" : "border-cyan/40 text-cyan"}`}>
-                    {r.done ? <Check size={14} strokeWidth={1.5} /> : <span className="font-mono text-xs">{i + 1}</span>}
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="flex flex-wrap items-center gap-2 text-sm text-text">
-                      {r.title}
-                      {!r.done && <span className="font-mono text-xs text-cyan">Launching soon</span>}
-                    </p>
-                    <p className="mt-1 text-sm leading-6 text-text-2">{r.body}</p>
-                  </div>
-                </li>
-              ))}
-            </ol>
+            {ready && r ? (
+              <div className="mt-6 flex flex-col gap-6">
+                {row("Insured", r.offered.coins, r.offered.crashed, true)}
+                {row("Refused by Kixo AI", r.too_risky.coins, r.too_risky.crashed, false)}
+              </div>
+            ) : (
+              <p className="mt-6 text-sm text-text-2">Tested before launch on 458,539 past coins: insurance was offered on 80% of them, and paid out on 0.57% of policies</p>
+            )}
           </div>
         </Reveal>
       </div>

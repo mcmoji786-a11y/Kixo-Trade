@@ -264,7 +264,7 @@ export function FinalCta() {
     <section className="border-t border-border bg-surface">
       <div className="mx-auto flex max-w-300 flex-col items-start gap-8 px-4 py-28 md:flex-row md:items-center md:justify-between md:px-8">
         <div>
-          <h2 className="max-w-2xl text-4xl font-medium leading-tight text-text md:text-5xl">Catch the next launch. Skip the next rug</h2>
+          <h2 className="max-w-2xl text-4xl font-medium leading-tight text-text md:text-5xl">The next launch is minutes away</h2>
           <p className="mt-2 text-text-2">Free to use. Sign up with Google or email and start with $10,000 of demo money</p>
         </div>
         <ButtonLink href="/discover" size="lg">
