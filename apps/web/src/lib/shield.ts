@@ -102,3 +102,21 @@ export const myInsurance = () =>
 export const claimProof = (id: number) => req<ClaimProof>(`/shield/claim/${id}`, true);
 /** Moves one claim (or all waiting ones) from the Insurance wallet to the main balance. */
 export const moveClaims = (id?: number) => req<{ moved_usd: number; claims: number; cash_usd: number | null }>("/shield/move", true, id == null ? {} : { id });
+
+export type FeedItem = {
+  id: number;
+  handle: string | null;
+  avatar: string | null;
+  mint: string;
+  symbol: string;
+  cover_usd: number;
+  premium_usd: number;
+  payout_usd: number | null;
+  payout_rate: number;
+  status: ShieldCover["status"];
+  low_x: number | null;
+  bought_at: string;
+  settled_at: string | null;
+};
+/** The latest policies on Kixo (public names only). */
+export const shieldFeed = () => req<{ items: FeedItem[] }>("/shield/feed");

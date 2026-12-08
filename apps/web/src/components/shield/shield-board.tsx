@@ -7,7 +7,8 @@ import { useAccount } from "@/lib/account";
 import { refreshDemo } from "@/lib/demo";
 import { updateSettings, useSettings } from "@/lib/settings";
 import { pushToast } from "@/lib/toast";
-import { claimProof, moveClaims, myInsurance, shieldStats, type ClaimProof, type Mine, type ShieldCover, type ShieldStats } from "@/lib/shield";
+import { claimProof, moveClaims, myInsurance, shieldFeed, shieldStats, type ClaimProof, type FeedItem, type Mine, type ShieldCover, type ShieldStats } from "@/lib/shield";
+import { TraderAvatar } from "@/components/social/social-bits";
 
 const money = (v: number) => v.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const pct = (v: number | null | undefined, d = 1) => (v == null ? "–" : `${(v * 100).toFixed(d)}%`);
@@ -60,6 +61,8 @@ export function ShieldBoard() {
 
       <Wallet />
 
+      <Feed />
+
       <Steps payout={payout} fall={fall} />
 
       {s && s.refused_crashed.length > 0 && <Refused s={s} />}
@@ -99,58 +102,71 @@ function AutoInsureButton() {
   );
 }
 
-/** The live record as a picture: every recent coin is a dot, insured on the left and refused
- *  on the right, green if it held and red if it fell past the trigger. */
+/** The live record: every coin Kixo AI read in the window, insured or refused, split by how
+ *  far it fell in the hour after the read. */
 function Picture({ s, err }: { s: ShieldStats | null; err: boolean }) {
   const dots = s?.dots ?? [];
   const trigger = s?.design?.trigger ?? 0.3;
-  const insured = dots.filter((x) => x[0] === 1);
-  const refused = dots.filter((x) => x[0] === 0);
   const r = s?.record;
-  const ready = insured.length + refused.length >= 12;
+  const ready = !!r && r.offered.coins + r.too_risky.coins >= 12;
+  const split = (ok: number) => {
+    const xs = dots.filter((d) => d[0] === ok).map((d) => d[1]);
+    const n = xs.length || 1;
+    return { calm: xs.filter((x) => x > 0.7).length / n, dip: xs.filter((x) => x <= 0.7 && x > trigger).length / n, crash: xs.filter((x) => x <= trigger).length / n, n: xs.length };
+  };
   return (
     <div className="rounded-2xl border border-border bg-surface p-5">
-      <div className="flex items-baseline justify-between gap-3">
-        <p className="text-sm text-text">Last {s?.window_h ?? 48} hours, every coin Kixo AI read</p>
-        <p className="flex items-center gap-3 text-[11px] text-muted">
-          <span className="flex items-center gap-1.5">
-            <Dot color={GREEN} /> held
-          </span>
-          <span className="flex items-center gap-1.5">
-            <Dot color={RED} /> fell {Math.round((1 - trigger) * 100)}%+
-          </span>
-        </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <p className="text-sm text-text">Live record, last {s?.window_h ?? 48} hours</p>
+        <p className="text-[11px] text-muted">Every coin Kixo AI read, and how far it fell in the hour after</p>
       </div>
       {!ready ? (
-        <p className="my-10 text-center text-sm text-text-2">{err ? "The live record is not available right now" : "The record fills as the first insured hour ends. Each coin will appear here as a dot"}</p>
+        <p className="my-10 text-center text-sm text-text-2">{err ? "The live record is not available right now" : "The record fills as the first insured hour ends"}</p>
       ) : (
-        <div className="mt-5 grid grid-cols-2 gap-5">
-          <Field label="Insured" coins={r?.offered.coins ?? insured.length} crashed={r?.offered.crashed ?? null} dots={insured} trigger={trigger} good />
-          <Field label="Refused by Kixo AI" coins={r?.too_risky.coins ?? refused.length} crashed={r?.too_risky.crashed ?? null} dots={refused} trigger={trigger} />
-        </div>
+        <>
+          <div className="mt-6 flex flex-col gap-6">
+            <Group label="Insured" coins={r.offered.coins} crashed={r.offered.crashed} mix={split(1)} good />
+            <Group label="Refused by Kixo AI" coins={r.too_risky.coins} crashed={r.too_risky.crashed} mix={split(0)} />
+          </div>
+          <div className="mt-5 flex flex-wrap gap-x-5 gap-y-1 border-t border-border pt-3 text-[11px] text-muted">
+            <Key color="#2ee59d" opacity={0.55} label="fell under 30%" />
+            <Key color="#7b807c" label="fell 30 to 70%" />
+            <Key color={RED} label={`fell ${Math.round((1 - trigger) * 100)}% or more: insurance pays`} />
+          </div>
+        </>
       )}
     </div>
   );
 }
 
-function Dot({ color }: { color: string }) {
-  return <span className="inline-block h-2 w-2 rounded-full" style={{ background: color }} aria-hidden="true" />;
+function Key({ color, label, opacity = 1 }: { color: string; label: string; opacity?: number }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className="h-2 w-3 rounded-sm" style={{ background: color, opacity }} aria-hidden="true" />
+      {label}
+    </span>
+  );
 }
 
-function Field({ label, coins, crashed, dots, trigger, good }: { label: string; coins: number; crashed: number | null; dots: [number, number][]; trigger: number; good?: boolean }) {
-  // Crashed coins first, so the share reads at a glance.
-  const sorted = [...dots].sort((a, b) => a[1] - b[1]);
+function Group({ label, coins, crashed, mix, good }: { label: string; coins: number; crashed: number | null; mix: { calm: number; dip: number; crash: number; n: number }; good?: boolean }) {
+  // Without a sample, the bar shows only the share that crashed.
+  const crash = mix.n ? mix.crash : (crashed ?? 0);
+  const dip = mix.n ? mix.dip : 0;
+  const calm = Math.max(0, 1 - crash - dip);
+  const seg = (w: number, color: string, opacity = 1) => (w > 0 ? <span style={{ width: `${w * 100}%`, background: color, opacity }} className="h-full" /> : null);
   return (
-    <div>
-      <p className="text-xs text-muted">{label}</p>
-      <p className={`mt-1 font-mono text-3xl tabular-nums ${good ? "text-emerald" : "text-negative"}`}>{pct(crashed, 0)}</p>
+    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-4 gap-y-2">
       <p className="text-xs text-text-2">
-        crashed, of <span className="font-mono tabular-nums">{coins.toLocaleString()}</span> coins
+        <span className="text-sm text-text">{label}</span> · <span className="font-mono tabular-nums">{coins.toLocaleString()}</span> coins
       </p>
-      <div className="mt-4 flex flex-wrap gap-1" aria-hidden="true">
-        {sorted.slice(0, 120).map((x, i) => (
-          <span key={i} className="h-2.5 w-2.5 rounded-full" style={{ background: x[1] <= trigger ? RED : GREEN, opacity: x[1] <= trigger ? 1 : 0.35 + 0.65 * Math.min(1, x[1]) }} />
-        ))}
+      <p className={`row-span-2 text-right font-mono text-3xl leading-none tabular-nums ${good ? "text-emerald" : "text-negative"}`}>
+        {pct(crashed, 1)}
+        <span className="mt-1 block text-[11px] font-normal text-muted">crashed</span>
+      </p>
+      <div className="flex h-2.5 overflow-hidden rounded-full bg-surface-3" role="img" aria-label={`${label}: ${pct(crashed, 1)} crashed`}>
+        {seg(calm, GREEN, 0.55)}
+        {seg(dip, "#7b807c")}
+        {seg(crash, RED)}
       </div>
     </div>
   );
@@ -536,5 +552,91 @@ function Stat({ k, v }: { k: string; v: string }) {
       <dt className="text-xs text-muted">{k}</dt>
       <dd className="mt-0.5 font-mono text-base tabular-nums text-text">{v}</dd>
     </div>
+  );
+}
+
+const since = (iso: string) => {
+  const t = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  return t < 60 ? "just now" : t < 3600 ? `${Math.floor(t / 60)}m ago` : t < 86400 ? `${Math.floor(t / 3600)}h ago` : `${Math.floor(t / 86400)}d ago`;
+};
+
+/** Live policies: who on Kixo insured what, and how each ended (public names only). */
+function Feed() {
+  const [items, setItems] = useState<FeedItem[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      shieldFeed()
+        .then((r) => alive && setItems(r.items))
+        .catch(() => alive && setItems((x) => x ?? []));
+    load();
+    const t = setInterval(load, 15_000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return (
+    <section>
+      <div className="flex items-baseline justify-between">
+        <h2 className="flex items-center gap-2 text-sm text-text">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald" aria-hidden="true" />
+          Live policies
+        </h2>
+        <p className="text-xs text-muted">Demo money · names shown for public profiles</p>
+      </div>
+      {items == null ? (
+        <p className="mt-3 text-xs text-muted">Loading</p>
+      ) : items.length === 0 ? (
+        <p className="mt-3 text-sm text-text-2">No policies yet</p>
+      ) : (
+        <div className="mt-3 overflow-x-auto">
+          <table className="w-full min-w-[560px] text-xs tabular-nums">
+            <thead>
+              <tr className="border-b border-border text-left text-muted">
+                <th className="py-2 font-normal">Trader</th>
+                <th className="py-2 font-normal">Coin</th>
+                <th className="py-2 text-right font-normal">Covered</th>
+                <th className="py-2 text-right font-normal">Premium</th>
+                <th className="py-2 text-right font-normal">Result</th>
+                <th className="py-2 text-right font-normal">When</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((x) => (
+                <tr key={x.id} className="border-b border-border/60">
+                  <td className="py-2">
+                    {x.handle ? (
+                      <Link href={`/u/${x.handle}`} className="flex items-center gap-2 text-text hover:text-emerald">
+                        <TraderAvatar handle={x.handle} src={x.avatar} size={22} />@{x.handle}
+                      </Link>
+                    ) : (
+                      <span className="text-text-2">A trader</span>
+                    )}
+                  </td>
+                  <td className="py-2">
+                    <Link href={`/token/${x.mint}`} className="text-text hover:text-emerald">
+                      {x.symbol || `${x.mint.slice(0, 4)}…`}
+                    </Link>
+                  </td>
+                  <td className="py-2 text-right font-mono text-text-2">{money(Number(x.cover_usd))}</td>
+                  <td className="py-2 text-right font-mono text-text-2">{money(Number(x.premium_usd))}</td>
+                  <td className="py-2 text-right">
+                    {x.status === "active" ? (
+                      <span className="text-text-2">Covering</span>
+                    ) : x.status === "paid" ? (
+                      <span className="text-emerald">Paid {money(Number(x.payout_usd ?? 0))}</span>
+                    ) : (
+                      <span className="text-muted">Ended, no rug</span>
+                    )}
+                  </td>
+                  <td className="py-2 text-right text-muted">{since(x.bought_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }

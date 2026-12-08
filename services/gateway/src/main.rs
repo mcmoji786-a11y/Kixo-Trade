@@ -372,6 +372,7 @@ async fn main() -> Result<()> {
         .route("/demo/reset", axum::routing::post(demo::reset))
         .route("/shield/mine", get(shield::mine))
         .route("/shield/quote", get(shield::quote))
+        .route("/shield/feed", get(shield::feed))
         .route("/shield/move", axum::routing::post(shield::move_claims))
         .route("/shield/claim/{id}", get(shield::claim))
         .route("/shield/stats", get(shield::stats))

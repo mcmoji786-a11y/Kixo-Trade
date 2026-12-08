@@ -376,6 +376,56 @@ pub async fn mine(State(c): State<DemoCtx>, headers: HeaderMap) -> Result<Json<V
     Ok(Json(json!({ "covers": v, "wallet_usd": ((wallet * 100.0).round() / 100.0).max(0.0), "claims_waiting": waiting.len(), "wallet_ready": v.as_array().and_then(|a| a.first()).is_none_or(|r| r.get("moved_at").is_some()) })))
 }
 
+/// `GET /shield/feed`: the latest policies on Kixo, newest first: who (their public trader
+/// name, or "A trader" when they have none or keep it private), the coin, the cover and how
+/// it ended. Amounts are demo money. Cached for 15 seconds.
+pub async fn feed(State(c): State<DemoCtx>) -> Json<Value> {
+    static CACHE: Mutex<Option<(Instant, Value)>> = Mutex::new(None);
+    if let Some((at, v)) = CACHE.lock().expect("shield feed lock").as_ref() {
+        if at.elapsed() < Duration::from_secs(15) {
+            return Json(v.clone());
+        }
+    }
+    let rows = c
+        .acct
+        .rest(reqwest::Method::GET, "demo_shields?status=neq.void&select=id,user_id,mint,symbol,cover_usd,premium_usd,payout_rate,status,payout_usd,low_x,bought_at,settled_at&order=id.desc&limit=40", None)
+        .await
+        .ok()
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+    let mut ids: Vec<&str> = rows.iter().filter_map(|r| r["user_id"].as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let people: std::collections::HashMap<String, (String, String)> = if ids.is_empty() {
+        Default::default()
+    } else {
+        c.acct
+            .rest(reqwest::Method::GET, &format!("trader_profiles?user_id=in.({})&public=eq.true&select=user_id,handle,avatar_url", ids.join(",")), None)
+            .await
+            .ok()
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| Some((p["user_id"].as_str()?.to_string(), (p["handle"].as_str()?.to_string(), p["avatar_url"].as_str().unwrap_or("").to_string()))))
+            .collect()
+    };
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|r| {
+            let who = r["user_id"].as_str().and_then(|u| people.get(u));
+            json!({
+                "id": r["id"], "handle": who.map(|w| w.0.clone()), "avatar": who.map(|w| w.1.clone()).filter(|a| !a.is_empty()),
+                "mint": r["mint"], "symbol": r["symbol"], "cover_usd": r["cover_usd"], "premium_usd": r["premium_usd"],
+                "payout_usd": r["payout_usd"], "payout_rate": r["payout_rate"], "status": r["status"], "low_x": r["low_x"],
+                "bought_at": r["bought_at"], "settled_at": r["settled_at"],
+            })
+        })
+        .collect();
+    let v = json!({ "items": items });
+    *CACHE.lock().expect("shield feed lock") = Some((Instant::now(), v.clone()));
+    Json(v)
+}
+
 #[derive(Deserialize)]
 pub struct MoveIn {
     /// One claim, or every waiting claim when absent.
