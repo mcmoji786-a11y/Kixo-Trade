@@ -68,7 +68,7 @@ export function LoginPanel({ next: nextProp, inPopup = false, onDone }: { next?:
         ) : step === "choose" ? (
           <>
             <h1 className="text-xl font-medium text-text">Sign in to Kixo</h1>
-            <p className="mt-1 text-sm text-text-2">Track Solana memecoins, wallets and your sniper in one account</p>
+            <p className="mt-1 text-sm text-text-2">Track Solana memecoins, wallets and your trades in one account</p>
 
             <div className="mt-6 flex flex-col gap-2">
               <MethodButton onClick={() => run("google", () => signInWithGoogle(next))} busy={busy === "google"} disabled={!!busy} icon={<GoogleMark />}>

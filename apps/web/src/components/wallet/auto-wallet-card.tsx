@@ -43,7 +43,7 @@ export function AutoWalletCard() {
           <p className="flex items-center gap-2 text-sm font-medium text-text">
             <Bot size={16} strokeWidth={1.5} className="text-emerald" /> Auto-trade wallet
           </p>
-          <p className="mt-1 text-xs leading-5 text-text-2">Lets orders, grids, copies, the sniper and the AI agent trade 24/7, even when Kixo is closed</p>
+          <p className="mt-1 text-xs leading-5 text-text-2">Lets orders, grids, copies and the AI agent trade 24/7, even when Kixo is closed</p>
         </div>
         {data.exists && (
           <span className={`rounded-md border px-2 py-0.5 text-xs ${data.paused ? "border-warning/40 text-warning" : "border-emerald/40 text-emerald"}`}>{data.paused ? "Paused" : "Active"}</span>

@@ -7,7 +7,7 @@
    where the sidebar is hidden, the card shows in the middle. */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Check, MousePointerClick, Search, Wallet, X, type LucideIcon } from "lucide-react";
-import { AiWords, CommunityPeople, DemoCount, FirstSteps, MarksLegend, RadarLive, SearchTry, SniperRule } from "./tour-previews";
+import { AiWords, CommunityPeople, DemoCount, FirstSteps, MarksLegend, RadarLive, SearchTry } from "./tour-previews";
 import { KixoMark } from "@/components/brand";
 import { useAccount } from "@/lib/account";
 import { useFeatures } from "@/lib/features";
@@ -21,7 +21,7 @@ export function startTour() {
   window.dispatchEvent(new Event(EVENT));
 }
 
-type Extra = "demo" | "search" | "radar" | "ai" | "sniper" | "community" | "marks";
+type Extra = "demo" | "search" | "radar" | "ai" | "community" | "marks";
 export type Step = { anchor: string | null; icon: LucideIcon | "brand"; title: string; body: string; extra?: Extra };
 
 const navIcon = (slug: string): LucideIcon => NAV_GROUPS.flatMap((g) => g.items).find((i) => i.slug === slug)?.icon ?? Check;
@@ -33,7 +33,6 @@ const STEPS: Step[] = [
   { anchor: "nav-discover", icon: navIcon("discover"), title: "Discover", body: "Trending coins with price, volume and safety at a glance. Tap a row to trade it" },
   { anchor: "nav-radar", icon: navIcon("radar"), title: "Sol Radar", body: "New coins the second they launch, each with a safety score and the risk checks behind it", extra: "radar" },
   { anchor: "nav-ai", icon: navIcon("ai"), title: "Kixo AI", body: "One word per coin, from a model trained on thousands of launches. Ask it anything about Solana too", extra: "ai" },
-  { anchor: "nav-sniper", icon: navIcon("sniper"), title: "Sniper", body: "Rules that buy new coins for you and sell them on your terms", extra: "sniper" },
   { anchor: "nav-smart-money", icon: navIcon("smart-money"), title: "Smart Money", body: "Wallets that keep making money. Watch them, or copy their trades on demo" },
   { anchor: "nav-wallets", icon: navIcon("wallets"), title: "Wallet Monitor", body: "Follow any wallet. Its buys and sells reach you here, or by Email, Telegram and Discord" },
   { anchor: "nav-community", icon: navIcon("community"), title: "Community", body: "Follow Kixo traders, watch their trades live and copy one with a tap. Your profile is ready", extra: "community" },
@@ -234,7 +233,7 @@ export function Tour({
         )}
         {step.extra && (
           <div className="mt-4">
-            {step.extra === "demo" ? <DemoCount /> : step.extra === "search" ? <SearchTry onDone={forward} /> : step.extra === "radar" ? <RadarLive /> : step.extra === "ai" ? <AiWords /> : step.extra === "sniper" ? <SniperRule /> : step.extra === "marks" ? <MarksLegend /> : <CommunityPeople />}
+            {step.extra === "demo" ? <DemoCount /> : step.extra === "search" ? <SearchTry onDone={forward} /> : step.extra === "radar" ? <RadarLive /> : step.extra === "ai" ? <AiWords /> : step.extra === "marks" ? <MarksLegend /> : <CommunityPeople />}
           </div>
         )}
         {last && finale && <div className="mt-4">{finale(close)}</div>}

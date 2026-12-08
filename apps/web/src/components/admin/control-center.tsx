@@ -14,8 +14,8 @@ type State = "on" | "maintenance" | "off";
 
 const GROUPS: { name: string; keys: string[] }[] = [
   { name: "Markets", keys: ["discover", "radar", "trade_page", "chart_marks", "tv_chart", "onchain_top", "news", "x_tracker", "kol_tracker"] },
-  { name: "Trading", keys: ["real_trading", "quick_buy", "demo", "demo_orders", "sniper", "sniper_backtest", "grid_trading", "copy_trading", "rug_exit", "loss_limit", "kixo_sender", "strategy_library"] },
-  { name: "Kixo AI", keys: ["ai_risk", "ai_early", "shield", "kixo_pay", "wallet_scan", "ai_analysis", "ai_alerts", "ai_chat", "ai_autotrade", "auto_wallet", "safety_score", "danger_warning", "dev_record", "dev_api", "voice_agent"] },
+  { name: "Trading", keys: ["real_trading", "quick_buy", "demo", "demo_orders", "grid_trading", "copy_trading", "rug_exit", "loss_limit", "kixo_sender"] },
+  { name: "Kixo AI", keys: ["ai_risk", "ai_early", "shield", "kixo_pay", "wallet_scan", "ai_analysis", "ai_alerts", "ai_chat", "auto_wallet", "safety_score", "danger_warning", "dev_record", "dev_api", "voice_agent"] },
   { name: "Wallets and money", keys: ["kixo_wallet", "wallet_deposits", "card_deposits", "wallet_monitor", "wallet_tracker", "wallet_labels", "smart_money", "portfolio", "pnl_calendar"] },
   { name: "Community", keys: ["social", "posts", "messages", "callouts", "profile_setup", "competition", "share_cards", "coin_share", "replay", "replay_share", "achievements", "weekly_recap"] },
   { name: "Growth and alerts", keys: ["rewards", "referrals", "price_alerts", "milestone_alerts", "alert_delivery", "notes", "tour"] },
@@ -166,7 +166,7 @@ function EmergencyCard({ live, onSaved }: { live: Features; onSaved: (f: Feature
   const [note, setNote] = useState<string | null>(null);
   const halted = (live.halted ?? []).length > 0;
   const go = async (halt: boolean) => {
-    if (halt && !confirm("Stop all trading now? Real trades, orders, the sniper, copy and grid trading, auto-trade and deposits turn off for everyone.")) return;
+    if (halt && !confirm("Stop all trading now? Real trades, orders, copy and grid trading, auto-trade and deposits turn off for everyone.")) return;
     setBusy(true);
     setNote(null);
     try {

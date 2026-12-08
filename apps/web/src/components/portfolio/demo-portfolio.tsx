@@ -5,7 +5,7 @@
    trade grouped by day. */
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDownLeft, ArrowDownRight, ArrowUpRight, Award, Banknote, Bot, CircleDollarSign, Crosshair, Flame, History, Image as ImageIcon, Loader2, PieChart, Receipt, RotateCcw, Target, TrendingDown, Trophy, Wallet } from "lucide-react";
+import { ArrowDownLeft, ArrowDownRight, ArrowUpRight, Award, Banknote, Bot, CircleDollarSign, Flame, History, Image as ImageIcon, Loader2, PieChart, Receipt, RotateCcw, Target, TrendingDown, Trophy, Wallet } from "lucide-react";
 import { orderError, resetDemo, useDemo, type DemoTrade } from "@/lib/demo";
 import { pushToast } from "@/lib/toast";
 import { useFeatures } from "@/lib/features";
@@ -54,8 +54,6 @@ export function DemoPortfolio() {
   const volume = round.reduce((a, t) => a + t.usd, 0);
   const best = sells.reduce<DemoTrade | null>((b, t) => (!b || (t.realized_usd ?? 0) > (b.realized_usd ?? 0) ? t : b), null);
   const worst = sells.reduce<DemoTrade | null>((b, t) => (!b || (t.realized_usd ?? 0) < (b.realized_usd ?? 0) ? t : b), null);
-  const sniperSells = sells.filter((t) => t.source === "sniper");
-  const sniperPnl = sniperSells.reduce((a, t) => a + (t.realized_usd ?? 0), 0);
   const shown = (allRounds ? trades ?? [] : round).filter((t) => (filter === "all" ? true : filter === "buys" ? t.side === "buy" : filter === "sells" ? t.side === "sell" : filter === "wins" ? (t.realized_usd ?? 0) > 0 : (t.realized_usd ?? 0) < 0));
   const opened = openedAt(trades ?? []);
   const points = equityPoints(account, round);
@@ -167,7 +165,6 @@ export function DemoPortfolio() {
         <Tile icon={<Receipt size={16} strokeWidth={1.75} />} k="Fees paid" v={money(fees)} sub={volume ? `${((fees / volume) * 100).toFixed(2)}% of volume` : undefined} />
         <Tile icon={<Trophy size={16} strokeWidth={1.75} />} k="Best trade" v={best?.realized_usd != null ? signed(best.realized_usd) : "—"} tone={best?.realized_usd ?? 0} sub={best?.symbol} />
         <Tile icon={<TrendingDown size={16} strokeWidth={1.75} />} k="Worst trade" v={worst?.realized_usd != null ? signed(worst.realized_usd) : "—"} tone={worst?.realized_usd ?? 0} sub={worst?.symbol} />
-        <Tile icon={<Crosshair size={16} strokeWidth={1.75} />} k="Sniper" v={sniperSells.length ? signed(sniperPnl) : "—"} tone={sniperPnl} sub={`${sniperSells.length} closed`} />
       </section>
 
       {/* Where it sits and where it came from */}

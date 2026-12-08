@@ -1,7 +1,7 @@
 import { KixoLogo } from "@/components/brand";
 import { SocialLinks } from "@/components/marketing/marketing-ui";
 import Link from "next/link";
-import { Bell, Check, Crosshair, KeyRound, Radar, Receipt, ShieldCheck, Sparkle, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, Check, KeyRound, Radar, Receipt, ShieldCheck, Sparkle, Users, Wallet, type LucideIcon } from "lucide-react";
 import { VerdictLegend } from "./live-preview";
 import { ButtonLink } from "@/components/ui/button";
 import { Reveal } from "./reveal";
@@ -42,10 +42,10 @@ const FEATURES: Feature[] = [
     moment: "verdicts",
   },
   {
-    icon: Crosshair,
-    title: "Sniper",
-    body: "Buys new coins the moment they match your rules, with safety, dev, bundle and AI filters.",
-    items: ["Test your rules on the last 24 hours of real launches", "Strategy Library, tested daily"],
+    icon: ShieldCheck,
+    title: "Kixo Insurance",
+    body: "Insure a new coin for cents: if it falls 70% within the hour, 70% of your buy comes back. Kixo AI sets the price and refuses the coins it expects to crash.",
+    items: ["Auto-insure every buy", "An Insurance wallet with the proof of each claim"],
   },
   {
     icon: Users,
@@ -287,7 +287,7 @@ export function SiteFooter() {
             <Link href="/ai" className="hover:text-text">Kixo AI</Link>
             <Link href="/callouts" className="hover:text-text">Callouts</Link>
             <Link href="/community" className="hover:text-text">Community</Link>
-            <Link href="/sniper" className="hover:text-text">Sniper</Link>
+            <Link href="/insurance" className="hover:text-text">Kixo Insurance</Link>
             <Link href="/smart-money" className="hover:text-text">Smart Money</Link>
             <Link href="/competition" className="hover:text-text">Competition</Link>
             <Link href="/#features" className="hover:text-text">Features</Link>

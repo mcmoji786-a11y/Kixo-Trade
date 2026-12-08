@@ -87,8 +87,10 @@ fn providers() -> Vec<Provider> {
 /// server with an open model on the GPU), in the same chat format as the others.
 const LOCAL_BRAIN: &str = "http://127.0.0.1:8092/v1/chat/completions";
 
-/// One answer from the first free provider that gives one (for background jobs such as
-/// turning a strategy write-up into rules); None when all are busy or none is set up.
+/// One answer from the first free provider that gives one, for background jobs; None when
+/// all are busy or none is set up. (Its first user, the Strategy Library, was removed with
+/// the Sniper on 2026-12-08.)
+#[allow(dead_code)]
 pub async fn complete(http: &reqwest::Client, system: &str, user: &str, max_tokens: u32) -> Option<String> {
     for p in providers() {
         let mut req = json!({

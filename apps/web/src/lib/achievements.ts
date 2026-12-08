@@ -44,7 +44,6 @@ export const ACHIEVEMENTS: { id: AchievementId; title: string; desc: string }[] 
   { id: "protected", title: "Protected", desc: "A stop loss or trailing stop sells for you" },
   { id: "took_profit", title: "Planned exit", desc: "A take profit or limit sell fills" },
   { id: "quick", title: "Quick draw", desc: "Buy with Quick Buy" },
-  { id: "sniper", title: "Sniper", desc: "The sniper bot trades for you" },
   { id: "grid", title: "Grid trader", desc: "A grid buys or sells for you" },
   { id: "copy", title: "Copycat", desc: "Copy a smart wallet's trade" },
 ];
@@ -107,7 +106,6 @@ export function progress(trades: TradeLike[], nowMs = Date.now()): Progress {
       if (dayRun >= 7) earn("day_streak_7", t.ts);
     }
     if (t.source === "quick") earn("quick", t.ts);
-    if (t.source === "sniper") earn("sniper", t.ts);
     if (t.source === "grid") earn("grid", t.ts);
     if (t.source === "copy") earn("copy", t.ts);
     if (t.side === "sell" && t.realized_usd != null) {

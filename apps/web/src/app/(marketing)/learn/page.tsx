@@ -9,7 +9,7 @@ import { SITE_URL } from "@/lib/site";
 
 export const metadata: Metadata = {
   title: "Learn Solana memecoin trading",
-  description: "Plain guides to Solana memecoin trading: what a trading terminal does, how to trade new tokens, spot rug pulls, use a sniper bot and track smart money.",
+  description: "Plain guides to Solana memecoin trading: what a trading terminal does, how to trade new tokens, spot rug pulls and track smart money.",
   alternates: { canonical: "/learn" },
   openGraph: { title: "Learn Solana memecoin trading · Kixo", url: "/learn" },
 };

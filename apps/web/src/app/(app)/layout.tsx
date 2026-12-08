@@ -5,7 +5,6 @@ import { Topbar } from "@/components/topbar";
 import { PriceAlertWatcher } from "@/components/token/price-alerts";
 import { AlertSync } from "@/components/alerts/alert-sync";
 import { ProductTour } from "@/components/tour/product-tour";
-import { SniperEngine } from "@/components/sniper/sniper-engine";
 import { RealOrderEngine } from "@/components/trade/order-engine";
 import { GridEngine } from "@/components/trade/grid-engine";
 import { CopyEngine } from "@/components/smart/copy-engine";
@@ -36,7 +35,6 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       <LiveNotifier />
       <ProductTour />
       <ProfileSetup />
-      <SniperEngine />
       <RealOrderEngine />
       <GridEngine />
       <CopyEngine />

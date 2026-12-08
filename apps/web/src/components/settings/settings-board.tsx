@@ -149,9 +149,6 @@ export function SettingsBoard() {
             <Row label="Take profit and stop loss" hint="When an exit order sells">
               <Switch on={s.notifications.exits} onChange={(v) => notes({ exits: v })} label="Take profit and stop loss" />
             </Row>
-            <Row label="Paper sniper" hint="Entries and exits of the sniper">
-              <Switch on={s.notifications.sniper} onChange={(v) => notes({ sniper: v })} label="Paper sniper" />
-            </Row>
             <Row label="Kixo AI alerts" hint="A sharp drop, a rug-like fall or a hot move coming on a coin you hold or have open">
               <Switch on={s.notifications.ai_alerts !== false} onChange={(v) => notes({ ai_alerts: v })} label="Kixo AI alerts" />
             </Row>
@@ -163,7 +160,7 @@ export function SettingsBoard() {
                 Start tour
               </button>
             </Row>
-            <Row label="Desktop notifications" hint="Used by price alerts, Wallet Monitor and the sniper when this tab is in the background">
+            <Row label="Desktop notifications" hint="Used by price alerts and Wallet Monitor when this tab is in the background">
               <DesktopPermission />
             </Row>
           </Card>

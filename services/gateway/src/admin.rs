@@ -597,11 +597,6 @@ impl AdminState {
     }
 
     /// Whether the daily loss limit is enforced (limits.rs).
-    /// Whether the sniper test on the last 24 hours is on.
-    pub fn sniper_backtest(&self) -> bool {
-        self.features.lock().expect("features lock").sniper_backtest
-    }
-
     /// Whether the database clean-up runs.
     pub fn db_cleanup(&self) -> bool {
         self.features.lock().expect("features lock").db_cleanup
@@ -623,10 +618,6 @@ impl AdminState {
 
     pub fn callouts(&self) -> bool {
         self.features.lock().expect("features lock").callouts
-    }
-
-    pub fn strategy_library(&self) -> bool {
-        self.features.lock().expect("features lock").strategy_library
     }
 
     pub fn dev_api(&self) -> bool {

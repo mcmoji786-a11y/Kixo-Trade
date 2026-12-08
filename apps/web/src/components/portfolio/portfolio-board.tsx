@@ -5,9 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Loader2, RefreshCw } from "lucide-react";
 
-import { pct, price, sol as fmtSol, usd } from "@/lib/gateway";
+import { pct, price, usd } from "@/lib/gateway";
 import { pnlByCoin, useActivity, usePortfolio, type CoinPnl, type Holding, type Trade } from "@/lib/portfolio";
-import { pnl as sniperPnl, useSniper } from "@/lib/sniper";
 import { CopyAddress, TokenLogo } from "@/components/token/token-bits";
 import { useMode } from "@/lib/demo";
 import { DemoPortfolio } from "./demo-portfolio";
@@ -144,7 +143,6 @@ function Board({ wallet, viewing, top }: { wallet: string; viewing: boolean; top
 
         <div className="flex min-w-0 flex-col gap-6">
           <Activity trades={act.data} error={act.error} symbolOf={symbolOf} solUsd={solUsd} />
-          {!viewing && <PaperSniper />}
         </div>
       </div>
     </div>
@@ -287,40 +285,6 @@ function Activity({ trades, error, symbolOf, solUsd }: { trades: Trade[] | null;
           )}
         </ul>
       )}
-    </section>
-  );
-}
-
-function PaperSniper() {
-  const { positions } = useSniper();
-  const closed = positions.filter((p) => p.exitTs);
-  const open = positions.length - closed.length;
-  const results = closed.map((p) => sniperPnl(p, null).sol ?? 0);
-  const total = results.reduce((a, b) => a + b, 0);
-  const wins = results.filter((x) => x > 0).length;
-  return (
-    <section className="rounded-xl border border-border bg-surface px-4 py-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-medium text-text">Sniper</h2>
-        <Link href="/sniper" className="text-xs text-text-2 hover:text-text">Open</Link>
-      </div>
-      <p className="mt-1 text-xs text-muted">
-        {positions.some((p) => p.account === "real") ? "Paper, demo and real SOL snipes, from their actual fills" : "Paper and demo snipes, not part of this wallet"}
-      </p>
-      <dl className="mt-4 grid grid-cols-3 gap-3 text-sm tabular-nums">
-        <div>
-          <dt className="text-xs text-text-2">Result</dt>
-          <dd className={`mt-1 ${tone(total)}`}>{closed.length ? fmtSol(total) : "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-text-2">Win rate</dt>
-          <dd className="mt-1 text-text">{closed.length ? `${Math.round((wins / closed.length) * 100)}%` : "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-text-2">Open</dt>
-          <dd className="mt-1 text-text">{open}</dd>
-        </div>
-      </dl>
     </section>
   );
 }

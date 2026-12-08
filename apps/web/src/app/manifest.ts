@@ -5,7 +5,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Kixo – Solana Memecoin Trading Terminal",
     short_name: "Kixo",
-    description: "Trade Solana memecoins: new launches, safety scores, sniper, smart money and a free demo account.",
+    description: "Trade Solana memecoins: new launches, safety scores, Kixo AI, smart money and a free demo account.",
     start_url: "/discover",
     scope: "/",
     display: "standalone",

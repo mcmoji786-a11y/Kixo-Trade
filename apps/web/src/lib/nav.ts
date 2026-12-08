@@ -7,7 +7,6 @@ import {
   Brain,
   ChartPie,
   Compass,
-  Crosshair,
   Gift,
   LifeBuoy,
   Megaphone,
@@ -38,7 +37,6 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     label: "Tools",
     items: [
-      { slug: "sniper", label: "Sniper", phase: "Phase 1", icon: Crosshair, live: true },
       { slug: "ai", label: "Kixo AI", phase: "Phase 2", icon: ScanSearch, live: true },
       { slug: "insurance", label: "Kixo Insurance", phase: "Phase 2", icon: ShieldCheck, live: true },
       { slug: "smart-money", label: "Smart Money", phase: "Phase 1", icon: Brain, live: true },
@@ -71,4 +69,4 @@ export const NAV_GROUPS: NavGroup[] = [
 export const NAV: NavItem[] = NAV_GROUPS.flatMap((g) => g.items);
 
 /** Sections that have their own page and must not use the placeholder route. */
-export const BUILT = new Set(["discover", "radar", "smart-money", "wallets", "tracker", "sniper", "rewards", "portfolio", "competition", "settings", "support", "news", "ai", "community", "kols", "x-tracker", "callouts", "messages"]);
+export const BUILT = new Set(["discover", "radar", "smart-money", "wallets", "tracker", "rewards", "portfolio", "competition", "settings", "support", "news", "ai", "community", "kols", "x-tracker", "callouts", "messages"]);

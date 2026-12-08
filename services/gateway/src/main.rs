@@ -20,7 +20,6 @@ mod devs;
 mod dex;
 mod growth;
 mod settings;
-mod strategies;
 mod alerts;
 mod cleanup;
 mod cashback;
@@ -462,7 +461,7 @@ async fn main() -> Result<()> {
         .route("/replay/shared/{id}", get(replay::shared))
         .route("/replay/{mint}", get(replay::handler))
         .with_state(replay::ReplayCtx { app: state.clone(), admin: admin_state.clone(), acct: acct.clone() });
-    let ai_routes: Router<Arc<AppState>> = Router::new().route("/ai/risk", get(ai_risk::get_risk)).route("/ai/overview", get(ai_risk::overview)).route("/ai/proofs", get(ai_risk::proofs)).route("/ai/similar", get(ai_risk::similar)).route("/ai/market", get(ai_risk::market)).route("/ai/scalp", axum::routing::post(ai_risk::scalp)).route("/sniper/backtest", axum::routing::post(ai_risk::backtest)).with_state(ai_ctx);
+    let ai_routes: Router<Arc<AppState>> = Router::new().route("/ai/risk", get(ai_risk::get_risk)).route("/ai/overview", get(ai_risk::overview)).route("/ai/proofs", get(ai_risk::proofs)).route("/ai/similar", get(ai_risk::similar)).route("/ai/market", get(ai_risk::market)).route("/ai/scalp", axum::routing::post(ai_risk::scalp)).with_state(ai_ctx);
     let voice_routes: Router<Arc<AppState>> = Router::new()
         .route("/voice/health", get(voice::health))
         .route("/voice/tts", axum::routing::post(voice::tts))
@@ -545,19 +544,6 @@ async fn main() -> Result<()> {
         .route("/v1/kols/coins", get(devapi::v1_kols))
         .route("/v1/usage", get(devapi::v1_usage))
         .with_state(dev_ctx);
-
-    let strat_ctx = strategies::StratCtx { http: state.http.clone(), admin: admin_state.clone() };
-    if primary() {
-    tokio::spawn(strategies::run(strat_ctx.clone()));
-    }
-    let strat_routes: Router<Arc<AppState>> = Router::new()
-        .route("/strategies", get(strategies::list_public))
-        .route("/admin/strategies", get(strategies::admin_list))
-        .route("/admin/strategies/extract", axum::routing::post(strategies::admin_extract))
-        .route("/admin/strategies/github", axum::routing::post(strategies::admin_github))
-        .route("/admin/strategies/{id}", axum::routing::put(strategies::admin_edit).delete(strategies::admin_delete))
-        .route("/admin/strategies/{id}/test", axum::routing::post(strategies::admin_test))
-        .with_state(strat_ctx);
 
     let kol_ctx = kols::KolCtx { app: state.clone(), admin: admin_state.clone() };
     tokio::spawn(kols::run(state.clone()));
@@ -700,7 +686,6 @@ async fn main() -> Result<()> {
         .merge(cashback_routes)
         .merge(x_routes)
         .merge(dev_routes)
-        .merge(strat_routes)
         // Every /admin/ route: allowed addresses only, lockout after wrong keys (admin_guard.rs).
         .layer(axum::middleware::from_fn_with_state(admin_state.clone(), feature_maintenance))
         .layer(axum::middleware::from_fn(admin_guard::guard_admin))

@@ -1,7 +1,7 @@
 "use client";
 /* Small live pieces inside the welcome tour cards. Each shows the real thing where Kixo
    has it (coins launching now, traders on Kixo, the demo balance), or a clearly labelled
-   example (a sniper rule). Motion stays small and stops for reduced-motion users. */
+   example. Motion stays small and stops for reduced-motion users. */
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { BellRing, Check, Coins, Users } from "lucide-react";
@@ -117,29 +117,6 @@ export function AiWords() {
         ))}
       </div>
       <p key={n} className="fade-up mt-2 text-xs text-text-2">{v.sentence}</p>
-    </div>
-  );
-}
-
-/** An example sniper rule, built one part at a time. */
-export function SniperRule() {
-  const parts = ["Buy $25 of a new coin", "Sell at +200%", "or at −20%"];
-  const [n, setN] = useState(reduced() ? parts.length : 0);
-  useEffect(() => {
-    if (n >= parts.length) return;
-    const id = setTimeout(() => setN((x) => x + 1), 550);
-    return () => clearTimeout(id);
-  }, [n, parts.length]);
-  return (
-    <div className="rounded-xl border border-border bg-bg px-3 py-3">
-      <p className="text-[11px] text-muted">Example rule</p>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {parts.slice(0, n).map((p, i) => (
-          <span key={p} className={`fade-up rounded-md border px-2 py-1 text-xs ${i === 0 ? "border-border text-text" : i === 1 ? "border-positive/40 text-positive" : "border-negative/40 text-negative"}`}>
-            {p}
-          </span>
-        ))}
-      </div>
     </div>
   );
 }

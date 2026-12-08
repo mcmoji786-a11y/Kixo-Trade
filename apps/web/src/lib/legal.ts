@@ -47,7 +47,7 @@ export const TERMS: LegalSection[] = [
   {
     title: "Automatic tools",
     body: [
-      "Orders (limit, stop loss, trailing stop), grids, copy trading and the sniper run in your browser while Kixo is open there. If the tab is closed, asleep or offline, they do not run. Orders can fill at a worse price than set when the market jumps, or not fill at all.",
+      "Orders (limit, stop loss, trailing stop), grids and copy trading run in your browser while Kixo is open there. If the tab is closed, asleep or offline, they do not run. Orders can fill at a worse price than set when the market jumps, or not fill at all.",
       "Copy trading follows public wallets that can stop trading, change style or sell into their followers. Past results, including backtests, do not predict future results. You choose and control every rule.",
     ],
   },

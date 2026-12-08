@@ -8,7 +8,6 @@ import { dangerFound, lowerRiskNow, newLaunchChecks, type Check } from "@/lib/ri
 import { launchSignals, safetyScore } from "@/lib/safety";
 import { useRadarFilters, useWatchlist } from "@/lib/prefs";
 import { FiltersMenu, passesFilters } from "./filters-menu";
-import { SniperMenu } from "@/components/sniper/sniper-menu";
 import { PausableGrid } from "./pausable-grid";
 import { AlertsMenu, useRadarAlerts } from "./alerts";
 import { RadarScope } from "./radar-scope";
@@ -374,7 +373,6 @@ export function RadarBoard() {
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2 [&_button]:h-7 [&_button]:text-xs">
-          <SniperMenu />
           <FiltersMenu />
           <AlertsMenu />
           <label className="flex h-7 w-56 items-center gap-2 rounded-md border border-border bg-surface px-2.5 text-xs focus-within:border-emerald/50">

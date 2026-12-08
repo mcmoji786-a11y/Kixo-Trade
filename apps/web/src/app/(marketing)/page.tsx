@@ -40,7 +40,6 @@ const STRUCTURED = [
     featureList: [
       "Real-time new Solana token launches",
       "Memecoin safety score",
-      "Sniper bot",
       "Smart money and wallet tracking",
       "Live on-chain news",
       "Demo trading account at live prices",

@@ -73,7 +73,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     cta: { label: "Open Sol Radar", href: "/radar" },
-    related: ["how-to-trade-solana-memecoins", "how-to-spot-a-rug-pull", "what-is-a-solana-sniper-bot"],
+    related: ["how-to-trade-solana-memecoins", "how-to-spot-a-rug-pull"],
   },
   {
     slug: "how-to-trade-solana-memecoins",
@@ -191,52 +191,9 @@ export const GUIDES: Guide[] = [
       },
     ],
     cta: { label: "See safety scores on Sol Radar", href: "/radar" },
-    related: ["how-to-trade-solana-memecoins", "what-is-a-solana-sniper-bot", "how-to-track-smart-money-wallets"],
+    related: ["how-to-trade-solana-memecoins", "how-to-track-smart-money-wallets"],
   },
-  {
-    slug: "what-is-a-solana-sniper-bot",
-    title: "What is a Solana sniper bot and how does it work?",
-    description: "A sniper bot buys new Solana tokens the moment they meet your rules and sells on your targets. How it works, the settings that matter and the risks.",
-    updated: "2026-11-08",
-    minutes: 5,
-    sections: [
-      {
-        h: "What it does",
-        body: [
-          { p: "A sniper bot watches new token launches and buys automatically when a coin meets rules you set, such as a minimum number of holders, a low developer share and a passing safety score. It then sells on your take profit, stop loss, trailing stop or time limit." },
-        ],
-      },
-      {
-        h: "The settings that matter",
-        body: [
-          {
-            list: [
-              "Buy size: the SOL spent on each snipe",
-              "Maximum coin age: how new a coin must be",
-              "Holder, trade and safety minimums: filters that skip the worst launches",
-              "Developer, top-10, bundle and early-buyer limits",
-              "Take profit, stop loss, trailing stop and maximum hold time",
-              "Limits per hour, open positions and a daily cap on real SOL",
-            ],
-          },
-        ],
-      },
-      {
-        h: "The risks",
-        body: [
-          { p: "Speed cuts both ways. A bot that buys in the first seconds also buys the coins that are rugged in the next minute. Fees and price impact add up across many small trades, and a strategy that looks good on paper can lose once real costs are counted. Test settings in a demo account first and keep sizes small." },
-        ],
-      },
-      {
-        h: "Sniping on Kixo",
-        body: [
-          { p: "Kixo's sniper runs in your browser while Kixo is open. In demo mode every buy and sell is a demo order filled at live prices, so its results are what the trades really made. Real SOL needs three switches turned on and has a daily cap." },
-        ],
-      },
-    ],
-    cta: { label: "Open the Sniper", href: "/sniper" },
-    related: ["how-to-spot-a-rug-pull", "how-to-trade-solana-memecoins", "pump-fun-bonding-curve-explained"],
-  },
+
   {
     slug: "how-to-track-smart-money-wallets",
     title: "How to track smart money wallets on Solana",
@@ -278,7 +235,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     cta: { label: "Open Smart Money", href: "/smart-money" },
-    related: ["what-is-a-solana-sniper-bot", "how-to-trade-solana-memecoins", "how-to-spot-a-rug-pull"],
+    related: ["how-to-trade-solana-memecoins", "how-to-spot-a-rug-pull"],
   },
   {
     slug: "pump-fun-bonding-curve-explained",

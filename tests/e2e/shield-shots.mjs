@@ -109,7 +109,7 @@ try {
     await p.getByRole("switch", { name: "Auto-insure every buy" }).first().click({ timeout: 10000 }).catch(() => {});
     await p.waitForTimeout(1200);
     await shot(p, "4-instant-auto-insure");
-    await shot(panel(p, "Auto-insure"), "4-instant-auto-insure-panel");
+    await shot(p.getByRole("switch", { name: "Auto-insure every buy" }).first().locator("xpath=.."), "4-instant-auto-insure-panel").catch(() => {});
   }
 
   // 4. The Insurance page: the top, the wallet and policies, and one policy's proof.

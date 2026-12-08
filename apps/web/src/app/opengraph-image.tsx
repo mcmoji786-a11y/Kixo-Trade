@@ -7,7 +7,7 @@ export const alt = "Kixo – Solana memecoin trading terminal";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const FEATURES = ["New launches live", "Safety scores", "Sniper", "Smart money", "Free demo account"];
+const FEATURES = ["New launches live", "Safety scores", "Kixo AI", "Smart money", "Free demo account"];
 
 export default async function OpenGraphImage() {
   const svg = async (f: string) => `data:image/svg+xml;base64,${(await readFile(join(process.cwd(), "public/brand", f))).toString("base64")}`;

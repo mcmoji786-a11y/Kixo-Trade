@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useFeatures } from "@/lib/features";
-import { AudioLines, Bot, Check, MessageCircle, Radar, ScanSearch, Sparkles, X } from "lucide-react";
+import { AudioLines, Check, MessageCircle, Radar, ScanSearch, Sparkles, X } from "lucide-react";
 import { GATEWAY_HTTP } from "@/lib/gateway";
 import { pct, verdict, VERDICTS, type AiRisk, type Verdict } from "@/lib/ai-risk";
 import { answer, type ChatReply } from "@/lib/ai-chat";
@@ -22,7 +22,6 @@ import { fromMarket } from "@/components/radar/radar-board";
 import { TradeLink } from "@/components/token/trade-link";
 import { useNow } from "@/components/radar/use-radar-feed";
 import { AiChatPanel } from "./ai-chat-panel";
-import { CopyAiCard } from "./copy-ai-card";
 import { VoiceAgentTab } from "@/components/agent/voice-agent-tab";
 
 type Group = { coins: number; dumped: number | null; doubled: number | null };
@@ -70,11 +69,10 @@ type Overview = {
 type CkSummary = { trades: number; win_rate?: number; avg_return?: number };
 type CkModel = { pick: { line: number; top: number; search: CkSummary; check: CkSummary } | null; every_alive_coin?: { search: CkSummary; check: CkSummary }; proven: boolean; test_coins?: number };
 
-type Tab = "picks" | "check" | "auto" | "ask" | "voice";
+type Tab = "picks" | "check" | "ask" | "voice";
 const TABS: { key: Tab; label: string; icon: typeof Sparkles }[] = [
   { key: "picks", label: "AI picks", icon: Sparkles },
   { key: "check", label: "Check a coin", icon: ScanSearch },
-  { key: "auto", label: "Auto trade", icon: Bot },
   { key: "ask", label: "Ask AI", icon: MessageCircle },
   { key: "voice", label: "Voice agent", icon: AudioLines },
 ];
@@ -84,7 +82,6 @@ const riskOf = (p: { dump: number; pump: number; at: number }): AiRisk => ({ dum
 
 export function AiBoard() {
   const feats = useFeatures();
-  const aiAuto = feats.ai_autotrade;
   const tabs = TABS.filter((t) => t.key !== "voice" || feats.voice_agent);
   const [data, setData] = useState<Overview | null>(null);
   const [failed, setFailed] = useState(false);
@@ -135,14 +132,12 @@ export function AiBoard() {
           >
             <Icon size={16} strokeWidth={1.5} />
             {label}
-            {key === "auto" && !aiAuto && <span className="font-mono text-xs text-cyan">Soon</span>}
           </button>
         ))}
       </div>
 
       {tab === "picks" && <Picks data={data} />}
       {tab === "check" && <CheckCoin />}
-      {tab === "auto" && <CopyAiCard />}
       {tab === "ask" && <AiChatPanel overview={data} />}
       {tab === "voice" && feats.voice_agent && <VoiceAgentTab />}
     </section>

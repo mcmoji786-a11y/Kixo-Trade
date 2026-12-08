@@ -8,7 +8,7 @@ import { tokenHref } from "@/lib/open-token";
 import { formatAge } from "@/components/radar/use-radar-feed";
 import { useCopies } from "@/lib/copy";
 import { CopyButton, CopyTrades } from "@/components/smart/copy-trading";
-import { Switch } from "@/components/sniper/sniper-menu";
+import { Switch } from "@/components/ui/switch";
 import { AlertChannels } from "@/components/alerts/alert-channels";
 import { GATEWAY_WS, sol, type TradeRow } from "@/lib/gateway";
 import { MAX_MONITORED, useMonitor, type MonitoredWallet } from "@/lib/prefs";
