@@ -205,7 +205,7 @@ function Wallet() {
             <ShieldCheck size={16} strokeWidth={1.5} className="text-emerald" aria-hidden="true" />
             Insurance wallet
           </p>
-          <p className="mt-4 font-mono text-4xl tabular-nums text-text">{m ? money(m.wallet_usd) : "…"}</p>
+          <p className="mt-4 font-mono text-4xl tabular-nums text-text">{m ? money(m.wallet_usd || 0) : "…"}</p>
           <p className="mt-1 text-xs leading-5 text-text-2">
             {m?.claims_waiting ? `${m.claims_waiting} paid claim${m.claims_waiting === 1 ? "" : "s"} waiting. Check the proof on each, then move it to your main wallet` : "Paid claims wait here until you move them to your main wallet"}
           </p>

@@ -373,7 +373,7 @@ pub async fn mine(State(c): State<DemoCtx>, headers: HeaderMap) -> Result<Json<V
         .map(|a| a.iter().filter(|r| r["status"] == "paid" && r.get("moved_at").is_some_and(|m| m.is_null()) && r["round"].as_i64() == round).collect())
         .unwrap_or_default();
     let wallet = waiting.iter().map(|r| num(&r["payout_usd"])).sum::<f64>();
-    Ok(Json(json!({ "covers": v, "wallet_usd": (wallet * 100.0).round() / 100.0, "claims_waiting": waiting.len(), "wallet_ready": v.as_array().and_then(|a| a.first()).is_none_or(|r| r.get("moved_at").is_some()) })))
+    Ok(Json(json!({ "covers": v, "wallet_usd": ((wallet * 100.0).round() / 100.0).max(0.0), "claims_waiting": waiting.len(), "wallet_ready": v.as_array().and_then(|a| a.first()).is_none_or(|r| r.get("moved_at").is_some()) })))
 }
 
 #[derive(Deserialize)]
