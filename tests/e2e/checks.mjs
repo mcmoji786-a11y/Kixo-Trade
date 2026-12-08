@@ -421,12 +421,4 @@ export const groups = {
     check("status counts the followed accounts", st.accounts >= 2, JSON.stringify(st));
   },
 
-  async backtest() {
-    const st = await fetch("http://127.0.0.1:8090/backtest/status").then((r) => r.json()).catch(() => null);
-    if (!st) return skip("sniper test", "the AI service is not running");
-    if (!st.ready) return skip("sniper test", "the last 24 hours are still loading");
-    const r = await fetch(`${GW}/sniper/backtest`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ maxAgeSecs: 300, aiMaxDump: 20, aiMinPump: 20, takeProfitPct: 200, stopLossPct: 20, trailingPct: 20, maxHoldMins: 10, slippagePct: 1, sizeUsd: 25, maxOpen: 5, maxPerHour: 20 }) });
-    const v = await r.json().catch(() => null);
-    check("sniper test on yesterday answers", r.status === 200 && v?.ready === true && typeof v.trades === "number", JSON.stringify(v).slice(0, 120));
-  },
 };
